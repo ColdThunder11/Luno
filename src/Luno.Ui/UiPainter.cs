@@ -34,7 +34,8 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         if (!el.IsVisible) return;
 
         Style baseStyle = el.Style;
-        Style? overlay = el.IsDisabled
+        Style? focusOverlay = !el.IsDisabled && el.IsFocused ? el.FocusedStyle : null;
+        Style? stateOverlay = el.IsDisabled
             ? el.DisabledStyle
             : el.IsPressed
                 ? el.PressedStyle
@@ -42,25 +43,23 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                     ? el.HoverStyle
                     : null;
 
-        float localOpacity = overlay?.Opacity ?? baseStyle.Opacity ?? (el.IsDisabled ? 0.52f : 1f);
+        float localOpacity = stateOverlay?.Opacity ?? focusOverlay?.Opacity ?? baseStyle.Opacity ?? (el.IsDisabled ? 0.52f : 1f);
         float opacity = Math.Clamp(parentOpacity * localOpacity, 0f, 1f);
         if (opacity <= 0.001f) return;
 
         InheritedText textProps = inherited.Resolve(baseStyle);
-        if (overlay is not null)
-        {
-            textProps = textProps.Resolve(overlay);
-        }
+        if (focusOverlay is not null) textProps = textProps.Resolve(focusOverlay);
+        if (stateOverlay is not null) textProps = textProps.Resolve(stateOverlay);
 
         Rect dipRect = el.LayoutRect;
         if (dipRect.W <= 0f || dipRect.H <= 0f) return;
 
         var pxRect = new Rect(dipRect.X * scale, dipRect.Y * scale, dipRect.W * scale, dipRect.H * scale);
-        CornerRadius radius = overlay?.Radius ?? baseStyle.Radius ?? CornerRadius.Zero;
+        CornerRadius radius = stateOverlay?.Radius ?? focusOverlay?.Radius ?? baseStyle.Radius ?? CornerRadius.Zero;
         Vector4 radiiPx = radius.ToVector4(scale);
 
         // 1. Box shadow (outer)
-        BoxShadow? shadow = overlay?.Shadow ?? baseStyle.Shadow;
+        BoxShadow? shadow = stateOverlay?.Shadow ?? focusOverlay?.Shadow ?? baseStyle.Shadow;
         if (shadow is { Inset: false } sh && sh.Color.A > 0)
         {
             float spreadPx = sh.Spread * scale;
@@ -84,10 +83,10 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
 
         // 2. Background fill and/or border
-        Color bg = overlay?.Background ?? baseStyle.Background ?? default;
-        GradientFill? grad = overlay?.Gradient ?? baseStyle.Gradient;
-        float borderW = overlay?.BorderWidth ?? baseStyle.BorderWidth ?? 0f;
-        Color borderColor = overlay?.BorderColor ?? baseStyle.BorderColor ?? default;
+        Color bg = stateOverlay?.Background ?? focusOverlay?.Background ?? baseStyle.Background ?? default;
+        GradientFill? grad = stateOverlay?.Gradient ?? focusOverlay?.Gradient ?? baseStyle.Gradient;
+        float borderW = stateOverlay?.BorderWidth ?? focusOverlay?.BorderWidth ?? baseStyle.BorderWidth ?? 0f;
+        Color borderColor = stateOverlay?.BorderColor ?? focusOverlay?.BorderColor ?? baseStyle.BorderColor ?? default;
 
         bool hasFill = grad.HasValue || bg.A > 0;
         bool hasBorder = borderW > 0f && borderColor.A > 0;
@@ -142,7 +141,8 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
 
         // 4. Optional clip
-        bool clipped = (baseStyle.Overflow ?? Overflow.Visible) == Overflow.Hidden;
+        Overflow overflow = baseStyle.Overflow ?? Overflow.Visible;
+        bool clipped = overflow is Overflow.Hidden or Overflow.Scroll;
         if (clipped)
         {
             scene.Ops.Add(new Op
@@ -154,7 +154,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             });
         }
 
-        // 5. Text content or children
+        // 5. Text content, custom paint, or children
         if (el.Kind == ElementKind.Text && !string.IsNullOrEmpty(el.TextContent))
         {
             Edges pad = baseStyle.Padding ?? Edges.Zero;
@@ -176,6 +176,35 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             for (int i = 0; i < el.Children.Count; i++)
             {
                 PaintElement(scene, el.Children[i], scale, opacity, textProps);
+            }
+        }
+
+        el.CustomPaintHandler?.Invoke(scene, el, scale, opacity);
+
+        // 6. Scrollbar thumb overlay for scrollable containers
+        if (overflow == Overflow.Scroll)
+        {
+            Edges pad = baseStyle.Padding ?? Edges.Zero;
+            float bw = baseStyle.BorderWidth ?? 0f;
+            float viewH = MathF.Max(1f, dipRect.H - pad.Vertical - bw * 2f);
+            if (el.ScrollContentHeight > viewH + 1f)
+            {
+                float ratio = Math.Clamp(viewH / el.ScrollContentHeight, 0.1f, 1f);
+                float trackH = MathF.Max(12f, dipRect.H - 8f);
+                float thumbH = MathF.Max(22f, trackH * ratio);
+                float maxScroll = MathF.Max(1f, el.ScrollContentHeight - viewH);
+                float progress = Math.Clamp(el.ScrollY / maxScroll, 0f, 1f);
+                float thumbY = dipRect.Y + 4f + (trackH - thumbH) * progress;
+                float thumbW = 5f;
+                float thumbX = dipRect.X + dipRect.W - thumbW - 3f;
+                scene.Ops.Add(new Op
+                {
+                    Kind = OpKind.Fill,
+                    Rect = new Rect(thumbX * scale, thumbY * scale, thumbW * scale, thumbH * scale),
+                    Radii = new Vector4(thumbW * 0.5f * scale),
+                    Color = new Color(150, 165, 195, 110),
+                    Opacity = opacity,
+                });
             }
         }
 

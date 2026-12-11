@@ -1,7 +1,19 @@
 // Ported from MyGo (MIT), internal/platform/surface.go: the drawing area
 // of a window whose content Luno draws itself.
 
+using Luno.Core;
+
 namespace Luno.Platform;
+
+/// <summary>Describes the active text input caret and IME status for a surface (in DIPs).</summary>
+public readonly struct TextInputState(bool active, Rect caret, bool secure = false)
+{
+    public readonly bool Active = active;
+    public readonly Rect Caret = caret;
+    public readonly bool Secure = secure;
+
+    public static readonly TextInputState Inactive = new(false, default, false);
+}
 
 /// <summary>The native objects a GPU renderer draws into.</summary>
 public struct SurfaceNative
@@ -55,4 +67,10 @@ public interface ISurface : IDisposable
     /// <summary>Notifies the surface that a GPU renderer has presented a frame,
     /// allowing an initially cloaked window to reveal immediately without flashing.</summary>
     void MarkPresented();
+
+    /// <summary>Enables or disables the system IME and positions its composition/candidate window at the caret.</summary>
+    void SetTextInput(in TextInputState state);
+
+    /// <summary>Sets the pointer cursor shape shown over this surface.</summary>
+    void SetCursor(Cursor cursor);
 }

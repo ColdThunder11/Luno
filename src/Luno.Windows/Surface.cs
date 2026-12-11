@@ -52,6 +52,14 @@ internal sealed unsafe class Surface : ISurface
     private int _lastClickButton = -1;
     private int _clickCount;
 
+    // Keyboard, IME & cursor state.
+    private char _highSurrogate;
+    private bool _imeActive;
+    private Rect _imeCaret;
+    private uint _openCandidates;
+    private Cursor _cursor = Cursor.Default;
+    private nint _hCursor;
+
     private sealed class HeldFrame
     {
         public byte[] Pixels = [];
@@ -70,6 +78,9 @@ internal sealed unsafe class Surface : ISurface
             throw new InvalidOperationException("luno: cannot create the window's surface");
         }
         window.Backend.Surfaces.Add(Hwnd, this);
+        // Disable IME until a text input focuses (SetTextInput).
+        Win32.ImmAssociateContextEx(Hwnd, 0, 0);
+        _hCursor = Win32.LoadCursorW(0, Resource.CursorArrow);
         Cloak();
         Fit();
     }
@@ -90,6 +101,59 @@ internal sealed unsafe class Surface : ISurface
 
     /// <summary>Tells that the content's first frame reached the surface.</summary>
     public void MarkPresented() => _drawn = true;
+
+    public void SetTextInput(in TextInputState state)
+    {
+        bool enable = state.Active && !state.Secure;
+        if (enable != _imeActive)
+        {
+            _imeActive = enable;
+            if (enable)
+            {
+                Win32.ImmAssociateContextEx(Hwnd, 0, ImeConst.IaceDefault);
+            }
+            else
+            {
+                nint himc = Win32.ImmGetContext(Hwnd);
+                if (himc != 0)
+                {
+                    Win32.ImmNotifyIME(himc, ImeConst.NiCompositionStr, ImeConst.CpsComplete, 0);
+                    Win32.ImmReleaseContext(Hwnd, himc);
+                }
+                Win32.ImmAssociateContextEx(Hwnd, 0, 0);
+                _openCandidates = 0;
+            }
+        }
+        _imeCaret = state.Caret;
+        if (enable)
+        {
+            PlaceIme();
+        }
+    }
+
+    public void SetCursor(Cursor cursor)
+    {
+        if (_cursor == cursor) return;
+        _cursor = cursor;
+        int res = cursor switch
+        {
+            Cursor.Pointer => Resource.CursorHand,
+            Cursor.Text or Cursor.VerticalText => Resource.CursorIBeam,
+            Cursor.Wait => Resource.CursorWait,
+            Cursor.Progress => Resource.CursorAppStarting,
+            Cursor.Crosshair => Resource.CursorCross,
+            Cursor.ResizeEW or Cursor.ResizeE or Cursor.ResizeW or Cursor.ResizeColumn => Resource.CursorSizeWe,
+            Cursor.ResizeNS or Cursor.ResizeN or Cursor.ResizeS or Cursor.ResizeRow => Resource.CursorSizeNs,
+            Cursor.ResizeNWSE => Resource.CursorSizeNwse,
+            Cursor.ResizeNESW => Resource.CursorSizeNesw,
+            Cursor.Move or Cursor.AllScroll => Resource.CursorSizeAll,
+            Cursor.NotAllowed or Cursor.NoDrop => Resource.CursorNo,
+            Cursor.Help => Resource.CursorHelp,
+            _ => Resource.CursorArrow,
+        };
+        _hCursor = cursor == Cursor.None ? 0 : Win32.LoadCursorW(0, res);
+        Win32.SetCursor(_hCursor);
+    }
 
     /// <summary>Makes the surface fill the client area of its window.</summary>
     internal void Fit()
@@ -487,9 +551,261 @@ internal sealed unsafe class Surface : ISurface
                 HandleMouseWheel(wParam, lParam, horizontal: true);
                 result = 0;
                 return true;
+            case Msg.SetCursor:
+                if ((short)(lParam & 0xFFFF) == ImeConst.HtClient)
+                {
+                    Win32.SetCursor(_hCursor);
+                    result = 1;
+                    return true;
+                }
+                break;
+            case Msg.KeyDown:
+            case Msg.SysKeyDown:
+                {
+                    bool taken = HandleKey(SurfaceEventKind.KeyPressed, wParam, lParam);
+                    result = 0;
+                    // Keep Alt+F4 / Alt+Space working when content does not consume SysKeyDown.
+                    return message == Msg.KeyDown || taken;
+                }
+            case Msg.KeyUp:
+            case Msg.SysKeyUp:
+                {
+                    bool taken = HandleKey(SurfaceEventKind.KeyReleased, wParam, lParam);
+                    result = 0;
+                    return message == Msg.KeyUp || taken;
+                }
+            case Msg.Char:
+                HandleChar((char)(wParam & 0xFFFF));
+                result = 0;
+                return true;
+            case Msg.ImeSetContext:
+                // Hide the OS floating composition window so our inline composition draws cleanly.
+                result = Win32.DefWindowProcW(Hwnd, message, wParam, lParam & ~unchecked((nint)ImeConst.IscShowUiCompositionWindow));
+                return true;
+            case Msg.ImeStartComposition:
+                PlaceIme();
+                result = 0;
+                return true;
+            case Msg.ImeComposition:
+                HandleImeComposition(lParam);
+                result = 0;
+                return true;
+            case Msg.ImeEndComposition:
+                _openCandidates = 0;
+                SendComposition(string.Empty, 0);
+                result = 0;
+                return true;
+            case Msg.ImeChar:
+                result = 0;
+                return true;
+            case Msg.ImeNotify:
+                if (wParam == ImeConst.ImnOpenCandidate && _imeActive)
+                {
+                    _openCandidates |= (uint)lParam;
+                    PlaceIme();
+                }
+                else if (wParam == ImeConst.ImnCloseCandidate)
+                {
+                    _openCandidates &= ~(uint)lParam;
+                }
+                break;
+            case Msg.ImeRequest:
+                if (wParam == ImeConst.ImrQueryCharPosition && HandleImeQueryCharPosition(lParam))
+                {
+                    result = 1;
+                    return true;
+                }
+                break;
         }
         result = 0;
         return false;
+    }
+
+    private bool HandleKey(SurfaceEventKind kind, nuint wParam, nint lParam)
+    {
+        Modifiers mods = ReadModifiers();
+        uint vk = (uint)(wParam & 0xFFFF);
+        if (KeyMap.IsModifierVk(vk))
+        {
+            if (!_window.Closed)
+            {
+                _event.Reset();
+                _event.Kind = SurfaceEventKind.ModifiersChanged;
+                _event.Mods = mods;
+                _window.Handler.SurfaceEvent(_event);
+            }
+            return false;
+        }
+
+        (Key key, Key physical) = KeyMap.Translate(wParam, lParam);
+        if (key == Key.Unknown && physical == Key.Unknown)
+        {
+            return false;
+        }
+        if (_window.Closed) return false;
+        _event.Reset();
+        _event.Kind = kind;
+        _event.Key = key;
+        _event.PhysicalKey = physical;
+        _event.Mods = mods;
+        _event.Repeat = kind == SurfaceEventKind.KeyPressed && (lParam & (1 << 30)) != 0;
+        return _window.Handler.SurfaceEvent(_event);
+    }
+
+    private void HandleChar(char c)
+    {
+        if (char.IsHighSurrogate(c))
+        {
+            _highSurrogate = c;
+            return;
+        }
+        if (char.IsLowSurrogate(c))
+        {
+            if (_highSurrogate != 0)
+            {
+                string pair = new([_highSurrogate, c]);
+                _highSurrogate = '\0';
+                SendTextInput(pair);
+            }
+            return;
+        }
+        _highSurrogate = '\0';
+        if (c < 0x20 || c == 0x7F)
+        {
+            return; // control keys are delivered as KeyPressed
+        }
+        SendTextInput(c.ToString());
+    }
+
+    private void HandleImeComposition(nint lParam)
+    {
+        nint himc = Win32.ImmGetContext(Hwnd);
+        if (himc == 0) return;
+        try
+        {
+            uint flags = (uint)lParam;
+            if ((flags & ImeConst.GcsResultStr) != 0)
+            {
+                string committed = ReadImeString(himc, ImeConst.GcsResultStr);
+                if (committed.Length > 0)
+                {
+                    SendTextInput(committed);
+                }
+            }
+            const uint preeditMask = ImeConst.GcsCompStr | ImeConst.GcsCursorPos;
+            if ((flags & preeditMask) != 0)
+            {
+                string comp = ReadImeString(himc, ImeConst.GcsCompStr);
+                int rawCursor = Win32.ImmGetCompositionStringW(himc, ImeConst.GcsCursorPos, null, 0);
+                int caret = Math.Clamp(rawCursor, 0, comp.Length);
+                SendComposition(comp, caret);
+            }
+            else if ((flags & ImeConst.GcsResultStr) == 0)
+            {
+                string comp = ReadImeString(himc, ImeConst.GcsCompStr);
+                if (comp.Length == 0)
+                {
+                    SendComposition(string.Empty, 0);
+                }
+            }
+        }
+        finally
+        {
+            Win32.ImmReleaseContext(Hwnd, himc);
+        }
+        PlaceIme();
+    }
+
+    private static string ReadImeString(nint himc, uint index)
+    {
+        int bytes = Win32.ImmGetCompositionStringW(himc, index, null, 0);
+        if (bytes <= 0) return string.Empty;
+        int chars = bytes / 2;
+        char[] buf = new char[chars];
+        fixed (char* p = buf)
+        {
+            Win32.ImmGetCompositionStringW(himc, index, p, (uint)bytes);
+        }
+        return new string(buf);
+    }
+
+    private void PlaceIme()
+    {
+        nint himc = Win32.ImmGetContext(Hwnd);
+        if (himc == 0) return;
+        try
+        {
+            int dpi = Dpi.Of(_window.Hwnd);
+            int x = Dpi.ToPx((int)MathF.Round(_imeCaret.X), dpi);
+            int y = Dpi.ToPx((int)MathF.Round(_imeCaret.Y), dpi);
+            int h = Math.Max(1, Dpi.ToPx((int)MathF.Round(_imeCaret.H), dpi));
+
+            var cf = new COMPOSITIONFORM
+            {
+                Style = ImeConst.CfsPoint,
+                CurrentPos = new POINT { X = x, Y = y },
+            };
+            Win32.ImmSetCompositionWindow(himc, &cf);
+
+            var cand = new CANDIDATEFORM
+            {
+                Style = ImeConst.CfsExclude,
+                CurrentPos = new POINT { X = x, Y = y + h },
+                Area = new RECT(x, y, x + 1, y + h),
+            };
+            uint mask = (_openCandidates & 0xFu) | 1u;
+            for (uint idx = 0; mask != 0; idx++, mask >>= 1)
+            {
+                if ((mask & 1) != 0)
+                {
+                    cand.Index = idx;
+                    Win32.ImmSetCandidateWindow(himc, &cand);
+                }
+            }
+        }
+        finally
+        {
+            Win32.ImmReleaseContext(Hwnd, himc);
+        }
+    }
+
+    private bool HandleImeQueryCharPosition(nint lParam)
+    {
+        if (!_imeActive || lParam == 0) return false;
+        var pos = (IMECHARPOSITION*)lParam;
+        if (pos->Size < (uint)sizeof(IMECHARPOSITION)) return false;
+
+        POINT origin = default;
+        if (Win32.ClientToScreen(Hwnd, &origin) == 0) return false;
+        RECT client = Win32.ClientRect(Hwnd);
+        int dpi = Dpi.Of(_window.Hwnd);
+        int x = Dpi.ToPx((int)MathF.Round(_imeCaret.X), dpi);
+        int y = Dpi.ToPx((int)MathF.Round(_imeCaret.Y), dpi);
+        int h = Math.Max(1, Dpi.ToPx((int)MathF.Round(_imeCaret.H), dpi));
+
+        pos->Point = new POINT { X = origin.X + x, Y = origin.Y + y };
+        pos->LineHeight = (uint)h;
+        pos->Document = new RECT(origin.X + client.Left, origin.Y + client.Top, origin.X + client.Right, origin.Y + client.Bottom);
+        return true;
+    }
+
+    private void SendTextInput(string text)
+    {
+        if (_window.Closed) return;
+        _event.Reset();
+        _event.Kind = SurfaceEventKind.TextInput;
+        _event.Text = text;
+        _window.Handler.SurfaceEvent(_event);
+    }
+
+    private void SendComposition(string text, int caret)
+    {
+        if (_window.Closed) return;
+        _event.Reset();
+        _event.Kind = SurfaceEventKind.TextComposition;
+        _event.Text = text;
+        _event.Caret = caret;
+        _window.Handler.SurfaceEvent(_event);
     }
 
     private void HandleMouseMove(nint lParam)

@@ -90,7 +90,7 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 完成 |
 | M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 完成 |
 | M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 完成 |
-| M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 未开始 |
+| M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 完成 |
 | M6 | WebAssembly：浏览器平台层、WebGL2 后端、Canvas 2D 文本引擎 | 同一个示例应用能在浏览器里跑 | 未开始 |
 
 推进原则：在 M1（交换链与着色器工具链）和 M2（CPU/GPU 逐像素对齐）彻底打通之前，
@@ -150,7 +150,7 @@ M0 里没做、排到后面里程碑的：
 - `Luno.Reactive` 已完成，77 项测试全过。
 - `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
 - 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
-- M1–M4 已全部按里程碑收尾；下一步进入 M5：实现键盘输入、中文输入法（IMM32 组合串与候选框位置）、剪贴板、多显示器 DPI 与可编辑中文文本框控件。
+- M1–M5 桌面端核心能力已全部收尾并补齐与 MyGo 核心 UI 功能的差距；下一步进入 M6（WebAssembly：浏览器平台层、WebGL2 后端与 Canvas 2D 文本引擎）。
 
 ### M1
 
@@ -218,3 +218,22 @@ M0 里没做、排到后面里程碑的：
 
 - 全部 8 套测试 183 项全过（`tools/verify/test.ps1`，0 警告 0 错误）。
 - `Luno.Counter` NativeAOT（`win-x64`，单文件 **2.29 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo-clicks`（按需仅绘制 4 帧，最终 `count=7, clicks=5, milestoneMounted=True`），经 `tools/verify/shot.ps1` 与 CPU PNG 双截图目视核对通过。
+
+### M5（含 MyGo 核心功能查缺补漏与 `Luno.Example`）
+
+交付：
+
+- **平台与 Win32 补齐**（零第三方依赖）：
+  - `Luno.Platform`：新增 `IClipboard`（含 `MemoryClipboard` 测试实现）、`TextInputState`、`ISurface.SetTextInput`/`SetCursor` 与 `IBackend.Clipboard`（`App.Clipboard`）。
+  - `Luno.Windows`：手写 `imm32.dll` 中文输入法绑定（`WM_IME_SETCONTEXT` 隐藏系统浮动组合窗、`WM_IME_STARTCOMPOSITION`/`WM_IME_COMPOSITION`/`WM_IME_ENDCOMPOSITION`/`WM_IME_CHAR`/`WM_IME_NOTIFY`/`WM_IME_REQUEST`、`ImmSetCompositionWindow`/`ImmSetCandidateWindow` 跟随光标定位候选窗）、`KeyMap`（Win32 VK + 扫描码映射 + `WM_CHAR` UTF-16 代理对）、`Win32Clipboard`（`CF_UNICODETEXT` 读写）、`WM_SETCURSOR` 指针光标切换，以及 `WM_DPICHANGED` 同步触发 `Surface` 缩放重绘。
+- **`Luno.Ui` 功能补齐（对齐 MyGo 核心交互能力，不含非目标平台）**：
+  - 焦点管理（`UiTree.Focused`、`Tab`/`Shift+Tab` 焦点遍历、`FocusedStyle` 焦点态、`Space`/`Enter` 键盘触发）、滚轮滚动与滚动条（`Overflow.Scroll` + `ScrollView`）、拖拽指针捕获（`PointerMoveHandler`）、动态光标与 IME 状态同步。
+  - `TextInput.cs`：单行文本与密码输入框，支持中文输入法行内组合下划线与候选窗定位、光标、鼠标单击/双击选词/三击全选/拖拽选区、方向键/`Home`/`End`/`Ctrl` 词跳转、`Ctrl+A/C/X/V` 剪贴板、占位符与超长自动水平滚动。
+  - 核心控件补齐：`ScrollView`、`Switch`、`Slider`（拖拽 + 方向键）、`ProgressBar`、`Tabs` 与带键复用/自动销毁移除项副作用的 `Views.ForEach`。
+- **`examples/Luno.Example`**：完整多标签页桌面示例（任务清单 + 中文输入法文本框 + `ScrollView`/`ForEach`、控件与系统剪贴板页、Oklab 渐变/阴影/排版与深浅色主题切换页，默认 Vulkan，支持 `--cpu` 与 `--demo`）。
+- **测试扩展**：`Luno.Ui.Tests` 扩至 11 项（覆盖中文 IME 组合提交、选区与剪贴板、Tab 焦点、滚动命中、Slider/Tabs、`ForEach` 键复用与销毁）；`Luno.Windows.Tests` 扩至 10 项（新增 Win32 Unicode 剪贴板往返实测）。
+
+验证结果（RTX 5070 Ti）：
+
+- 全部 8 套测试 **189 项全过**（`tools/verify/test.ps1`，0 警告 0 错误）。
+- `Luno.Example` NativeAOT（`win-x64`，单文件 **2.43 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo`（含中文 IME 组合提交与三标签页 + 深浅色主题切换，按需仅绘 5 帧），经 `tools/verify/shot.ps1` 实时 Vulkan 窗口截图与三页 PNG 目视核对通过。

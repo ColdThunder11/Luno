@@ -173,6 +173,63 @@ internal static unsafe partial class Win32
     internal static partial int ScreenToClient(nint hwnd, POINT* point);
 
     [LibraryImport("user32.dll")]
+    internal static partial nint SetCursor(nint hCursor);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint MapVirtualKeyW(uint uCode, uint uMapType);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int OpenClipboard(nint hWndNewOwner);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int CloseClipboard();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int EmptyClipboard();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsClipboardFormatAvailable(uint format);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetClipboardData(uint uFormat);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint SetClipboardData(uint uFormat, nint hMem);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial nint GlobalAlloc(uint uFlags, nuint dwBytes);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial void* GlobalLock(nint hMem);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial int GlobalUnlock(nint hMem);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial nint GlobalFree(nint hMem);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial nint ImmGetContext(nint hwnd);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial int ImmReleaseContext(nint hwnd, nint himc);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial int ImmAssociateContextEx(nint hwnd, nint himc, uint flags);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial int ImmGetCompositionStringW(nint himc, uint index, void* buf, uint bufLen);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial int ImmSetCompositionWindow(nint himc, COMPOSITIONFORM* form);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial int ImmSetCandidateWindow(nint himc, CANDIDATEFORM* form);
+
+    [LibraryImport("imm32.dll")]
+    internal static partial int ImmNotifyIME(nint himc, uint action, uint index, uint value);
+
+    [LibraryImport("user32.dll")]
     internal static partial nint LoadCursorW(nint instance, nint name);
 
     [LibraryImport("user32.dll")]

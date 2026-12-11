@@ -25,6 +25,9 @@ public static class App
     /// <summary>The system's appearance.</summary>
     public static ITheme Theme => Backend.Theme;
 
+    /// <summary>The system clipboard.</summary>
+    public static IClipboard Clipboard => Backend.Clipboard;
+
     /// <summary>Prepares the platform, then runs the event loop until the app
     /// quits. A handler's exception ends the loop and is thrown here. Do not
     /// rely on Run returning at exit: a platform whose loop is not blocking

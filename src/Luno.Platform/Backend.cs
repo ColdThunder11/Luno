@@ -73,4 +73,7 @@ public interface IBackend
 
     /// <summary>The system's appearance.</summary>
     ITheme Theme { get; }
+
+    /// <summary>The system clipboard.</summary>
+    IClipboard Clipboard { get; }
 }

@@ -1,7 +1,9 @@
-// Retained UI tree root: owns the Reactive root Owner, theme signal, layout/paint
-// pipeline, and front-to-back pointer hit-testing. Headless-testable without a window.
+// Retained UI tree root: owns the Reactive root Owner, theme signal, clipboard,
+// layout/paint pipeline, focus/keyboard/IME dispatch, scroll & pointer hit-testing.
+// 100% headless-testable without a window.
 
 using System;
+using System.Collections.Generic;
 using Luno.Core;
 using Luno.Platform;
 using Luno.Reactive;
@@ -11,7 +13,7 @@ namespace Luno.Ui;
 
 /// <summary>
 /// Manages a retained <see cref="Element"/> tree, fine-grained <see cref="Luno.Reactive"/>
-/// subscriptions, layout, painting to <see cref="Scene.Scene"/>, and pointer interaction.
+/// subscriptions, layout, painting to <see cref="Scene.Scene"/>, focus, keyboard/IME, and pointer interaction.
 /// </summary>
 public sealed class UiTree : IDisposable
 {
@@ -27,24 +29,48 @@ public sealed class UiTree : IDisposable
 
     private Element? _hovered;
     private Element? _pressed;
+    private Element? _focused;
     private float _pointerX;
     private float _pointerY;
     private bool _hasPointer;
+    private Cursor _activeCursor = Cursor.Default;
+    private TextInputState _lastTextInputState = TextInputState.Inactive;
 
     public Signal<Theme> Theme { get; }
     public Element Root { get; }
+    public IClipboard Clipboard { get; set; }
+    public Element? Focused => _focused;
+
+    internal TextSystem TextSystem => _textSystem;
 
     /// <summary>Raised when layout or paint state becomes dirty so a host can schedule a frame.</summary>
     public event Action? DirtyChanged;
 
+    /// <summary>Raised when the pointer cursor shape over the tree changes.</summary>
+    public event Action<Cursor>? CursorChanged;
+
+    /// <summary>Raised when IME activation or active caret position changes.</summary>
+    public event Action<TextInputState>? TextInputChanged;
+
     public bool NeedsFrame => _needsFrame || Root.Dirty != DirtyFlags.None;
 
-    public UiTree(Func<Element> buildView, ITextEngine? textEngine = null, Theme? initialTheme = null, Signal<Theme>? themeSignal = null)
-        : this(buildView, new TextSystem(textEngine ?? new StubTextEngine()), ownsTextSystem: true, initialTheme, themeSignal)
+    public UiTree(
+        Func<Element> buildView,
+        ITextEngine? textEngine = null,
+        Theme? initialTheme = null,
+        Signal<Theme>? themeSignal = null,
+        IClipboard? clipboard = null)
+        : this(buildView, new TextSystem(textEngine ?? new StubTextEngine()), ownsTextSystem: true, initialTheme, themeSignal, clipboard)
     {
     }
 
-    public UiTree(Func<Element> buildView, TextSystem textSystem, bool ownsTextSystem = false, Theme? initialTheme = null, Signal<Theme>? themeSignal = null)
+    public UiTree(
+        Func<Element> buildView,
+        TextSystem textSystem,
+        bool ownsTextSystem = false,
+        Theme? initialTheme = null,
+        Signal<Theme>? themeSignal = null,
+        IClipboard? clipboard = null)
     {
         _textSystem = textSystem;
         _ownsTextSystem = ownsTextSystem;
@@ -52,6 +78,7 @@ public sealed class UiTree : IDisposable
         _painter = new UiPainter(textSystem, _layout);
         _rootOwner = Reactive.Reactive.NewRoot();
         Theme = themeSignal ?? Reactive.Reactive.NewSignal(initialTheme ?? Luno.Ui.Theme.Dark);
+        Clipboard = clipboard ?? new MemoryClipboard();
 
         Element root = null!;
         UiBuildScope.Run(this, () =>
@@ -95,8 +122,85 @@ public sealed class UiTree : IDisposable
 
     internal void OnElementDetached(Element el)
     {
-        if (_hovered == el) _hovered = null;
+        if (_hovered == el)
+        {
+            _hovered = null;
+            UpdateCursor();
+        }
         if (_pressed == el) _pressed = null;
+        if (_focused == el)
+        {
+            _focused = null;
+            SyncTextInputState(force: true);
+        }
+    }
+
+    public void Focus(Element? target)
+    {
+        if (target is { IsDisabled: true } or { IsFocusable: false } or { IsVisible: false })
+        {
+            target = null;
+        }
+        if (_focused == target)
+        {
+            SyncTextInputState();
+            return;
+        }
+        if (_focused is { } prev)
+        {
+            prev.IsFocused = false;
+            prev.MarkPaintDirty();
+            prev.FocusChangedHandler?.Invoke(false);
+        }
+        _focused = target;
+        if (target is not null)
+        {
+            target.IsFocused = true;
+            target.MarkPaintDirty();
+            target.FocusChangedHandler?.Invoke(true);
+        }
+        SyncTextInputState(force: true);
+    }
+
+    public void FocusNext(bool reverse = false)
+    {
+        var list = new List<Element>();
+        CollectFocusable(Root, list);
+        if (list.Count == 0)
+        {
+            Focus(null);
+            return;
+        }
+        int idx = _focused is null ? -1 : list.IndexOf(_focused);
+        int next = idx < 0
+            ? (reverse ? list.Count - 1 : 0)
+            : (idx + (reverse ? -1 : 1) + list.Count) % list.Count;
+        Focus(list[next]);
+    }
+
+    internal void SyncTextInputState(bool force = false)
+    {
+        TextInputState state = TextInputState.Inactive;
+        if (_focused is { AcceptsTextInput: true, IsDisabled: false, IsVisible: true } el)
+        {
+            Rect caret = el.GetCaretRectHandler is not null
+                ? el.GetCaretRectHandler()
+                : new Rect(el.LayoutRect.X + 8f, el.LayoutRect.Y + 6f, 1f, MathF.Max(16f, el.LayoutRect.H - 12f));
+            state = new TextInputState(active: true, caret: caret, secure: el.IsPassword);
+        }
+
+        bool changed = force
+            || state.Active != _lastTextInputState.Active
+            || state.Secure != _lastTextInputState.Secure
+            || MathF.Abs(state.Caret.X - _lastTextInputState.Caret.X) > 0.5f
+            || MathF.Abs(state.Caret.Y - _lastTextInputState.Caret.Y) > 0.5f
+            || MathF.Abs(state.Caret.H - _lastTextInputState.Caret.H) > 0.5f;
+
+        if (changed)
+        {
+            _lastTextInputState = state;
+            TextInputChanged?.Invoke(state);
+        }
     }
 
     public void Layout(float widthDip, float heightDip)
@@ -116,6 +220,7 @@ public sealed class UiTree : IDisposable
         {
             UpdateHover(_pointerX, _pointerY);
         }
+        SyncTextInputState();
     }
 
     public void Paint(Scene.Scene scene, float widthDip, float heightDip, float scale)
@@ -125,9 +230,10 @@ public sealed class UiTree : IDisposable
         InheritedText rootText = InheritedText.Default with { Color = t.Text };
         _painter.Paint(scene, Root, widthDip, heightDip, scale, t.WindowBackground, rootText);
         _needsFrame = false;
+        SyncTextInputState();
     }
 
-    /// <summary>Processes a platform <see cref="SurfaceEvent"/> (pointer hover, press, release, click).</summary>
+    /// <summary>Processes a platform <see cref="SurfaceEvent"/> (pointer, scroll, keyboard, IME, blur).</summary>
     public bool DispatchEvent(SurfaceEvent e)
     {
         switch (e.Kind)
@@ -136,6 +242,11 @@ public sealed class UiTree : IDisposable
                 _hasPointer = true;
                 _pointerX = (float)e.X;
                 _pointerY = (float)e.Y;
+                if (_pressed is { IsDisabled: false } dragTarget)
+                {
+                    var pe = MakePointerEvent(dragTarget, e);
+                    dragTarget.PointerMoveHandler?.Invoke(pe);
+                }
                 UpdateHover(_pointerX, _pointerY);
                 return false;
 
@@ -149,12 +260,19 @@ public sealed class UiTree : IDisposable
                 _pointerX = (float)e.X;
                 _pointerY = (float)e.Y;
                 UpdateHover(_pointerX, _pointerY);
-                if (e.Button == 0 && _hovered is { IsDisabled: false } target)
+                if (e.Button == 0)
                 {
-                    SetPressed(target);
-                    var pe = MakePointerEvent(target, e);
-                    target.PointerDownHandler?.Invoke(pe);
-                    return pe.Handled;
+                    Element? focusTarget = FindFocusableAncestor(_hovered);
+                    Focus(focusTarget);
+
+                    if (_hovered is { IsDisabled: false } target)
+                    {
+                        SetPressed(target);
+                        var pe = MakePointerEvent(target, e);
+                        target.PointerDownHandler?.Invoke(pe);
+                        SyncTextInputState();
+                        return pe.Handled;
+                    }
                 }
                 return false;
 
@@ -172,6 +290,7 @@ public sealed class UiTree : IDisposable
                     {
                         pressed.ClickHandler?.Invoke();
                     }
+                    SyncTextInputState();
                     return true;
                 }
                 return false;
@@ -180,9 +299,124 @@ public sealed class UiTree : IDisposable
                 SetPressed(null);
                 return false;
 
+            case SurfaceEventKind.PointerScroll:
+                return HandleScroll((float)e.X, (float)e.Y, (float)e.DX, (float)e.DY);
+
+            case SurfaceEventKind.KeyPressed:
+                return HandleKeyDown(e);
+
+            case SurfaceEventKind.KeyReleased:
+                return HandleKeyUp(e);
+
+            case SurfaceEventKind.TextInput:
+                if (_focused is { IsDisabled: false, TextInputHandler: { } onText } && !string.IsNullOrEmpty(e.Text))
+                {
+                    onText(e.Text);
+                    SyncTextInputState();
+                    return true;
+                }
+                return false;
+
+            case SurfaceEventKind.TextComposition:
+                if (_focused is { IsDisabled: false, TextCompositionHandler: { } onComp })
+                {
+                    onComp(e.Text ?? string.Empty, e.Caret);
+                    SyncTextInputState();
+                    return true;
+                }
+                return false;
+
+            case SurfaceEventKind.Blur:
+                SetPressed(null);
+                if (_focused is { TextCompositionHandler: { } clearComp })
+                {
+                    clearComp(string.Empty, 0);
+                }
+                return false;
+
             default:
                 return false;
         }
+    }
+
+    private bool HandleKeyDown(SurfaceEvent e)
+    {
+        var ke = new KeyEvent
+        {
+            Key = e.Key,
+            PhysicalKey = e.PhysicalKey,
+            Mods = e.Mods,
+            Repeat = e.Repeat,
+        };
+
+        Element? cur = _focused;
+        while (cur is not null)
+        {
+            if (!cur.IsDisabled && cur.KeyDownHandler is { } handler)
+            {
+                handler(ke);
+                if (ke.Handled)
+                {
+                    SyncTextInputState();
+                    return true;
+                }
+            }
+            cur = cur.Parent;
+        }
+
+        // Default Tab / Shift+Tab focus traversal
+        if (e.Key == Key.Tab && (e.Mods & (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Super)) == 0)
+        {
+            FocusNext(reverse: (e.Mods & Modifiers.Shift) != 0);
+            return true;
+        }
+
+        // Default Enter / Space activation for focused non-text interactive controls (buttons, checkboxes)
+        if (_focused is { AcceptsTextInput: false, IsDisabled: false, ClickHandler: { } click }
+            && e.Key is Key.Enter or Key.Space
+            && !e.Repeat)
+        {
+            click();
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool HandleKeyUp(SurfaceEvent e)
+    {
+        var ke = new KeyEvent
+        {
+            Key = e.Key,
+            PhysicalKey = e.PhysicalKey,
+            Mods = e.Mods,
+            Repeat = false,
+        };
+        Element? cur = _focused;
+        while (cur is not null)
+        {
+            if (!cur.IsDisabled && cur.KeyUpHandler is { } handler)
+            {
+                handler(ke);
+                if (ke.Handled) return true;
+            }
+            cur = cur.Parent;
+        }
+        return false;
+    }
+
+    private bool HandleScroll(float x, float y, float dx, float dy)
+    {
+        Element? node = HitTestAny(Root, x, y);
+        while (node is not null)
+        {
+            if ((node.Style.Overflow ?? Overflow.Visible) == Overflow.Scroll && node.ScrollBy(dx, dy))
+            {
+                return true;
+            }
+            node = node.Parent;
+        }
+        return false;
     }
 
     /// <summary>Finds the first element in the tree with matching <see cref="Element.Tag"/>.</summary>
@@ -206,7 +440,8 @@ public sealed class UiTree : IDisposable
     {
         if (!node.IsVisible) return null;
         bool inside = ContainsPoint(node.LayoutRect, x, y);
-        if ((node.Style.Overflow ?? Overflow.Visible) == Overflow.Hidden && !inside)
+        Overflow ov = node.Style.Overflow ?? Overflow.Visible;
+        if (ov is Overflow.Hidden or Overflow.Scroll && !inside)
         {
             return null;
         }
@@ -223,6 +458,44 @@ public sealed class UiTree : IDisposable
             return node;
         }
         return null;
+    }
+
+    private static Element? HitTestAny(Element node, float x, float y)
+    {
+        if (!node.IsVisible) return null;
+        bool inside = ContainsPoint(node.LayoutRect, x, y);
+        Overflow ov = node.Style.Overflow ?? Overflow.Visible;
+        if (ov is Overflow.Hidden or Overflow.Scroll && !inside)
+        {
+            return null;
+        }
+        for (int i = node.Children.Count - 1; i >= 0; i--)
+        {
+            Element? hit = HitTestAny(node.Children[i], x, y);
+            if (hit is not null) return hit;
+        }
+        return inside ? node : null;
+    }
+
+    private static Element? FindFocusableAncestor(Element? el)
+    {
+        Element? cur = el;
+        while (cur is not null)
+        {
+            if (cur.IsFocusable && !cur.IsDisabled && cur.IsVisible) return cur;
+            cur = cur.Parent;
+        }
+        return null;
+    }
+
+    private static void CollectFocusable(Element node, List<Element> list)
+    {
+        if (!node.IsVisible || node.IsDisabled) return;
+        if (node.IsFocusable) list.Add(node);
+        for (int i = 0; i < node.Children.Count; i++)
+        {
+            CollectFocusable(node.Children[i], list);
+        }
     }
 
     private void UpdateHover(float x, float y)
@@ -251,6 +524,27 @@ public sealed class UiTree : IDisposable
             next.MarkPaintDirty();
             next.PointerEnterHandler?.Invoke();
         }
+        UpdateCursor();
+    }
+
+    private void UpdateCursor()
+    {
+        Cursor desired = Cursor.Default;
+        Element? cur = _pressed ?? _hovered;
+        while (cur is not null)
+        {
+            if (cur.Style.Cursor is { } c)
+            {
+                desired = c;
+                break;
+            }
+            cur = cur.Parent;
+        }
+        if (desired != _activeCursor)
+        {
+            _activeCursor = desired;
+            CursorChanged?.Invoke(desired);
+        }
     }
 
     private void SetPressed(Element? next)
@@ -267,6 +561,7 @@ public sealed class UiTree : IDisposable
             next.IsPressed = true;
             next.MarkPaintDirty();
         }
+        UpdateCursor();
     }
 
     private static bool ContainsPoint(Rect r, float x, float y) =>

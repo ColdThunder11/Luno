@@ -40,6 +40,15 @@ public struct PointerEvent
     public bool Handled;
 }
 
+public struct KeyEvent
+{
+    public Key Key;
+    public Key PhysicalKey;
+    public Modifiers Mods;
+    public bool Repeat;
+    public bool Handled;
+}
+
 /// <summary>
 /// A retained UI element. Properties can be configured statically via fluent
 /// methods or bound reactively to <see cref="Signal{T}"/> / <see cref="Memo{T}"/>
@@ -77,6 +86,7 @@ public sealed class Element
     public Style Style { get; } = new();
     public Style? HoverStyle { get; private set; }
     public Style? PressedStyle { get; private set; }
+    public Style? FocusedStyle { get; private set; }
     public Style? DisabledStyle { get; private set; }
 
     /// <summary>Computed bounding box in window DIP coordinates after layout.</summary>
@@ -85,18 +95,42 @@ public sealed class Element
     /// <summary>Last measured size in DIPs.</summary>
     public (float Width, float Height) MeasuredSize { get; internal set; }
 
+    /// <summary>Scroll state in DIPs for containers with <see cref="Overflow.Scroll"/>.</summary>
+    public float ScrollX { get; internal set; }
+    public float ScrollY { get; internal set; }
+    public float ScrollContentWidth { get; internal set; }
+    public float ScrollContentHeight { get; internal set; }
+
     public bool IsHovered { get; internal set; }
     public bool IsPressed { get; internal set; }
+    public bool IsFocused { get; internal set; }
     public bool IsDisabled { get; private set; }
 
     /// <summary>Whether this element can receive hover/press/click interaction.</summary>
     public bool IsInteractive { get; set; }
 
+    /// <summary>Whether this element can hold keyboard focus and participate in Tab traversal.</summary>
+    public bool IsFocusable { get; set; }
+
+    /// <summary>Whether focusing this element activates system IME input.</summary>
+    public bool AcceptsTextInput { get; set; }
+
+    /// <summary>Whether this text input masks characters and suppresses IME candidate popups.</summary>
+    public bool IsPassword { get; set; }
+
     public Action? ClickHandler { get; private set; }
     public Action<PointerEvent>? PointerDownHandler { get; private set; }
+    public Action<PointerEvent>? PointerMoveHandler { get; private set; }
     public Action<PointerEvent>? PointerUpHandler { get; private set; }
     public Action? PointerEnterHandler { get; private set; }
     public Action? PointerLeaveHandler { get; private set; }
+    public Action<KeyEvent>? KeyDownHandler { get; private set; }
+    public Action<KeyEvent>? KeyUpHandler { get; private set; }
+    public Action<string>? TextInputHandler { get; private set; }
+    public Action<string, int>? TextCompositionHandler { get; private set; }
+    public Action<bool>? FocusChangedHandler { get; private set; }
+    public Action<Scene.Scene, Element, float, float>? CustomPaintHandler { get; private set; }
+    public Func<Rect>? GetCaretRectHandler { get; private set; }
 
     public string TextContent
     {
@@ -165,6 +199,24 @@ public sealed class Element
         MarkLayoutDirty();
     }
 
+    /// <summary>Updates child order in place, attaching newly added nodes without detaching surviving ones.</summary>
+    internal void SyncChildOrder(IReadOnlyList<Element> desired)
+    {
+        _children.Clear();
+        for (int i = 0; i < desired.Count; i++)
+        {
+            Element child = desired[i];
+            if (child.Parent != this)
+            {
+                if (child.Parent is not null) child.Parent.Remove(child);
+                child.Parent = this;
+                if (_tree is not null) child.AttachToTree(_tree);
+            }
+            _children.Add(child);
+        }
+        MarkLayoutDirty();
+    }
+
     internal void AttachToTree(UiTree tree)
     {
         if (_tree == tree) return;
@@ -193,6 +245,7 @@ public sealed class Element
         _tree = null;
         IsHovered = false;
         IsPressed = false;
+        IsFocused = false;
         OwnedScope?.Dispose();
         OwnedScope = null;
         for (int i = 0; i < _children.Count; i++)
@@ -299,6 +352,29 @@ public sealed class Element
     }
     public Element ClearShadow() { Style.Shadow = null; MarkPaintDirty(); return this; }
     public Element Opacity(float opacity) { Style.Opacity = opacity; MarkPaintDirty(); return this; }
+    public Element Cursor(Cursor cursor) { Style.Cursor = cursor; return this; }
+    public Element Focusable(bool focusable = true) { IsFocusable = focusable; IsInteractive = true; return this; }
+    public Element Scrollable() { Style.Overflow = Luno.Ui.Overflow.Scroll; MarkLayoutDirty(); return this; }
+
+    public bool ScrollBy(float dx, float dy)
+    {
+        Edges pad = Style.Padding ?? Edges.Zero;
+        float border = (Style.BorderWidth ?? 0f) * 2f;
+        float viewW = MathF.Max(0f, LayoutRect.W - pad.Horizontal - border);
+        float viewH = MathF.Max(0f, LayoutRect.H - pad.Vertical - border);
+        float maxX = MathF.Max(0f, ScrollContentWidth - viewW);
+        float maxY = MathF.Max(0f, ScrollContentHeight - viewH);
+        float nextX = Math.Clamp(ScrollX + dx, 0f, maxX);
+        float nextY = Math.Clamp(ScrollY + dy, 0f, maxY);
+        if (MathF.Abs(nextX - ScrollX) < 0.01f && MathF.Abs(nextY - ScrollY) < 0.01f)
+        {
+            return false;
+        }
+        ScrollX = nextX;
+        ScrollY = nextY;
+        MarkLayoutDirty();
+        return true;
+    }
 
     public Element FontFamily(string family) { Style.FontFamily = family; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element FontSize(float size) { Style.FontSize = size; InvalidateTextCache(); MarkLayoutDirty(); return this; }
@@ -323,6 +399,16 @@ public sealed class Element
     {
         PressedStyle ??= new Style();
         configure(PressedStyle);
+        IsInteractive = true;
+        MarkPaintDirty();
+        return this;
+    }
+
+    public Element Focused(Action<Style> configure)
+    {
+        FocusedStyle ??= new Style();
+        configure(FocusedStyle);
+        IsFocusable = true;
         IsInteractive = true;
         MarkPaintDirty();
         return this;
@@ -365,6 +451,13 @@ public sealed class Element
         return this;
     }
 
+    public Element OnPointerMove(Action<PointerEvent> handler)
+    {
+        PointerMoveHandler = handler;
+        IsInteractive = true;
+        return this;
+    }
+
     public Element OnPointerUp(Action<PointerEvent> handler)
     {
         PointerUpHandler = handler;
@@ -383,6 +476,59 @@ public sealed class Element
     {
         PointerLeaveHandler = handler;
         IsInteractive = true;
+        return this;
+    }
+
+    public Element OnKeyDown(Action<KeyEvent> handler)
+    {
+        KeyDownHandler = handler;
+        IsFocusable = true;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnKeyUp(Action<KeyEvent> handler)
+    {
+        KeyUpHandler = handler;
+        IsFocusable = true;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnTextInput(Action<string> handler)
+    {
+        TextInputHandler = handler;
+        AcceptsTextInput = true;
+        IsFocusable = true;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnTextComposition(Action<string, int> handler)
+    {
+        TextCompositionHandler = handler;
+        AcceptsTextInput = true;
+        IsFocusable = true;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnFocusChanged(Action<bool> handler)
+    {
+        FocusChangedHandler = handler;
+        return this;
+    }
+
+    public Element OnCustomPaint(Action<Scene.Scene, Element, float, float> handler)
+    {
+        CustomPaintHandler = handler;
+        MarkPaintDirty();
+        return this;
+    }
+
+    public Element WithCaretRect(Func<Rect> handler)
+    {
+        GetCaretRectHandler = handler;
         return this;
     }
 

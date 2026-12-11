@@ -23,9 +23,18 @@ internal static class Msg
     public const uint SettingChange = 0x001A;
     public const uint GetMinMaxInfo = 0x0024;
     public const uint Paint = 0x000F;
+    public const uint SetCursor = 0x0020;
     public const uint WindowPosChanging = 0x0046;
     public const uint NCCalcSize = 0x0083;
     public const uint DisplayChange = 0x007E;
+    public const uint KeyDown = 0x0100;
+    public const uint KeyUp = 0x0101;
+    public const uint Char = 0x0102;
+    public const uint SysKeyDown = 0x0104;
+    public const uint SysKeyUp = 0x0105;
+    public const uint ImeStartComposition = 0x010D;
+    public const uint ImeEndComposition = 0x010E;
+    public const uint ImeComposition = 0x010F;
     public const uint Timer = 0x0113;
     public const uint MouseMove = 0x0200;
     public const uint LButtonDown = 0x0201;
@@ -37,6 +46,10 @@ internal static class Msg
     public const uint MouseWheel = 0x020A;
     public const uint MouseHWheel = 0x020E;
     public const uint CaptureChanged = 0x0215;
+    public const uint ImeSetContext = 0x0281;
+    public const uint ImeNotify = 0x0282;
+    public const uint ImeChar = 0x0286;
+    public const uint ImeRequest = 0x0288;
     public const uint MouseLeave = 0x02A3;
     public const uint DpiChanged = 0x02E0;
 
@@ -148,7 +161,64 @@ internal static class Resource
     public const int IconApplication = 32512;
     public const int CursorArrow = 32512;
     public const int CursorIBeam = 32513;
+    public const int CursorWait = 32514;
+    public const int CursorCross = 32515;
+    public const int CursorSizeNwse = 32642;
+    public const int CursorSizeNesw = 32643;
+    public const int CursorSizeWe = 32644;
+    public const int CursorSizeNs = 32645;
+    public const int CursorSizeAll = 32646;
+    public const int CursorNo = 32648;
     public const int CursorHand = 32649;
+    public const int CursorAppStarting = 32650;
+    public const int CursorHelp = 32651;
+}
+
+internal static class ImeConst
+{
+    public const uint GcsCompStr = 0x0008;
+    public const uint GcsCursorPos = 0x0080;
+    public const uint GcsResultStr = 0x0800;
+    public const nuint IscShowUiCompositionWindow = 0x80000000;
+    public const uint CfsPoint = 0x0002;
+    public const uint CfsExclude = 0x0080;
+    public const uint IaceDefault = 0x0010;
+    public const uint NiCompositionStr = 0x0015;
+    public const uint CpsComplete = 0x0001;
+    public const uint CpsCancel = 0x0004;
+    public const nuint ImnCloseCandidate = 0x0004;
+    public const nuint ImnOpenCandidate = 0x0005;
+    public const nuint ImrQueryCharPosition = 0x0006;
+    public const uint CfUnicodeText = 13;
+    public const uint GmemMoveable = 0x0002;
+    public const int HtClient = 1;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct COMPOSITIONFORM
+{
+    public uint Style;
+    public POINT CurrentPos;
+    public RECT Area;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct CANDIDATEFORM
+{
+    public uint Index;
+    public uint Style;
+    public POINT CurrentPos;
+    public RECT Area;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct IMECHARPOSITION
+{
+    public uint Size;
+    public uint CharPos;
+    public POINT Point;
+    public uint LineHeight;
+    public RECT Document;
 }
 
 internal static class Tme

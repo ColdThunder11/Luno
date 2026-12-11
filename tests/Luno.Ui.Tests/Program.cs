@@ -231,6 +231,204 @@ internal static class Program
             Assert.True(lightR > 220, $"light corner R expected > 220, got {lightR}");
         });
 
+        Test.Run("TextInput supports typing, Chinese IME composition, selection, and clipboard", () =>
+        {
+            Signal<string> text = Reactive.Reactive.NewSignal("");
+            string? submitted = null;
+            var clipboard = new MemoryClipboard();
+            TextInputState lastIme = TextInputState.Inactive;
+            Cursor lastCursor = Cursor.Default;
+
+            using var tree = new UiTree(() =>
+                Column(
+                    TextInput(text, placeholder: "输入中文...", onSubmit: s => submitted = s)
+                        .Width(240f)
+                        .WithTag("input")
+                ).Padding(16f),
+                clipboard: clipboard);
+
+            tree.TextInputChanged += s => lastIme = s;
+            tree.CursorChanged += c => lastCursor = c;
+            tree.Layout(320f, 120f);
+
+            Element input = tree.FindByTag("input")!;
+            float cx = input.LayoutRect.X + 20f;
+            float cy = input.LayoutRect.Y + input.LayoutRect.H * 0.5f;
+
+            // Click focuses input, sets Text cursor, and activates IME with caret inside input rect
+            Click(tree, cx, cy);
+            Assert.Equal(input, tree.Focused, "input focused ");
+            Assert.Equal(Cursor.Text, lastCursor, "text cursor ");
+            Assert.True(lastIme.Active, "IME active on focused input");
+            Assert.True(lastIme.Caret.X >= input.LayoutRect.X, "IME caret X inside input");
+
+            // Type ASCII
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "Hi " });
+            Assert.Equal("Hi ", text.Peek(), "typed ASCII ");
+
+            // Chinese IME composition -> commit
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextComposition, Text = "zhongwen", Caret = 8 });
+            Assert.Equal("Hi ", text.Peek(), "preedit does not mutate committed value");
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 320f, 120f, 1f); // paints preedit underline + caret without error
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "中文" });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextComposition, Text = "", Caret = 0 });
+            Assert.Equal("Hi 中文", text.Peek(), "committed Chinese ");
+
+            // Select all (Ctrl+A), Copy (Ctrl+C), End, Paste (Ctrl+V)
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = Modifiers.Ctrl });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = Modifiers.Ctrl });
+            Assert.Equal("Hi 中文", clipboard.ReadText(), "clipboard copied ");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Right });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "!" });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.V, Mods = Modifiers.Ctrl });
+            Assert.Equal("Hi 中文!Hi 中文", text.Peek(), "pasted text ");
+
+            // Backspace deletes last CJK char
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Backspace });
+            Assert.Equal("Hi 中文!Hi 中", text.Peek(), "backspace deleted last char ");
+
+            // Enter submits
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Enter });
+            Assert.Equal("Hi 中文!Hi 中", submitted, "enter submitted ");
+
+            // Escape blurs and turns IME off
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Escape });
+            Assert.True(tree.Focused is null, "escape blurred focus");
+            Assert.True(!lastIme.Active, "IME inactive after blur");
+        });
+
+        Test.Run("Focus Tab traversal and keyboard activation work on buttons and switches", () =>
+        {
+            int btnClicks = 0;
+            Signal<bool> toggle = Reactive.Reactive.NewSignal(false);
+
+            using var tree = new UiTree(() =>
+                Row(
+                    Button("First", () => btnClicks++).WithTag("b1"),
+                    Switch(toggle, "Enabled").WithTag("sw")
+                ).Gap(12f).Padding(16f)
+            );
+            tree.Layout(400f, 100f);
+
+            Element b1 = tree.FindByTag("b1")!;
+            Element sw = tree.FindByTag("sw")!;
+
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Tab });
+            Assert.Equal(b1, tree.Focused, "first tab focuses b1 ");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Space });
+            Assert.Equal(1, btnClicks, "space activates focused button ");
+
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Tab });
+            Assert.Equal(sw, tree.Focused, "second tab focuses switch ");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Enter });
+            Assert.True(toggle.Peek(), "enter toggles focused switch");
+
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Tab, Mods = Modifiers.Shift });
+            Assert.Equal(b1, tree.Focused, "shift+tab returns to b1 ");
+        });
+
+        Test.Run("ScrollView scrolls with wheel and shifts hit-test coordinates", () =>
+        {
+            int clickedIndex = -1;
+            using var tree = new UiTree(() =>
+                ScrollView(
+                    Enumerable.Range(0, 10)
+                        .Select(i => Button($"Item {i}", () => clickedIndex = i).Height(40f).WithTag($"item-{i}"))
+                        .ToArray()
+                ).Size(220f, 120f).Gap(4f).WithTag("scroll")
+            );
+            tree.Layout(220f, 120f);
+
+            Element scroll = tree.FindByTag("scroll")!;
+            Assert.Greater(scroll.ScrollContentHeight, 300f, "scroll content exceeds viewport ");
+
+            // Scroll down by 100 DIPs
+            bool scrolled = tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerScroll, X = 50, Y = 50, DY = 100 });
+            Assert.True(scrolled, "wheel event scrolled container");
+            Assert.Near(100f, scroll.ScrollY, 0.1f, "scrollY ");
+
+            tree.Layout(220f, 120f);
+            Element item3 = tree.FindByTag("item-3")!; // y = 3*44 - 100 = 32 -> inside [0, 120]
+            Click(tree, item3.LayoutRect.X + 20f, item3.LayoutRect.Y + 15f);
+            Assert.Equal(3, clickedIndex, "clicked scrolled-into-view item ");
+        });
+
+        Test.Run("Slider drag/keys, ProgressBar, and Tabs update reactively", () =>
+        {
+            Signal<float> val = Reactive.Reactive.NewSignal(25f);
+            Signal<int> tab = Reactive.Reactive.NewSignal(0);
+
+            using var tree = new UiTree(() =>
+                Column(
+                    Tabs(tab, "One", "Two").WithTag("tabs"),
+                    Slider(val, 0f, 100f).Width(220f).WithTag("slider"),
+                    ProgressBar(() => val.Get() / 100f).Width(220f).WithTag("progress")
+                ).Padding(10f).Gap(10f)
+            );
+            tree.Layout(300f, 200f);
+
+            Element slider = tree.FindByTag("slider")!;
+            // Click at midpoint of slider (pad=10, trackW=200 -> localX=110 -> 50%)
+            float midX = slider.LayoutRect.X + 110f;
+            float midY = slider.LayoutRect.Y + slider.LayoutRect.H * 0.5f;
+            Click(tree, midX, midY);
+            Assert.Near(50f, val.Peek(), 1f, "slider click midpoint ");
+
+            // Arrow right increases by 5%
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Right });
+            Assert.Near(55f, val.Peek(), 1f, "slider right key ");
+
+            // Click second tab
+            Element tabs = tree.FindByTag("tabs")!;
+            Element tab2 = tabs.Children[1];
+            Click(tree, tab2.LayoutRect.X + tab2.LayoutRect.W * 0.5f, tab2.LayoutRect.Y + tab2.LayoutRect.H * 0.5f);
+            Assert.Equal(1, tab.Peek(), "second tab selected ");
+        });
+
+        Test.Run("Views.ForEach reuses surviving keyed elements and disposes removed ones", () =>
+        {
+            Signal<string[]> items = Reactive.Reactive.NewSignal(new[] { "a", "b", "c" });
+            Signal<int> suffix = Reactive.Reactive.NewSignal(1);
+            int builds = 0;
+            int effectRunsForB = 0;
+
+            using var tree = new UiTree(() =>
+                Column(
+                    ForEach(
+                        () => items.Get(),
+                        key => key,
+                        key =>
+                        {
+                            builds++;
+                            return Label(() =>
+                            {
+                                if (key == "b") effectRunsForB++;
+                                return $"{key}:{suffix.Get()}";
+                            }).WithTag($"row-{key}");
+                        },
+                        gap: 4f)
+                )
+            );
+
+            Element rowA = tree.FindByTag("row-a")!;
+            Element rowC = tree.FindByTag("row-c")!;
+            Assert.Equal(3, builds, "initial builds ");
+            Assert.Equal(1, effectRunsForB, "initial b effect ");
+
+            // Remove "b" and prepend "d" -> "a" and "c" MUST reuse the exact same Element instances!
+            items.Set(["d", "c", "a"]);
+            Assert.Equal(4, builds, "only new key 'd' was built ");
+            Assert.True(ReferenceEquals(rowA, tree.FindByTag("row-a")), "row-a element reused");
+            Assert.True(ReferenceEquals(rowC, tree.FindByTag("row-c")), "row-c element reused");
+            Assert.True(tree.FindByTag("row-b") is null, "row-b removed");
+
+            // Updating suffix must NOT fire removed "b"'s disposed effect
+            suffix.Set(2);
+            Assert.Equal(1, effectRunsForB, "disposed row-b effect did not run ");
+            Assert.Equal("a:2", rowA.TextContent, "surviving row-a updated ");
+        });
+
         return Test.Exit();
     }
 

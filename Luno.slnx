@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/examples/">
     <Project Path="examples/Luno.Counter/Luno.Counter.csproj" />
+    <Project Path="examples/Luno.Example/Luno.Example.csproj" />
     <Project Path="examples/Luno.Spike/Luno.Spike.csproj" />
   </Folder>
   <Folder Name="/src/">

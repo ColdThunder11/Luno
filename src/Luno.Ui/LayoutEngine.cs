@@ -76,6 +76,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         else if (el.Kind == ElementKind.Box && el.Children.Count > 0)
         {
             bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+            bool isScroll = (s.Overflow ?? Overflow.Visible) == Overflow.Scroll;
             float gap = s.Gap ?? 0f;
             int visibleCount = 0;
 
@@ -92,20 +93,20 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 totalGrow += child.Style.FlexGrow ?? 0f;
             }
             float totalGap = visibleCount > 1 ? gap * (visibleCount - 1) : 0f;
-            float remainingMain = MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap);
+            float remainingMain = isScroll ? Unbounded : MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap);
 
             for (int i = 0; i < el.Children.Count; i++)
             {
                 Element child = el.Children[i];
                 if (!child.IsVisible) continue;
                 Edges cm = child.Style.Margin ?? Edges.Zero;
-                float childAvailW = MathF.Max(0f, innerAvailW - cm.Horizontal);
-                float childAvailH = MathF.Max(0f, innerAvailH - cm.Vertical);
-                if (isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                float childAvailW = isScroll && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
+                float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
+                if (!isScroll && isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
                 {
                     childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
                 }
-                else if (!isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                else if (!isScroll && !isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
                 {
                     childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
                 }
@@ -117,20 +118,27 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 {
                     mainSum += outerW;
                     if (outerH > crossMax) crossMax = outerH;
-                    if ((child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerW);
+                    if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerW);
                 }
                 else
                 {
                     mainSum += outerH;
                     if (outerW > crossMax) crossMax = outerW;
-                    if ((child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerH);
+                    if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerH);
                 }
             }
 
             mainSum += totalGap;
             contentW = isRow ? mainSum : crossMax;
             contentH = isRow ? crossMax : mainSum;
+            el.ScrollContentWidth = contentW;
+            el.ScrollContentHeight = contentH;
             _ = totalGrow;
+        }
+        else
+        {
+            el.ScrollContentWidth = contentW;
+            el.ScrollContentHeight = contentH;
         }
 
         float w = s.Width ?? (contentW + chromeW);
@@ -171,6 +179,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         if (count == 0) return;
 
         bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+        bool isScroll = (s.Overflow ?? Overflow.Visible) == Overflow.Scroll;
         float gap = s.Gap ?? 0f;
         Align defaultAlign = s.AlignItems ?? Align.Stretch;
         Justify justify = s.JustifyContent ?? Justify.Start;
@@ -185,7 +194,12 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             if (el.Children[i].IsVisible) visIdx[visCount++] = i;
             else el.Children[i].LayoutRect = default;
         }
-        if (visCount == 0) return;
+        if (visCount == 0)
+        {
+            el.ScrollX = 0f;
+            el.ScrollY = 0f;
+            return;
+        }
 
         Span<float> mainSizes = visCount <= 64 ? stackalloc float[visCount] : new float[visCount];
         float totalGap = visCount > 1 ? gap * (visCount - 1) : 0f;
@@ -205,7 +219,15 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             totalShrinkWeight += shrink * MathF.Max(baseMain, 1f);
         }
 
-        float freeSpace = mainAvail - usedMain;
+        if (isScroll)
+        {
+            if (isRow) el.ScrollContentWidth = usedMain;
+            else el.ScrollContentHeight = usedMain;
+            el.ScrollX = Math.Clamp(el.ScrollX, 0f, MathF.Max(0f, el.ScrollContentWidth - innerW));
+            el.ScrollY = Math.Clamp(el.ScrollY, 0f, MathF.Max(0f, el.ScrollContentHeight - innerH));
+        }
+
+        float freeSpace = isScroll ? 0f : mainAvail - usedMain;
         if (freeSpace > 0f && totalGrow > 0f)
         {
             for (int vi = 0; vi < visCount; vi++)
@@ -273,6 +295,9 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             }
         }
 
+        float scrollOffX = isScroll ? el.ScrollX : 0f;
+        float scrollOffY = isScroll ? el.ScrollY : 0f;
+
         float cursor = startOffset;
         for (int vi = 0; vi < visCount; vi++)
         {
@@ -293,7 +318,6 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 }
                 else
                 {
-                    // Re-measure height if width changed (e.g. wrapping text inside a flex-grow row).
                     if (MathF.Abs(childMain - child.MeasuredSize.Width) > 0.5f)
                     {
                         (_, childCross) = Measure(child, childMain, MathF.Max(0f, crossAvail - crossMargin), textProps);
@@ -304,7 +328,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     }
                 }
                 float crossOffset = ComputeCrossOffset(align, crossAvail, childCross, cm.Top, cm.Bottom);
-                var rect = new Rect(innerX + cursor + cm.Left, innerY + crossOffset, childMain, childCross);
+                var rect = new Rect(innerX + cursor + cm.Left - scrollOffX, innerY + crossOffset - scrollOffY, childMain, childCross);
                 Arrange(child, rect, textProps);
                 cursor += cm.Left + childMain + cm.Right + gap + extraGap;
             }
@@ -321,13 +345,12 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     childCross = MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - crossMargin));
                     if (cs.Width.HasValue) childCross = child.MeasuredSize.Width;
                 }
-                // Re-measure height if cross width narrowed (crucial for wrapped text in Column!).
                 if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue && MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f && child.Kind == ElementKind.Text)
                 {
                     (_, childMain) = Measure(child, childCross, Unbounded, textProps);
                 }
                 float crossOffset = ComputeCrossOffset(align, crossAvail, childCross, cm.Left, cm.Right);
-                var rect = new Rect(innerX + crossOffset, innerY + cursor + cm.Top, childCross, childMain);
+                var rect = new Rect(innerX + crossOffset - scrollOffX, innerY + cursor + cm.Top - scrollOffY, childCross, childMain);
                 Arrange(child, rect, textProps);
                 cursor += cm.Top + childMain + cm.Bottom + gap + extraGap;
             }

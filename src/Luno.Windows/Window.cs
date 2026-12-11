@@ -467,6 +467,7 @@ internal sealed unsafe class Window : IWindow
                         r = _placing;
                     }
                     Win32.SetWindowPos(Hwnd, 0, r->Left, r->Top, r->Width, r->Height, Swp.NoZOrder | Swp.NoActivate);
+                    _surface?.Send(SurfaceEventKind.Resize);
                     result = 0;
                     return true;
                 }

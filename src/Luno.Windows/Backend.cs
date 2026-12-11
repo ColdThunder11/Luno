@@ -31,6 +31,7 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     // The exception a handler threw inside a window procedure, which Run rethrows.
     private ExceptionDispatchInfo? _pending;
     private ITheme? _theme;
+    private IClipboard? _clipboard;
 
     internal readonly Dictionary<nint, Window> Windows = [];
     internal readonly Dictionary<nint, Surface> Surfaces = [];
@@ -49,6 +50,8 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     public bool IsMainThread => Win32.GetCurrentThreadId() == ThreadId;
 
     public ITheme Theme => _theme ??= new Theme();
+
+    public IClipboard Clipboard => _clipboard ??= new Win32Clipboard(() => _appHwnd);
 
     public void Init(AppHandler handler, AppOptions options)
     {

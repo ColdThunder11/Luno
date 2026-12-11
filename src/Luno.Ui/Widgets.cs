@@ -3,7 +3,9 @@
 // via Luno.Reactive so updates touch only the affected nodes.
 
 using System;
+using System.Collections.Generic;
 using Luno.Core;
+using Luno.Platform;
 using Luno.Reactive;
 using Luno.Text;
 
@@ -22,6 +24,9 @@ public static class Views
 
     public static Element Row(params Element[] children) =>
         new Element(ElementKind.Box).Direction(Direction.Row).AlignItems(Align.Center).AddRange(children);
+
+    public static Element ScrollView(params Element[] children) =>
+        Column(children).Scrollable();
 
     public static Element Spacer(float flexGrow = 1f) =>
         new Element(ElementKind.Spacer).FlexGrow(flexGrow);
@@ -49,9 +54,9 @@ public static class Views
 
     public static Element Card(params Element[] children) =>
         Column(children)
-            .Padding(24f)
-            .Gap(16f)
-            .Radius(18f)
+            .Padding(22f)
+            .Gap(14f)
+            .Radius(16f)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
@@ -104,6 +109,8 @@ public static class Views
             .AlignItems(Align.Center)
             .FlexShrink(0f)
             .Radius(10f)
+            .Cursor(Cursor.Pointer)
+            .Focusable(true)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
@@ -113,7 +120,12 @@ public static class Views
                       .Border(0f, default)
                       .Color(t.AccentText)
                       .Hover(h => h.Background = t.AccentHover)
-                      .Pressed(p => p.Background = t.AccentPressed);
+                      .Pressed(p => p.Background = t.AccentPressed)
+                      .Focused(f =>
+                      {
+                          f.BorderWidth = 2f;
+                          f.BorderColor = new Color(255, 255, 255, 190);
+                      });
                 }
                 else
                 {
@@ -121,7 +133,12 @@ public static class Views
                       .Border(1f, t.Border)
                       .Color(t.Text)
                       .Hover(h => h.Background = t.SurfaceHover)
-                      .Pressed(p => p.Background = t.SurfacePressed);
+                      .Pressed(p => p.Background = t.SurfacePressed)
+                      .Focused(f =>
+                      {
+                          f.BorderWidth = 1.5f;
+                          f.BorderColor = t.Accent;
+                      });
                 }
             });
 
@@ -175,13 +192,280 @@ public static class Views
             .Radius(8f)
             .AlignItems(Align.Center)
             .FlexShrink(0f)
+            .Cursor(Cursor.Pointer)
+            .Focusable(true)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
                 el.Hover(h => h.Background = t.Surface)
-                  .Pressed(p => p.Background = t.SurfacePressed);
+                  .Pressed(p => p.Background = t.SurfacePressed)
+                  .Focused(f =>
+                  {
+                      f.BorderWidth = 1.5f;
+                      f.BorderColor = t.Accent;
+                  });
             })
             .OnClick(() => value.Update(v => !v));
+    }
+
+    /// <summary>Pill toggle switch bound to a <see cref="Signal{T}"/> boolean.</summary>
+    public static Element Switch(Signal<bool> value, string? label = null)
+    {
+        Element thumb = Box()
+            .Size(18f, 18f)
+            .Radius(9f)
+            .Background(new Color(255, 255, 255, 255))
+            .Shadow(0f, 1f, 3f, new Color(0, 0, 0, 80));
+
+        Element track = Row(thumb)
+            .Size(42f, 24f)
+            .Padding(3f)
+            .Radius(12f)
+            .FlexShrink(0f)
+            .BindStyle(el =>
+            {
+                Theme t = ThemeOf(el);
+                bool on = value.Get();
+                el.Background(on ? t.Accent : t.SurfaceHover)
+                  .Border(on ? 0f : 1f, t.Border)
+                  .Justify(on ? Justify.End : Justify.Start);
+            });
+
+        Element container = string.IsNullOrEmpty(label)
+            ? Row(track)
+            : Row(track, Text(label).FontSize(14f).NoWrap().BindStyle(el => el.Color(ThemeOf(el).Text)));
+
+        return container
+            .Gap(10f)
+            .Padding(4f, 6f)
+            .Radius(10f)
+            .AlignItems(Align.Center)
+            .FlexShrink(0f)
+            .Cursor(Cursor.Pointer)
+            .Focusable(true)
+            .BindStyle(el =>
+            {
+                Theme t = ThemeOf(el);
+                el.Hover(h => h.Background = t.Surface)
+                  .Focused(f =>
+                  {
+                      f.BorderWidth = 1.5f;
+                      f.BorderColor = t.Accent;
+                  });
+            })
+            .OnClick(() => value.Update(v => !v));
+    }
+
+    /// <summary>Interactive horizontal slider bound to a <see cref="Signal{T}"/> float in [min, max].</summary>
+    public static Element Slider(Signal<float> value, float min = 0f, float max = 100f)
+    {
+        float span = MathF.Max(1e-5f, max - min);
+        Element host = Box()
+            .Height(28f)
+            .MinWidth(120f)
+            .Cursor(Cursor.Pointer)
+            .Focusable(true);
+
+        void UpdateFromPointer(PointerEvent e)
+        {
+            float pad = 10f;
+            float trackW = MathF.Max(1f, host.LayoutRect.W - pad * 2f);
+            float t = Math.Clamp((e.LocalX - pad) / trackW, 0f, 1f);
+            value.Set(min + t * span);
+        }
+
+        host.OnPointerDown(UpdateFromPointer)
+            .OnPointerMove(e =>
+            {
+                if (host.IsPressed) UpdateFromPointer(e);
+            })
+            .OnKeyDown(e =>
+            {
+                float step = span * 0.05f;
+                if (e.Key == Key.Left) { value.Update(v => Math.Clamp(v - step, min, max)); e.Handled = true; }
+                else if (e.Key == Key.Right) { value.Update(v => Math.Clamp(v + step, min, max)); e.Handled = true; }
+                else if (e.Key == Key.Home) { value.Set(min); e.Handled = true; }
+                else if (e.Key == Key.End) { value.Set(max); e.Handled = true; }
+            })
+            .BindStyle(el =>
+            {
+                _ = value.Get();
+                _ = ThemeOf(el);
+                el.MarkPaintDirty();
+            })
+            .OnCustomPaint((scene, el, scale, opacity) =>
+            {
+                Theme t = el.Tree?.Theme.Peek() ?? Theme.Dark;
+                float frac = Math.Clamp((value.Peek() - min) / span, 0f, 1f);
+                Rect r = el.LayoutRect;
+                float pad = 10f;
+                float trackW = MathF.Max(1f, r.W - pad * 2f);
+                float trackH = 6f;
+                float trackX = r.X + pad;
+                float trackY = r.Y + (r.H - trackH) * 0.5f;
+
+                // Track background
+                scene.Ops.Add(new Luno.Scene.Op
+                {
+                    Kind = Luno.Scene.OpKind.Fill,
+                    Rect = new Rect(trackX * scale, trackY * scale, trackW * scale, trackH * scale),
+                    Radii = new System.Numerics.Vector4(trackH * 0.5f * scale),
+                    Color = t.SurfaceHover,
+                    Opacity = opacity,
+                });
+
+                // Filled portion
+                float fillW = trackW * frac;
+                if (fillW > 0.5f)
+                {
+                    scene.Ops.Add(new Luno.Scene.Op
+                    {
+                        Kind = Luno.Scene.OpKind.Fill,
+                        Rect = new Rect(trackX * scale, trackY * scale, fillW * scale, trackH * scale),
+                        Radii = new System.Numerics.Vector4(trackH * 0.5f * scale),
+                        Color = t.Accent,
+                        Opacity = opacity,
+                    });
+                }
+
+                // Thumb
+                float thumbSize = el.IsPressed ? 20f : (el.IsHovered || el.IsFocused ? 19f : 17f);
+                float thumbX = trackX + fillW - thumbSize * 0.5f;
+                float thumbY = r.Y + (r.H - thumbSize) * 0.5f;
+                var thumbRect = new Rect(thumbX * scale, thumbY * scale, thumbSize * scale, thumbSize * scale);
+                var thumbRadii = new System.Numerics.Vector4(thumbSize * 0.5f * scale);
+
+                scene.Ops.Add(new Luno.Scene.Op
+                {
+                    Kind = Luno.Scene.OpKind.Shadow,
+                    Rect = new Rect(thumbRect.X, thumbRect.Y + 2f * scale, thumbRect.W, thumbRect.H),
+                    Radii = thumbRadii,
+                    Blur = 6f * scale,
+                    Color = t.Shadow,
+                    Cast = thumbRect,
+                    CastRadii = thumbRadii,
+                    Opacity = opacity,
+                });
+                scene.Ops.Add(new Luno.Scene.Op
+                {
+                    Kind = Luno.Scene.OpKind.Fill,
+                    Rect = thumbRect,
+                    Radii = thumbRadii,
+                    Color = new Color(255, 255, 255, 255),
+                    Border = new System.Numerics.Vector4((el.IsFocused ? 2.5f : 1.5f) * scale),
+                    BorderColor = t.Accent,
+                    Opacity = opacity,
+                });
+            });
+
+        return host;
+    }
+
+    /// <summary>Horizontal progress bar displaying a reactive fraction in [0, 1].</summary>
+    public static Element ProgressBar(Func<float> fraction, float height = 8f)
+    {
+        return Box()
+            .Height(height)
+            .Radius(height * 0.5f)
+            .BindStyle(el =>
+            {
+                _ = fraction();
+                _ = ThemeOf(el);
+                el.MarkPaintDirty();
+            })
+            .OnCustomPaint((scene, el, scale, opacity) =>
+            {
+                Theme t = el.Tree?.Theme.Peek() ?? Theme.Dark;
+                float f = Math.Clamp(Reactive.Reactive.Untrack(fraction), 0f, 1f);
+                Rect r = el.LayoutRect;
+                var radii = new System.Numerics.Vector4(r.H * 0.5f * scale);
+                scene.Ops.Add(new Luno.Scene.Op
+                {
+                    Kind = Luno.Scene.OpKind.Fill,
+                    Rect = new Rect(r.X * scale, r.Y * scale, r.W * scale, r.H * scale),
+                    Radii = radii,
+                    Color = t.SurfaceHover,
+                    Opacity = opacity,
+                });
+                float fillW = r.W * f;
+                if (fillW > 0.5f)
+                {
+                    scene.Ops.Add(new Luno.Scene.Op
+                    {
+                        Kind = Luno.Scene.OpKind.Fill,
+                        Rect = new Rect(r.X * scale, r.Y * scale, fillW * scale, r.H * scale),
+                        Radii = radii,
+                        Paint = Luno.Scene.Paint.Oklab,
+                        Color = t.Accent,
+                        Color2 = t.Success,
+                        Gradient = new System.Numerics.Vector4(r.X * scale, r.Y * scale, (r.X + r.W) * scale, r.Y * scale),
+                        Opacity = opacity,
+                    });
+                }
+            });
+    }
+
+    /// <summary>Single-line text input with IME, caret, selection, and clipboard support.</summary>
+    public static Element TextInput(
+        Signal<string> value,
+        string placeholder = "",
+        bool isPassword = false,
+        Action<string>? onSubmit = null)
+    {
+        var el = new Element(ElementKind.Box);
+        _ = new TextInputController(el, value, placeholder, isPassword, onSubmit);
+        return el;
+    }
+
+    /// <summary>Segmented tab strip bound to an active tab index signal.</summary>
+    public static Element Tabs(Signal<int> activeIndex, params string[] labels)
+    {
+        var items = new Element[labels.Length];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int idx = i;
+            Element tabLabel = Text(labels[i]).FontSize(13.5f).NoWrap();
+            items[i] = Row(tabLabel)
+                .Padding(7f, 14f)
+                .Radius(8f)
+                .Justify(Justify.Center)
+                .AlignItems(Align.Center)
+                .FlexShrink(0f)
+                .Cursor(Cursor.Pointer)
+                .Focusable(true)
+                .OnClick(() => activeIndex.Set(idx))
+                .BindStyle(el =>
+                {
+                    Theme t = ThemeOf(el);
+                    bool selected = activeIndex.Get() == idx;
+                    tabLabel.FontWeight(selected ? FontWeight.SemiBold : FontWeight.Medium);
+                    if (selected)
+                    {
+                        el.Background(t.CardBackground)
+                          .Border(1f, t.Border)
+                          .Color(t.Text)
+                          .Hover(h => h.Background = t.CardBackground);
+                    }
+                    else
+                    {
+                        el.Background(default)
+                          .Border(0f, default)
+                          .Color(t.TextMuted)
+                          .Hover(h => h.Background = t.SurfaceHover);
+                    }
+                });
+        }
+
+        return Row(items)
+            .Gap(4f)
+            .Padding(4f)
+            .Radius(11f)
+            .BindStyle(el =>
+            {
+                Theme t = ThemeOf(el);
+                el.Background(t.Surface)
+                  .Border(1f, t.BorderSubtle);
+            });
     }
 
     /// <summary>
@@ -230,6 +514,84 @@ public static class Views
                 if (built is not null)
                 {
                     host.Add(built);
+                }
+            });
+        });
+
+        return host;
+    }
+
+    /// <summary>
+    /// Keyed dynamic list reconciliation: reuses existing retained child <see cref="Element"/>s
+    /// for items whose key remains present, mounts newly added items under their own reactive
+    /// <see cref="Owner"/>, and disposes removed items cleanly.
+    /// </summary>
+    public static Element ForEach<TItem, TKey>(
+        Func<IReadOnlyList<TItem>> items,
+        Func<TItem, TKey> keySelector,
+        Func<TItem, Element> itemBuilder,
+        float gap = 0f,
+        Direction direction = Direction.Column)
+        where TKey : notnull
+    {
+        Element host = new Element(ElementKind.Box).Direction(direction).Gap(gap);
+        var active = new Dictionary<TKey, (Element Node, Owner Scope)>();
+
+        host.RunInScope(scope =>
+        {
+            Reactive.Reactive.NewEffect(() =>
+            {
+                IReadOnlyList<TItem> list = items();
+                var nextKeys = new HashSet<TKey>();
+                var ordered = new List<(TKey Key, Element Node, Owner Scope)>(list.Count);
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    TItem item = list[i];
+                    TKey key = keySelector(item);
+                    if (!nextKeys.Add(key)) continue;
+
+                    if (active.TryGetValue(key, out var existing))
+                    {
+                        ordered.Add((key, existing.Node, existing.Scope));
+                    }
+                    else
+                    {
+                        Owner itemOwner = null!;
+                        scope.Run(() => itemOwner = Reactive.Reactive.NewOwner());
+                        Element built = null!;
+                        UiTree? tree = host.Tree;
+                        if (tree is not null)
+                        {
+                            UiBuildScope.Run(tree, () => itemOwner.Run(() => built = itemBuilder(item)));
+                        }
+                        else
+                        {
+                            itemOwner.Run(() => built = itemBuilder(item));
+                        }
+                        ordered.Add((key, built, itemOwner));
+                    }
+                }
+
+                // Dispose removed entries
+                foreach (var kv in active)
+                {
+                    if (!nextKeys.Contains(kv.Key))
+                    {
+                        host.Remove(kv.Value.Node);
+                        kv.Value.Scope.Dispose();
+                    }
+                }
+
+                // Reorder retained children in place without detaching surviving items
+                var desiredNodes = new List<Element>(ordered.Count);
+                for (int i = 0; i < ordered.Count; i++) desiredNodes.Add(ordered[i].Node);
+                host.SyncChildOrder(desiredNodes);
+
+                active.Clear();
+                foreach (var entry in ordered)
+                {
+                    active[entry.Key] = (entry.Node, entry.Scope);
                 }
             });
         });

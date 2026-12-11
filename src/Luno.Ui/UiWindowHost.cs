@@ -71,13 +71,16 @@ public sealed class UiWindowHost : WindowHandler
         ITextEngine? textEngine = null,
         Theme? initialTheme = null,
         Signal<Theme>? themeSignal = null,
+        IClipboard? clipboard = null,
         Func<ISurface, ISurfaceRenderer?>? gpuRendererFactory = null,
         string? savePngPath = null)
     {
         _gpuFactory = gpuRendererFactory;
         _savePngPath = savePngPath;
-        Tree = new UiTree(buildView, textEngine, initialTheme, themeSignal);
+        Tree = new UiTree(buildView, textEngine, initialTheme, themeSignal, clipboard);
         Tree.DirtyChanged += OnTreeDirty;
+        Tree.CursorChanged += OnCursorChanged;
+        Tree.TextInputChanged += OnTextInputChanged;
     }
 
     public void Attach(IWindow window)
@@ -88,10 +91,9 @@ public sealed class UiWindowHost : WindowHandler
         window.Surface?.RequestFrame();
     }
 
-    private void OnTreeDirty()
-    {
-        _window?.Surface?.RequestFrame();
-    }
+    private void OnTreeDirty() => _window?.Surface?.RequestFrame();
+    private void OnCursorChanged(Cursor cursor) => _window?.Surface?.SetCursor(cursor);
+    private void OnTextInputChanged(TextInputState state) => _window?.Surface?.SetTextInput(in state);
 
     public override void Resized()
     {
@@ -102,6 +104,8 @@ public sealed class UiWindowHost : WindowHandler
     public override void Closed()
     {
         Tree.DirtyChanged -= OnTreeDirty;
+        Tree.CursorChanged -= OnCursorChanged;
+        Tree.TextInputChanged -= OnTextInputChanged;
         _renderer?.Dispose();
         _renderer = null;
         Tree.Dispose();

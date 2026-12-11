@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using System.Runtime.Versioning;
 using Luno.Core;
+using Luno.Platform;
 using Luno.Scene;
 using Luno.Testing;
 using Luno.Text;
@@ -185,6 +186,23 @@ internal static class Program
             Assert.Greater(sub.Width, 0, "subpixel glyph width ");
             Assert.Greater(sub.Height, 0, "subpixel glyph height ");
             Assert.True(sub.Pixels.Any(b => b > 0), "subpixel coverage non-empty");
+        });
+
+        Test.Run("Win32 clipboard reads and writes Unicode Chinese + English text", () =>
+        {
+            using var backend = new WindowsBackend();
+            IClipboard clip = backend.Clipboard;
+            string previous = clip.ReadText();
+            try
+            {
+                const string sample = "Luno 剪贴板测试 · Clipboard 2026 🚀";
+                clip.WriteText(sample);
+                Assert.Equal(sample, clip.ReadText(), "clipboard round-trip ");
+            }
+            finally
+            {
+                clip.WriteText(previous);
+            }
         });
 
         return Test.Exit();
