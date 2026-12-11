@@ -695,6 +695,23 @@ public sealed class Element
         return this;
     }
 
+    /// <summary>Binds styling to the active <see cref="UiTree.Theme"/> signal.</summary>
+    public Element ThemeStyle(Action<Element, Theme> apply) =>
+        BindStyle(el => apply(el, el.Tree?.Theme.Get() ?? Theme.Dark));
+
+    /// <summary>Sets text color reactively to the active theme's muted text color.</summary>
+    public Element Muted() => ThemeStyle(static (el, t) => el.Color(t.TextMuted));
+
+    /// <summary>Sets text color reactively to the active theme's accent color.</summary>
+    public Element Accent() => ThemeStyle(static (el, t) => el.Color(t.Accent));
+
+    /// <summary>Sets background (and optional subtle border) reactively to the active theme's surface tokens.</summary>
+    public Element Surface(bool border = true) => ThemeStyle((el, t) =>
+    {
+        el.Background(t.Surface);
+        if (border) el.Border(1f, t.BorderSubtle);
+    });
+
     /// <summary>Binds disabled state to a reactive boolean expression.</summary>
     public Element BindDisabled(Func<bool> getter)
     {

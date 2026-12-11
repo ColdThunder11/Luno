@@ -1,0 +1,356 @@
+// High-level declarative application and window builder for Luno.
+// Automatically selects the native platform text engine (DirectWrite / CoreText)
+// and GPU renderer (Vulkan / Metal) with transparent CPU fallback.
+
+using System;
+using System.Collections.Generic;
+using Luno.Platform;
+using Luno.Reactive;
+using Luno.Text;
+using Luno.Ui;
+
+namespace Luno;
+
+/// <summary>High-level handle to a running Luno UI window with convenience helpers for themes, overlays, and dialogs.</summary>
+public sealed class LunoWindow
+{
+    private UiWindowHost? _host;
+    private IWindow? _native;
+
+    internal LunoWindow(Signal<Theme> theme)
+    {
+        Theme = theme;
+    }
+
+    internal void Bind(UiWindowHost host, IWindow native)
+    {
+        _host = host;
+        _native = native;
+    }
+
+    /// <summary>Reactive theme signal bound to this window's UI tree.</summary>
+    public Signal<Theme> Theme { get; }
+
+    /// <summary>Underlying platform window handle.</summary>
+    public IWindow Native => _native ?? throw new InvalidOperationException("Window has not been attached yet.");
+
+    /// <summary>Underlying <see cref="UiWindowHost"/> driving layout, events, and rendering.</summary>
+    public UiWindowHost Host => _host ?? throw new InvalidOperationException("Window host has not been initialized yet.");
+
+    /// <summary>Retained UI tree hosted by this window.</summary>
+    public UiTree Tree => Host.Tree;
+
+    /// <summary>Name of the active renderer (e.g. Vulkan, Metal, or CPU).</summary>
+    public string RendererName => _host?.RendererName ?? "uninitialized";
+
+    /// <summary>Number of frames presented since creation.</summary>
+    public int FramesDrawn => _host?.FramesDrawn ?? 0;
+
+    /// <summary>Whether the current theme is dark.</summary>
+    public bool IsDark => Theme.Peek().IsDark;
+
+    /// <summary>Toggles between <see cref="Ui.Theme.Dark"/> and <see cref="Ui.Theme.Light"/>.</summary>
+    public void ToggleTheme() => Theme.Update(t => t.IsDark ? Ui.Theme.Light : Ui.Theme.Dark);
+
+    /// <summary>Displays a transient in-app Toast notification on this window's overlay layer.</summary>
+    public void Toast(string message, ToastKind kind = ToastKind.Info, double durationSeconds = 3.2)
+    {
+        if (_host is { } h)
+        {
+            Overlays.ShowToast(h.Tree, message, kind, durationSeconds);
+        }
+    }
+
+    /// <summary>Displays a floating context menu at (<paramref name="x"/>, <paramref name="y"/>) DIPs.</summary>
+    public void ShowContextMenu(float x, float y, params MenuItem[] items)
+    {
+        if (_host is { } h && items.Length > 0)
+        {
+            Overlays.ShowContextMenu(h.Tree, x, y, items);
+        }
+    }
+
+    /// <summary>Opens a native OS file picker modal to this window.</summary>
+    public string? OpenFile(string title = "Open File", string filter = "All Files (*.*)|*.*") =>
+        App.FileDialogs.OpenFile(_native, title, filter);
+
+    /// <summary>Opens a native OS save-file dialog modal to this window.</summary>
+    public string? SaveFile(string title = "Save File", string defaultName = "", string filter = "All Files (*.*)|*.*") =>
+        App.FileDialogs.SaveFile(_native, title, defaultName, filter);
+
+    /// <summary>Applies an RGBA image to the application taskbar / Dock icon.</summary>
+    public void SetIcon(Scene.Image image)
+    {
+        if (image.Pix is { Length: > 0 } pix)
+        {
+            App.Icon.SetIcon(pix, image.W, image.H);
+        }
+    }
+
+    /// <summary>Posts an action onto the main UI thread.</summary>
+    public void Post(Action action) => App.Post(action);
+
+    /// <summary>Closes this window.</summary>
+    public void Close() => _native?.Close();
+}
+
+/// <summary>Fluent builder configuring a <see cref="LunoWindow"/>.</summary>
+public sealed class WindowBuilder
+{
+    private readonly WindowOptions _options = new() { Surface = true, Center = true };
+    private Signal<Theme>? _themeSignal;
+    private Theme _initialTheme = Ui.Theme.Dark;
+    private bool _forceCpu;
+    private Scene.Image? _icon;
+    private Func<LunoWindow, Element>? _content;
+    private Func<LunoWindow, MenuItem[]?>? _contextMenu;
+    private Action<LunoWindow, string[]>? _filesDropped;
+    private Action<LunoWindow>? _onReady;
+    private Action<LunoWindow>? _onFramePresented;
+
+    public WindowBuilder Title(string title) { _options.Title = title; return this; }
+    public WindowBuilder Size(int width, int height) { _options.Width = width; _options.Height = height; return this; }
+    public WindowBuilder MinSize(int width, int height) { _options.MinSize = new DipSize(width, height); return this; }
+    public WindowBuilder Center(bool center = true) { _options.Center = center; return this; }
+    public WindowBuilder Resizable(bool resizable = true) { _options.Resizable = resizable; return this; }
+    public WindowBuilder Frameless(bool frameless = true) { _options.Frameless = frameless; return this; }
+    public WindowBuilder AlwaysOnTop(bool topMost = true) { _options.AlwaysOnTop = topMost; return this; }
+    public WindowBuilder Maximized(bool maximized = true) { _options.Maximized = maximized; return this; }
+    public WindowBuilder Options(Action<WindowOptions> configure) { configure(_options); return this; }
+    public WindowBuilder Theme(Theme theme) { _initialTheme = theme; return this; }
+    public WindowBuilder Theme(Signal<Theme> themeSignal) { _themeSignal = themeSignal; return this; }
+    public WindowBuilder UseCpu(bool cpu = true) { _forceCpu = cpu; return this; }
+    public WindowBuilder Icon(Scene.Image image) { _icon = image; return this; }
+
+    public WindowBuilder Content(Func<LunoWindow, Element> build) { _content = build; return this; }
+    public WindowBuilder Content(Func<Element> build) { _content = _ => build(); return this; }
+    public WindowBuilder Content(Func<LunoWindow, Component> build) { _content = w => build(w).Build(); return this; }
+    public WindowBuilder Content(Func<Component> build) { _content = _ => build().Build(); return this; }
+
+    public WindowBuilder OnContextMenu(Func<LunoWindow, MenuItem[]?> itemsProvider)
+    {
+        _contextMenu = itemsProvider;
+        return this;
+    }
+
+    public WindowBuilder OnFilesDropped(Action<string[]> handler)
+    {
+        _filesDropped = (_, paths) => handler(paths);
+        return this;
+    }
+
+    public WindowBuilder OnFilesDropped(Action<LunoWindow, string[]> handler)
+    {
+        _filesDropped = handler;
+        return this;
+    }
+
+    public WindowBuilder OnReady(Action<LunoWindow> handler)
+    {
+        _onReady += handler;
+        return this;
+    }
+
+    public WindowBuilder OnFramePresented(Action<LunoWindow> handler)
+    {
+        _onFramePresented += handler;
+        return this;
+    }
+
+    internal LunoWindow CreateAndShow()
+    {
+        Signal<Theme> theme = _themeSignal ?? Reactive.Reactive.NewSignal(_initialTheme);
+        var win = new LunoWindow(theme);
+
+        if (_icon is { } img)
+        {
+            win.SetIcon(img);
+        }
+
+        Func<LunoWindow, Element> content = _content ?? (_ => Views.Box());
+        ITextEngine textEngine = LunoApp.CreateDefaultTextEngine();
+        Func<ISurface, ISurfaceRenderer?>? gpuFactory = _forceCpu ? null : LunoApp.TryCreateDefaultGpuRenderer;
+
+        var host = new UiWindowHost(
+            buildView: () => content(win),
+            textEngine: textEngine,
+            themeSignal: theme,
+            clipboard: App.Clipboard,
+            gpuRendererFactory: gpuFactory,
+            postToMain: App.Post);
+
+        if (_contextMenu is { } menuProvider)
+        {
+            host.Tree.SecondaryClick += (_, x, y) =>
+            {
+                MenuItem[]? items = menuProvider(win);
+                if (items is { Length: > 0 })
+                {
+                    Overlays.ShowContextMenu(host.Tree, x, y, items);
+                }
+            };
+        }
+
+        if (_filesDropped is { } dropHandler)
+        {
+            host.FilesReceived += paths => dropHandler(win, paths);
+        }
+
+        if (_onFramePresented is { } frameHandler)
+        {
+            host.FramePresented += () => frameHandler(win);
+        }
+
+        IWindow native = App.NewWindow(_options, host);
+        win.Bind(host, native);
+        host.Attach(native);
+        _onReady?.Invoke(win);
+        return win;
+    }
+}
+
+/// <summary>Fluent builder configuring a Luno desktop application.</summary>
+public sealed class AppBuilder
+{
+    private readonly AppOptions _options = new();
+    private readonly List<WindowBuilder> _windows = [];
+    private Action? _onReady;
+
+    public AppBuilder Name(string name) { _options.Name = name; return this; }
+
+    public AppBuilder OnReady(Action handler)
+    {
+        _onReady += handler;
+        return this;
+    }
+
+    public AppBuilder Window(Action<WindowBuilder> configure)
+    {
+        var wb = new WindowBuilder();
+        configure(wb);
+        _windows.Add(wb);
+        return this;
+    }
+
+    public AppBuilder Window(string title, int width, int height, Action<WindowBuilder> configure) =>
+        Window(w =>
+        {
+            w.Title(title).Size(width, height);
+            configure(w);
+        });
+
+    internal AppOptions Options => _options;
+
+    internal void Start()
+    {
+        _onReady?.Invoke();
+        foreach (WindowBuilder wb in _windows)
+        {
+            wb.CreateAndShow();
+        }
+    }
+}
+
+/// <summary>Concise entry point for launching Luno desktop applications.</summary>
+public static class LunoApp
+{
+    /// <summary>Configures and runs a Luno desktop application until exit.</summary>
+    public static void Run(Action<AppBuilder> configure)
+    {
+        var builder = new AppBuilder();
+        configure(builder);
+        App.Run(new BuilderAppHandler(builder), builder.Options);
+    }
+
+    /// <summary>Runs a single-window Luno desktop application with minimal boilerplate.</summary>
+    public static void Run(
+        string title,
+        int width,
+        int height,
+        Func<LunoWindow, Element> content,
+        Action<WindowBuilder>? configure = null)
+    {
+        Run(app => app
+            .Name(title)
+            .Window(title, width, height, w =>
+            {
+                w.Content(content);
+                configure?.Invoke(w);
+            }));
+    }
+
+    /// <summary>Creates the best available native <see cref="ITextEngine"/> for the current OS.</summary>
+    public static ITextEngine CreateDefaultTextEngine()
+    {
+#if LUNO_WINDOWS
+        if (OperatingSystem.IsWindows())
+        {
+            return new Luno.Windows.Text.DirectWriteEngine();
+        }
+#endif
+#if LUNO_MACOS
+        if (OperatingSystem.IsMacOS())
+        {
+            return new Luno.MacOS.Text.CoreTextEngine();
+        }
+#endif
+        return new StubTextEngine();
+    }
+
+    /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS), or <see langword="null"/> to fall back to CPU.</summary>
+    public static ISurfaceRenderer? TryCreateDefaultGpuRenderer(ISurface surface)
+    {
+#if LUNO_MACOS
+        if (OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                return new MetalUiRenderer(Luno.Metal.MetalSurfaceRenderer.Create(surface));
+            }
+            catch (Exception ex) when (ex is Luno.Metal.MetalException or PlatformNotSupportedException)
+            {
+                return null;
+            }
+        }
+#endif
+#if LUNO_WINDOWS
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                return new VulkanUiRenderer(Luno.Vulkan.VulkanSurfaceRenderer.Create(surface));
+            }
+            catch (Exception ex) when (ex is Luno.Vulkan.NoGpuException or Luno.Vulkan.Interop.VkException)
+            {
+                return null;
+            }
+        }
+#endif
+        return null;
+    }
+
+    private sealed class BuilderAppHandler(AppBuilder builder) : AppHandler
+    {
+        public override void Ready() => builder.Start();
+    }
+
+#if LUNO_WINDOWS
+    private sealed class VulkanUiRenderer(Luno.Vulkan.VulkanSurfaceRenderer inner) : ISurfaceRenderer
+    {
+        public string Name => $"Vulkan ({inner.DeviceName})";
+        public void InvalidateSize() => inner.InvalidateSize();
+        public bool Render(Scene.Scene scene) => inner.Render(scene);
+        public void Dispose() => inner.Dispose();
+    }
+#endif
+
+#if LUNO_MACOS
+    private sealed class MetalUiRenderer(Luno.Metal.MetalSurfaceRenderer inner) : ISurfaceRenderer
+    {
+        public string Name => $"Metal ({inner.DeviceName})";
+        public void InvalidateSize() => inner.InvalidateSize();
+        public bool Render(Scene.Scene scene) => inner.Render(scene);
+        public void Dispose() => inner.Dispose();
+    }
+#endif
+}

@@ -996,7 +996,43 @@ internal static class Program
             }
         });
 
+        Test.Run("Component base class, State/Computed shorthands, and semantic theme helpers react to theme switches", () =>
+        {
+            var view = new DemoCounterView();
+            using var tree = new UiTree(() => view, initialTheme: Theme.Dark);
+            tree.Layout(320f, 160f);
+
+            Element muted = tree.FindByTag("demo-muted")!;
+            Element accent = tree.FindByTag("demo-accent")!;
+            Element surface = tree.FindByTag("demo-surface")!;
+            Assert.Equal(Theme.Dark.TextMuted, muted.Style.TextColor, "initial dark muted color ");
+            Assert.Equal(Theme.Dark.Accent, accent.Style.TextColor, "initial dark accent color ");
+            Assert.Equal(Theme.Dark.Surface, surface.Style.Background, "initial dark surface bg ");
+            Assert.Equal("Doubled: 4", accent.TextContent, "initial computed text ");
+
+            view.Count.Set(5);
+            Assert.Equal("Doubled: 10", accent.TextContent, "reactive computed update ");
+
+            tree.Theme.Set(Theme.Light);
+            Assert.Equal(Theme.Light.TextMuted, muted.Style.TextColor, "light muted color ");
+            Assert.Equal(Theme.Light.Accent, accent.Style.TextColor, "light accent color ");
+            Assert.Equal(Theme.Light.Surface, surface.Style.Background, "light surface bg ");
+        });
+
         return Test.Exit();
+    }
+
+    private sealed class DemoCounterView : Component
+    {
+        public Signal<int> Count { get; } = State(2);
+        private readonly Memo<int> _doubled;
+
+        public DemoCounterView() => _doubled = Computed(() => Count.Get() * 2);
+
+        public override Element Build() => Column(
+            Label("Subtitle").Muted().WithTag("demo-muted"),
+            Label(() => $"Doubled: {_doubled.Get()}").Accent().WithTag("demo-accent")
+        ).Padding(8f).Surface().WithTag("demo-surface");
     }
 
     private static void Click(UiTree tree, float x, float y)

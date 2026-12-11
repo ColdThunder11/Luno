@@ -1,0 +1,86 @@
+// Tab 1: Controls, overlays, native OS notifications, taskbar/Dock icon, file dialog, and clipboard.
+
+using System;
+using System.IO;
+using Luno.Platform;
+using Luno.Text;
+using Luno.Ui;
+using static Luno.Ui.Views;
+
+namespace Luno.Example.Views;
+
+internal sealed class ControlsPage(LunoWindow window, AppState state) : Component
+{
+    public override Element Build() => Card(
+        Label("交互控件、浮层与桌面系统集成")
+            .FontSize(16f)
+            .FontWeight(FontWeight.SemiBold),
+
+        Row(
+            Switch(state.AutoSave, "自动保存工作区"),
+            Switch(state.Notifications, "Toast 通知提示"),
+            Spacer(),
+            Label("预设：").FontSize(13f).NoWrap().Muted(),
+            Select(state.RenderPreset, ["高性能 Vulkan", "省电局部重绘", "纯 CPU 软光栅"]).Width(175f)
+        ).Gap(14f),
+
+        Divider(),
+
+        Column(
+            Row(
+                Label("滑块与进度条（支持鼠标拖拽与 ← → 方向键）").FontSize(13.5f),
+                Spacer(),
+                Badge(() => $"{MathF.Round(state.Volume.Get()):0}%")
+            ),
+            Slider(state.Volume, 0f, 100f),
+            ProgressBar(() => state.Volume.Get() / 100f, height: 8f)
+        ).Gap(8f),
+
+        Divider(),
+
+        Column(
+            Row(
+                PrimaryButton("打开毛玻璃弹窗", () => state.DialogOpen.Set(true)),
+                Button("应用内 Toast", () => window.Toast("这是一条应用内自动消失的 Toast 通知")),
+                Button("系统原生通知", SendNativeNotification)
+                    .WithTooltip("发送 Windows Action Center / macOS 通知中心原生横幅"),
+                Button("任务栏/Dock 角标", state.CycleAppBadge)
+                    .WithTooltip("循环设置 Windows 任务栏叠加角标 / macOS Dock 角标"),
+                Button("任务栏/Dock 进度", state.ToggleTaskbarProgress)
+                    .WithTooltip("按当前滑块百分比切换 Windows 任务栏 / macOS Dock 进度条"),
+                Button("打开文件...", PickFile)
+                    .WithTooltip("调用操作系统原生文件对话框"),
+                Button("复制剪贴板", CopySampleText)
+            ).Wrap().Gap(10f),
+
+            Label(() => state.FileStatus.Get()).FontSize(12.5f).Accent(),
+            Label(() => state.ClipStatus.Get()).FontSize(12.5f).Muted()
+        ).Gap(8f)
+    ).FlexGrow(1f);
+
+    private void SendNativeNotification()
+    {
+        bool ok = App.Notify(
+            "Luno 原生系统通知",
+            "来自 Windows / macOS 操作系统的原生通知横幅，点击可回调应用！",
+            NotificationIcon.Info,
+            id: "luno-demo-notify");
+        state.ClipStatus.Set(ok ? "已发送原生系统通知（请查看屏幕右下角/通知中心）" : "当前环境未接受系统通知");
+    }
+
+    private void PickFile()
+    {
+        string? picked = window.OpenFile("选择文件", "所有文件 (*.*)|*.*|PNG 图片 (*.png)|*.png");
+        if (picked is null) return;
+        state.FileStatus.Set("已选择文件：" + picked);
+        window.Toast("已选择：" + Path.GetFileName(picked), ToastKind.Success);
+    }
+
+    private void CopySampleText()
+    {
+        const string sample = "来自 Luno.Example 的中文剪贴板内容 · 2026";
+        App.Clipboard.WriteText(sample);
+        state.ClipStatus.Set("已写入剪贴板：" + sample);
+        window.Toast("已写入系统剪贴板", ToastKind.Success);
+    }
+}

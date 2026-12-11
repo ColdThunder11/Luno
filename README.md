@@ -78,27 +78,23 @@ dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r win-x64 -
 
 ```csharp
 using Luno;
-using Luno.Platform;
-using Luno.Reactive;
+using Luno.Text;
 using Luno.Ui;
-using Luno.Windows.Text;
 using static Luno.Ui.Views;
 
-Signal<int> count = Reactive.NewSignal(0);
-Signal<bool> openDialog = Reactive.NewSignal(false);
+var count = State(0);
+var openDialog = State(false);
 
-var host = new UiWindowHost(
-    buildView: () => Column(
-        Label(() => $"当前计数：{count.Get()}").FontSize(26f).FontWeight(FontWeight.Bold),
-        Row(
-            PrimaryButton("+1", () => count.Update(n => n + 1)),
-            Button("打开毛玻璃弹窗", () => openDialog.Set(true))
-        ).Gap(10f),
-        Dialog(openDialog, "Luno 弹窗", () => Label("支持 BackdropBlur 毛玻璃与 Esc 关闭。"))
-    ).Padding(24f).Gap(16f),
-    textEngine: new DirectWriteEngine(),
-    clipboard: App.Clipboard,
-    postToMain: App.Post);
+LunoApp.Run("Luno Hello", 640, 420, win => Column(
+    Label(() => $"当前计数：{count.Get()}").FontSize(26f).FontWeight(FontWeight.Bold),
+    Label("自动选择 DirectWrite/CoreText 与 Vulkan/Metal（无 GPU 自动降级 CPU）").Muted(),
+    Row(
+        PrimaryButton("+1", () => count.Update(n => n + 1)),
+        Button("打开毛玻璃弹窗", () => openDialog.Set(true)),
+        Button("切换主题", win.ToggleTheme)
+    ).Gap(10f),
+    Dialog(openDialog, "Luno 弹窗", () => Label("支持 BackdropBlur 毛玻璃与 Esc 关闭。"))
+).Padding(24f).Gap(16f));
 ```
 
 ---

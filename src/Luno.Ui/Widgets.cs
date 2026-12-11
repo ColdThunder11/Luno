@@ -16,6 +16,12 @@ public static class Views
     /// <summary>Gets the active <see cref="UiTree"/>'s theme signal inside a view builder or effect.</summary>
     public static Theme CurrentTheme => UiBuildScope.Current?.Theme.Get() ?? Theme.Dark;
 
+    /// <summary>Shorthand for creating a reactive <see cref="Signal{T}"/> without repeating the namespace.</summary>
+    public static Signal<T> State<T>(T initial) => Reactive.Reactive.NewSignal(initial);
+
+    /// <summary>Shorthand for creating a derived <see cref="Memo{T}"/> without repeating the namespace.</summary>
+    public static Memo<T> Computed<T>(Func<T> compute) => Reactive.Reactive.NewMemo(compute);
+
     /// <summary>Creates a reactive <see cref="AnimatedFloat"/> that smoothly tracks <paramref name="target"/> inside the active view scope.</summary>
     public static AnimatedFloat AnimateFloat(Func<float> target, AnimationSpec? spec = null)
     {
