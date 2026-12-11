@@ -40,6 +40,23 @@ public static class App
     /// <summary>Primary background-resident system tray icon (Windows) / top menu-bar icon (macOS), when configured via <see cref="AppBuilder.Tray"/>.</summary>
     public static ITrayIcon? Tray { get; internal set; }
 
+    /// <summary>Zero-dependency native OS image decoder (Windows WIC / macOS ImageIO).</summary>
+    public static IImageDecoder ImageDecoder => Backend.ImageDecoder;
+
+    /// <summary>Decodes encoded image bytes (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF) via the OS native codec.</summary>
+    public static Scene.Image DecodeImage(ReadOnlySpan<byte> bytes)
+    {
+        DecodedImage d = ImageDecoder.Decode(bytes);
+        return new Scene.Image { W = d.Width, H = d.Height, Pix = d.PremulRgba };
+    }
+
+    /// <summary>Loads and decodes an image file from disk via the OS native codec.</summary>
+    public static Scene.Image LoadImage(string path)
+    {
+        DecodedImage d = ImageDecoder.DecodeFile(path);
+        return new Scene.Image { W = d.Width, H = d.Height, Pix = d.PremulRgba };
+    }
+
     /// <summary>Convenience helper that sends a native OS system notification.</summary>
     public static bool Notify(string title, string body, NotificationIcon icon = NotificationIcon.Info, bool silent = false, string? id = null) =>
         Notifications.Show(new Notification(id ?? Guid.NewGuid().ToString("N"), title, body, icon, silent));

@@ -285,6 +285,92 @@ internal static class Program
             Assert.True(Win32.DestroyIcon(hIcon) != 0, "HICON destroyed cleanly");
         });
 
+        Test.Run("Win32ImageDecoder decodes PNG (with alpha), BMP, and GIF natively via WIC COM", () =>
+        {
+            using var backend = new WindowsBackend();
+            IImageDecoder decoder = backend.ImageDecoder;
+
+            // 1. Decode 2x2 PNG with semi-transparent red pixel (checks exact R/G/B/A order & premultiplication).
+            byte[] srcRgba =
+            [
+                200, 40, 20, 128,   10, 220, 50, 255,
+                20, 80, 240, 255,   255, 255, 255, 0,
+            ];
+            byte[] png = Luno.Raster.PngEncoder.EncodeRgba(2, 2, srcRgba);
+            DecodedImage decPng = decoder.Decode(png);
+            Assert.Equal(2, decPng.Width, "WIC PNG width ");
+            Assert.Equal(2, decPng.Height, "WIC PNG height ");
+            // Pixel (0,0): R=200*128/255≈100, G=40*128/255≈20, B=20*128/255≈10, A=128
+            Assert.True(Math.Abs(decPng.PremulRgba[0] - 100) <= 2, $"WIC PNG premul R={decPng.PremulRgba[0]}");
+            Assert.True(Math.Abs(decPng.PremulRgba[1] - 20) <= 2, $"WIC PNG premul G={decPng.PremulRgba[1]}");
+            Assert.True(Math.Abs(decPng.PremulRgba[2] - 10) <= 2, $"WIC PNG premul B={decPng.PremulRgba[2]}");
+            Assert.Equal(128, decPng.PremulRgba[3], "WIC PNG alpha ");
+            // Pixel (1,0): opaque green (10,220,50,255) — catches BGRA/RGBA swap!
+            Assert.Equal(10, decPng.PremulRgba[4], "WIC PNG p1 R ");
+            Assert.Equal(220, decPng.PremulRgba[5], "WIC PNG p1 G ");
+            Assert.Equal(50, decPng.PremulRgba[6], "WIC PNG p1 B ");
+            Assert.Equal(255, decPng.PremulRgba[7], "WIC PNG p1 A ");
+
+            // 2. Decode minimal 24-bit 2x1 BMP (left=red 250,10,20; right=blue 15,30,245) from memory & file!
+            byte[] bmp = new byte[54 + 8]; // 14 header + 40 DIB + 1 row padded to 8 bytes
+            bmp[0] = (byte)'B'; bmp[1] = (byte)'M';
+            BitConverter.TryWriteBytes(bmp.AsSpan(2, 4), bmp.Length);
+            BitConverter.TryWriteBytes(bmp.AsSpan(10, 4), 54);
+            BitConverter.TryWriteBytes(bmp.AsSpan(14, 4), 40);
+            BitConverter.TryWriteBytes(bmp.AsSpan(18, 4), 2);  // width
+            BitConverter.TryWriteBytes(bmp.AsSpan(22, 4), 1);  // height
+            BitConverter.TryWriteBytes(bmp.AsSpan(26, 2), (short)1);  // planes
+            BitConverter.TryWriteBytes(bmp.AsSpan(28, 2), (short)24); // bpp
+            // BMP stores BGR: pixel 0 = (B=20,G=10,R=250), pixel 1 = (B=245,G=30,R=15)
+            bmp[54] = 20; bmp[55] = 10; bmp[56] = 250;
+            bmp[57] = 245; bmp[58] = 30; bmp[59] = 15;
+
+            DecodedImage decBmp = decoder.Decode(bmp);
+            Assert.Equal(2, decBmp.Width, "WIC BMP width ");
+            Assert.Equal(1, decBmp.Height, "WIC BMP height ");
+            Assert.Equal(250, decBmp.PremulRgba[0], "WIC BMP p0 R ");
+            Assert.Equal(10, decBmp.PremulRgba[1], "WIC BMP p0 G ");
+            Assert.Equal(20, decBmp.PremulRgba[2], "WIC BMP p0 B ");
+            Assert.Equal(255, decBmp.PremulRgba[3], "WIC BMP p0 A ");
+            Assert.Equal(15, decBmp.PremulRgba[4], "WIC BMP p1 R ");
+            Assert.Equal(30, decBmp.PremulRgba[5], "WIC BMP p1 G ");
+            Assert.Equal(245, decBmp.PremulRgba[6], "WIC BMP p1 B ");
+
+            string tmpBmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"luno_wic_test_{Guid.NewGuid():N}.bmp");
+            try
+            {
+                System.IO.File.WriteAllBytes(tmpBmp, bmp);
+                DecodedImage fromFile = decoder.DecodeFile(tmpBmp);
+                Assert.Equal(2, fromFile.Width, "WIC DecodeFile width ");
+                Assert.Equal(250, fromFile.PremulRgba[0], "WIC DecodeFile R ");
+            }
+            finally
+            {
+                if (System.IO.File.Exists(tmpBmp)) System.IO.File.Delete(tmpBmp);
+            }
+
+            // 3. Decode minimal valid 1x1 GIF89a (orange RGB 255,128,0)
+            byte[] gif =
+            [
+                0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
+                0x01, 0x00, 0x01, 0x00,             // 1x1
+                0x80, 0x00, 0x00,                   // GCT flag (2 entries)
+                0xFF, 0x80, 0x00,                   // color 0: (255,128,0)
+                0x00, 0x00, 0x00,                   // color 1: (0,0,0)
+                0x2C, 0x00, 0x00, 0x00, 0x00,       // image descriptor
+                0x01, 0x00, 0x01, 0x00, 0x00,       // 1x1
+                0x02, 0x02, 0x44, 0x01, 0x00,       // LZW min=2, 1 pixel index 0
+                0x3B,                               // trailer
+            ];
+            DecodedImage decGif = decoder.Decode(gif);
+            Assert.Equal(1, decGif.Width, "WIC GIF width ");
+            Assert.Equal(1, decGif.Height, "WIC GIF height ");
+            Assert.Equal(255, decGif.PremulRgba[0], "WIC GIF R ");
+            Assert.Equal(128, decGif.PremulRgba[1], "WIC GIF G ");
+            Assert.Equal(0, decGif.PremulRgba[2], "WIC GIF B ");
+            Assert.Equal(255, decGif.PremulRgba[3], "WIC GIF A ");
+        });
+
         return Test.Exit();
     }
 }

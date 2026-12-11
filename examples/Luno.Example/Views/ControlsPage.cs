@@ -81,9 +81,12 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
 
     private void PickFile()
     {
-        string? picked = window.OpenFile("选择文件", "所有文件 (*.*)|*.*|PNG 图片 (*.png)|*.png");
+        string? picked = window.OpenFile("选择图片或文件", "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|所有文件 (*.*)|*.*");
         if (picked is null) return;
-        state.FileStatus.Value = "已选择文件：" + picked;
+        bool loadedImg = state.TryLoadPreviewImage(picked);
+        state.FileStatus.Value = loadedImg
+            ? $"已通过原生 WIC/ImageIO 解码图片：{Path.GetFileName(picked)}（前往“图形”页查看）"
+            : "已选择文件：" + picked;
         window.Toast("已选择：" + Path.GetFileName(picked), ToastKind.Success);
     }
 

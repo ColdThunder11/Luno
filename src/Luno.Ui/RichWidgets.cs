@@ -110,27 +110,158 @@ internal static class RichWidgets
         return el;
     }
 
-    public static Element CreateImage(Image image, bool pixelated = false, bool grayscale = false)
+    public static Element CreateImage(
+        Scene.Image image,
+        ImageFit fit = ImageFit.Contain,
+        bool pixelated = false,
+        bool grayscale = false)
     {
         return new Element(ElementKind.Box)
             .Size(image.W, image.H)
             .OnCustomPaint((scene, el, scale, opacity) =>
             {
-                Rect r = el.LayoutRect;
-                CornerRadius rad = el.Style.Radius ?? CornerRadius.Zero;
-                scene.Ops.Add(new Op
-                {
-                    Kind = OpKind.Image,
-                    Rect = new Rect(r.X * scale, r.Y * scale, r.W * scale, r.H * scale),
-                    Radii = rad.ToVector4(scale),
-                    Continuous = rad.Continuous,
-                    Image = image,
-                    Src = new Rect(0f, 0f, image.W, image.H),
-                    Pixelated = pixelated,
-                    Grayscale = grayscale,
-                    Opacity = opacity,
-                });
+                PaintImageOp(scene, el, image, fit, pixelated, grayscale, scale, opacity);
             });
+    }
+
+    public static Element CreateReactiveImage(
+        Func<Scene.Image?> source,
+        ImageFit fit = ImageFit.Contain,
+        Func<Element>? placeholder = null,
+        bool pixelated = false,
+        bool grayscale = false)
+    {
+        Scene.Image? current = null;
+        Element? phNode = null;
+        Element box = new Element(ElementKind.Box)
+            .Overflow(Overflow.Hidden)
+            .Justify(Justify.Center)
+            .AlignItems(Align.Center);
+
+        box.BindStyle(el =>
+        {
+            Scene.Image? next = source();
+            if (ReferenceEquals(next, current) && (next is not null || phNode is not null || placeholder is null))
+            {
+                return;
+            }
+            current = next;
+            if (next is not null)
+            {
+                if (phNode is not null)
+                {
+                    el.Remove(phNode);
+                    phNode = null;
+                }
+            }
+            else if (placeholder is not null && phNode is null)
+            {
+                phNode = placeholder();
+                el.Add(phNode);
+            }
+            el.MarkPaintDirty();
+        });
+
+        box.OnCustomPaint((scene, el, scale, opacity) =>
+        {
+            if (current is { W: > 0, H: > 0 } img)
+            {
+                PaintImageOp(scene, el, img, fit, pixelated, grayscale, scale, opacity);
+            }
+        });
+
+        return box;
+    }
+
+    public static Element CreateImageFromSource(
+        string pathOrUrl,
+        ImageFit fit = ImageFit.Contain,
+        Func<Element>? placeholder = null,
+        bool pixelated = false,
+        bool grayscale = false)
+    {
+        if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            return CreateImageFromUrl(pathOrUrl, fit, placeholder, pixelated, grayscale);
+        }
+        Scene.Image? loaded = ImageLoader.TryFromFile(pathOrUrl);
+        if (loaded is not null)
+        {
+            return CreateImage(loaded, fit, pixelated, grayscale);
+        }
+        return CreateReactiveImage(() => null, fit, placeholder, pixelated, grayscale);
+    }
+
+    public static Element CreateImageFromUrl(
+        string url,
+        ImageFit fit = ImageFit.Contain,
+        Func<Element>? placeholder = null,
+        bool pixelated = false,
+        bool grayscale = false)
+    {
+        Signal<Scene.Image?> imgSignal = Reactive.Reactive.NewSignal<Scene.Image?>(null);
+        Element el = CreateReactiveImage(imgSignal.Get, fit, placeholder, pixelated, grayscale);
+
+        el.RunInScope(_scope =>
+        {
+            var cts = new System.Threading.CancellationTokenSource();
+            Reactive.Reactive.OnCleanup(() =>
+            {
+                cts.Cancel();
+                cts.Dispose();
+            });
+
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    Scene.Image decoded = await ImageLoader.FromUrlAsync(url, cts.Token).ConfigureAwait(false);
+                    if (cts.IsCancellationRequested) return;
+                    Action apply = () =>
+                    {
+                        if (!cts.IsCancellationRequested) imgSignal.Set(decoded);
+                    };
+                    if (ImageLoader.PostToMain is { } post) post(apply);
+                    else apply();
+                }
+                catch
+                {
+                    // Keep placeholder visible on network/decode error.
+                }
+            }, cts.Token);
+        });
+
+        return el;
+    }
+
+    private static void PaintImageOp(
+        Scene.Scene scene,
+        Element el,
+        Scene.Image image,
+        ImageFit fit,
+        bool pixelated,
+        bool grayscale,
+        float scale,
+        float opacity)
+    {
+        if (image.W <= 0 || image.H <= 0) return;
+        (Rect dst, Rect src) = ImageLoader.ComputeFitRects(el.LayoutRect, image.W, image.H, fit);
+        if (dst.Empty() || src.Empty()) return;
+
+        CornerRadius rad = el.Style.Radius ?? CornerRadius.Zero;
+        scene.Ops.Add(new Op
+        {
+            Kind = OpKind.Image,
+            Rect = new Rect(dst.X * scale, dst.Y * scale, dst.W * scale, dst.H * scale),
+            Radii = rad.ToVector4(scale),
+            Continuous = rad.Continuous,
+            Image = image,
+            Src = src,
+            Pixelated = pixelated,
+            Grayscale = grayscale,
+            Opacity = opacity,
+        });
     }
 
     public static Element CreateCanvas(Action<Scene.Scene, Rect, float> draw)

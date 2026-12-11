@@ -36,6 +36,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     private IFileDialogs? _fileDialogs;
     private MacOSNotificationCenter? _notifications;
     private MacOSDockIcon? _appIcon;
+    private MacOSImageDecoder? _imageDecoder;
 
     internal static MacOSBackend? Current => _current;
 
@@ -45,6 +46,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     public IFileDialogs FileDialogs => _fileDialogs ??= new MacOSFileDialogs();
     public INotificationCenter Notifications => _notifications ??= new MacOSNotificationCenter();
     public IAppIcon AppIcon => _appIcon ??= new MacOSDockIcon();
+    public IImageDecoder ImageDecoder => _imageDecoder ??= new MacOSImageDecoder();
 
     public void Init(AppHandler handler, AppOptions options)
     {

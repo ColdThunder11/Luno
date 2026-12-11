@@ -109,6 +109,7 @@ internal static unsafe class ObjC
     private const string FoundationFramework = "/System/Library/Frameworks/Foundation.framework/Foundation";
     private const string CoreFoundationFramework = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
     private const string CoreGraphicsFramework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    private const string ImageIOFramework = "/System/Library/Frameworks/ImageIO.framework/ImageIO";
     private const string CoreTextFramework = "/System/Library/Frameworks/CoreText.framework/CoreText";
     private const string QuartzCoreFramework = "/System/Library/Frameworks/QuartzCore.framework/QuartzCore";
     private const string AppKitFramework = "/System/Library/Frameworks/AppKit.framework/AppKit";
@@ -119,6 +120,7 @@ internal static unsafe class ObjC
 
     private static nint _libCF;
     private static nint _libCG;
+    private static nint _libImageIO;
     private static nint _libCT;
     private static nint _libAppKit;
 
@@ -145,6 +147,7 @@ internal static unsafe class ObjC
     internal static delegate* unmanaged[Cdecl]<nint, char*, nint, nint> CFStringCreateWithCharacters;
     internal static delegate* unmanaged[Cdecl]<nint, nint, nint, nint> CFAttributedStringCreate;
     internal static delegate* unmanaged[Cdecl]<nint, nint*, nint*, nint, nint, nint, nint> CFDictionaryCreate;
+    internal static delegate* unmanaged[Cdecl]<nint, byte*, nint, nint> CFDataCreate;
     internal static nint KCFRunLoopCommonModes;
     internal static nint KCFTypeDictionaryKeyCallBacks;
     internal static nint KCFTypeDictionaryValueCallBacks;
@@ -165,6 +168,11 @@ internal static unsafe class ObjC
     internal static delegate* unmanaged[Cdecl]<nint, double, double, void> CGContextScaleCTM;
     internal static delegate* unmanaged[Cdecl]<nint, nint> CGBitmapContextCreateImage;
     internal static delegate* unmanaged[Cdecl]<nint, void> CGImageRelease;
+    internal static delegate* unmanaged[Cdecl]<nint, nuint> CGImageGetWidth;
+    internal static delegate* unmanaged[Cdecl]<nint, nuint> CGImageGetHeight;
+    internal static delegate* unmanaged[Cdecl]<nint, CGRect, nint, void> CGContextDrawImage;
+    internal static delegate* unmanaged[Cdecl]<nint, nint, nint> CGImageSourceCreateWithData;
+    internal static delegate* unmanaged[Cdecl]<nint, nuint, nint, nint> CGImageSourceCreateImageAtIndex;
     internal static delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint, nint> CGDataProviderCreateWithData;
     internal static delegate* unmanaged[Cdecl]<nint, void> CGDataProviderRelease;
     internal static delegate* unmanaged[Cdecl]<nuint, nuint, nuint, nuint, nuint, nint, uint, nint, double*, byte, int, nint> CGImageCreate;
@@ -216,6 +224,7 @@ internal static unsafe class ObjC
             NativeLibrary.Load(FoundationFramework);
             _libCF = NativeLibrary.Load(CoreFoundationFramework);
             _libCG = NativeLibrary.Load(CoreGraphicsFramework);
+            _libImageIO = NativeLibrary.Load(ImageIOFramework);
             _libCT = NativeLibrary.Load(CoreTextFramework);
             NativeLibrary.Load(QuartzCoreFramework);
             _libAppKit = NativeLibrary.Load(AppKitFramework);
@@ -245,6 +254,7 @@ internal static unsafe class ObjC
             CFStringCreateWithCharacters = (delegate* unmanaged[Cdecl]<nint, char*, nint, nint>)NativeLibrary.GetExport(_libCF, "CFStringCreateWithCharacters");
             CFAttributedStringCreate = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint>)NativeLibrary.GetExport(_libCF, "CFAttributedStringCreate");
             CFDictionaryCreate = (delegate* unmanaged[Cdecl]<nint, nint*, nint*, nint, nint, nint, nint>)NativeLibrary.GetExport(_libCF, "CFDictionaryCreate");
+            CFDataCreate = (delegate* unmanaged[Cdecl]<nint, byte*, nint, nint>)NativeLibrary.GetExport(_libCF, "CFDataCreate");
             CFArrayGetCount = (delegate* unmanaged[Cdecl]<nint, nint>)NativeLibrary.GetExport(_libCF, "CFArrayGetCount");
             CFArrayGetValueAtIndex = (delegate* unmanaged[Cdecl]<nint, nint, nint>)NativeLibrary.GetExport(_libCF, "CFArrayGetValueAtIndex");
             CFDictionaryGetValue = (delegate* unmanaged[Cdecl]<nint, nint, nint>)NativeLibrary.GetExport(_libCF, "CFDictionaryGetValue");
@@ -268,6 +278,11 @@ internal static unsafe class ObjC
             CGContextScaleCTM = (delegate* unmanaged[Cdecl]<nint, double, double, void>)NativeLibrary.GetExport(_libCG, "CGContextScaleCTM");
             CGBitmapContextCreateImage = (delegate* unmanaged[Cdecl]<nint, nint>)NativeLibrary.GetExport(_libCG, "CGBitmapContextCreateImage");
             CGImageRelease = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(_libCG, "CGImageRelease");
+            CGImageGetWidth = (delegate* unmanaged[Cdecl]<nint, nuint>)NativeLibrary.GetExport(_libCG, "CGImageGetWidth");
+            CGImageGetHeight = (delegate* unmanaged[Cdecl]<nint, nuint>)NativeLibrary.GetExport(_libCG, "CGImageGetHeight");
+            CGContextDrawImage = (delegate* unmanaged[Cdecl]<nint, CGRect, nint, void>)NativeLibrary.GetExport(_libCG, "CGContextDrawImage");
+            CGImageSourceCreateWithData = (delegate* unmanaged[Cdecl]<nint, nint, nint>)NativeLibrary.GetExport(_libImageIO, "CGImageSourceCreateWithData");
+            CGImageSourceCreateImageAtIndex = (delegate* unmanaged[Cdecl]<nint, nuint, nint, nint>)NativeLibrary.GetExport(_libImageIO, "CGImageSourceCreateImageAtIndex");
             CGDataProviderCreateWithData = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint, nint>)NativeLibrary.GetExport(_libCG, "CGDataProviderCreateWithData");
             CGDataProviderRelease = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(_libCG, "CGDataProviderRelease");
             CGImageCreate = (delegate* unmanaged[Cdecl]<nuint, nuint, nuint, nuint, nuint, nint, uint, nint, double*, byte, int, nint>)NativeLibrary.GetExport(_libCG, "CGImageCreate");

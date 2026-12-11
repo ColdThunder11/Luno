@@ -86,6 +86,9 @@ public interface IBackend
     /// <summary>Unified Windows taskbar icon / macOS Dock icon controller.</summary>
     IAppIcon AppIcon { get; }
 
+    /// <summary>Native OS multi-format image decoder (Windows WIC / macOS ImageIO).</summary>
+    IImageDecoder ImageDecoder { get; }
+
     /// <summary>Creates a system tray notification icon.</summary>
     ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null);
 }

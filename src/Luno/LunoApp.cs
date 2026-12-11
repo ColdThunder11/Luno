@@ -289,6 +289,8 @@ public sealed class AppBuilder
 
     internal void Start()
     {
+        ImageLoader.NativeDecoder ??= App.ImageDecoder;
+        ImageLoader.PostToMain ??= App.Post;
         _onReady?.Invoke();
         foreach (TrayBuilder tb in _trays)
         {

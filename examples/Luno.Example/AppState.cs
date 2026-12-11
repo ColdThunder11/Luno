@@ -54,9 +54,11 @@ internal sealed class AppState
     public Signal<int> Counter { get; } = State(3);
     public Signal<bool> SpringRight { get; } = State(false);
     public Scene.Image BadgeImage { get; } = BuildProceduralPngImage();
+    public Signal<Scene.Image?> PreviewImage { get; }
 
     public AppState(bool forceCpu)
     {
+        PreviewImage = State<Scene.Image?>(BadgeImage);
         RendererName = State(forceCpu ? "CPU (Luno.Raster)" : OperatingSystem.IsMacOS() ? "Metal" : "Vulkan");
 
         DoneCount = Computed(() =>
@@ -107,8 +109,22 @@ internal sealed class AppState
         string summary = paths.Length == 1
             ? $"已拖入文件：{Path.GetFileName(paths[0])}"
             : $"已拖入 {paths.Length} 个文件：{Path.GetFileName(paths[0])} 等";
+        if (paths.Length > 0 && TryLoadPreviewImage(paths[0]))
+        {
+            summary += "（已用系统原生解码预览至“图形”页）";
+        }
         FileStatus.Value = summary;
         window.Toast(summary, Ui.ToastKind.Success);
+    }
+
+    public bool TryLoadPreviewImage(string path)
+    {
+        if (Ui.ImageLoader.TryFromFile(path) is { W: > 0, H: > 0 } img)
+        {
+            PreviewImage.Value = img;
+            return true;
+        }
+        return false;
     }
 
     public void CycleAppBadge()

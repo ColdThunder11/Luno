@@ -35,6 +35,7 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     private IFileDialogs? _fileDialogs;
     private Win32NotificationCenter? _notifications;
     private Win32AppIcon? _appIcon;
+    private Win32ImageDecoder? _imageDecoder;
     private string _appName = "Luno";
     internal uint TaskbarButtonCreatedMsg;
     private uint _nextTrayId = 1;
@@ -65,6 +66,8 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     public INotificationCenter Notifications => _notifications ??= new Win32NotificationCenter(this, () => _appHwnd, () => _appName);
 
     public IAppIcon AppIcon => _appIcon ??= new Win32AppIcon(this);
+
+    public IImageDecoder ImageDecoder => _imageDecoder ??= new Win32ImageDecoder();
 
     internal Win32AppIcon? ActiveAppIcon => _appIcon;
 

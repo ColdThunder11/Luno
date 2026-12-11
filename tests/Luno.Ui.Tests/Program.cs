@@ -1118,6 +1118,46 @@ internal static class Program
             }
         });
 
+        Test.Run("ImageFit modes (Contain/Cover/Fill/None/ScaleDown), reactive Image, and placeholder swap", () =>
+        {
+            var box = new Rect(10, 20, 100, 100);
+            // Wide 200x100 image inside 100x100 box
+            (Rect dContain, Rect sContain) = ImageLoader.ComputeFitRects(box, 200, 100, ImageFit.Contain);
+            Assert.Near(100f, dContain.W, 1e-2f, "Contain W ");
+            Assert.Near(50f, dContain.H, 1e-2f, "Contain H ");
+            Assert.Near(45f, dContain.Y, 1e-2f, "Contain centered Y ");
+            Assert.Near(200f, sContain.W, 1e-2f, "Contain full src W ");
+
+            (Rect dCover, Rect sCover) = ImageLoader.ComputeFitRects(box, 200, 100, ImageFit.Cover);
+            Assert.Near(100f, dCover.W, 1e-2f, "Cover fills box W ");
+            Assert.Near(100f, dCover.H, 1e-2f, "Cover fills box H ");
+            Assert.Near(50f, sCover.X, 1e-2f, "Cover crops left 50px ");
+            Assert.Near(100f, sCover.W, 1e-2f, "Cover src W=100 ");
+
+            (Rect dScaleDown, _) = ImageLoader.ComputeFitRects(box, 40, 20, ImageFit.ScaleDown);
+            Assert.Near(40f, dScaleDown.W, 1e-2f, "ScaleDown keeps small image natural W ");
+            Assert.Near(20f, dScaleDown.H, 1e-2f, "ScaleDown keeps small image natural H ");
+
+            // Reactive Image starts with placeholder, then swaps cleanly to rendered Image op with Cover crop.
+            var imgSig = State<Scene.Image?>(null);
+            using var tree = new UiTree(() =>
+                Image(imgSig, ImageFit.Cover, placeholder: () => Label("Loading...").WithTag("img-ph"))
+                    .Size(100, 100)
+                    .Radius(12)
+                    .WithTag("img-box"));
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 120f, 120f, 1f);
+            Assert.True(tree.FindByTag("img-ph") is not null, "placeholder mounted while image is null");
+            Assert.True(!scene.Ops.Any(o => o.Kind == Scene.OpKind.Image), "no image op while null");
+
+            imgSig.Value = new Scene.Image { W = 200, H = 100, Pix = new byte[200 * 100 * 4] };
+            tree.Paint(scene, 120f, 120f, 1f);
+            Assert.True(tree.FindByTag("img-ph") is null, "placeholder removed once image arrives");
+            Scene.Op imgOp = scene.Ops.First(o => o.Kind == Scene.OpKind.Image);
+            Assert.Near(50f, imgOp.Src.X, 1e-2f, "Cover Op.Src.X ");
+            Assert.Near(100f, imgOp.Src.W, 1e-2f, "Cover Op.Src.W ");
+        });
+
         return Test.Exit();
     }
 

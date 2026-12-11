@@ -13,16 +13,16 @@ internal sealed class GraphicsPage(AppState state) : Component
     public override Element Build() => Column(
         Row(
             Column(
-                Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 零依赖 PNG 解码")
+                Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 原生系统图片解码")
                     .FontSize(17)
                     .Bold()
                     .Color(Color.White),
-                Label("Vulkan 1.3 GPU 与 CPU 软光栅逐像素一致，支持脏矩形增量重绘与 ClearType 双源混合。")
+                Label("支持 PNG/JPEG/WebP/GIF/BMP 原生零依赖解码与 Cover/Contain 缩放，拖入图片即可实时预览。")
                     .FontSize(13)
                     .Color(Color.Hex(0xEBF2FF, 235))
             ).Gap(6).Grow(),
 
-            Image(state.BadgeImage).Size(64, 64).Radius(14).NoShrink()
+            Image(state.PreviewImage, ImageFit.Cover).Size(64, 64).Radius(14).NoShrink()
         )
         .Padding(20)
         .Gap(16)

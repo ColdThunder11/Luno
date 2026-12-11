@@ -4,6 +4,22 @@ using System;
 
 namespace Luno.Platform;
 
+/// <summary>Premultiplied RGBA8888 bitmap decoded by the platform's native image codec.</summary>
+public readonly record struct DecodedImage(int Width, int Height, byte[] PremulRgba)
+{
+    public bool IsEmpty => Width <= 0 || Height <= 0 || PremulRgba is null || PremulRgba.Length < Width * Height * 4;
+}
+
+/// <summary>Zero-dependency native OS image decoder (Windows WIC / macOS ImageIO) supporting PNG, JPEG, WebP, GIF, BMP, ICO, TIFF, and more.</summary>
+public interface IImageDecoder
+{
+    /// <summary>Decodes encoded image bytes into premultiplied RGBA8888 pixels.</summary>
+    DecodedImage Decode(ReadOnlySpan<byte> bytes);
+
+    /// <summary>Decodes an image file from disk into premultiplied RGBA8888 pixels.</summary>
+    DecodedImage DecodeFile(string path);
+}
+
 /// <summary>Native open/save file dialogs.</summary>
 public interface IFileDialogs
 {

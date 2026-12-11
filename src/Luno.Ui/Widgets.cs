@@ -574,9 +574,29 @@ public static class Views
     /// <summary>Reactive read-only selectable text.</summary>
     public static Element SelectableText(Func<string> reactiveContent) => RichWidgets.CreateSelectableText(reactiveContent);
 
-    /// <summary>Renders a <see cref="Scene.Image"/> (e.g. decoded via <c>PngDecoder</c>) with optional corner radius.</summary>
-    public static Element Image(Scene.Image image, bool pixelated = false, bool grayscale = false) =>
-        RichWidgets.CreateImage(image, pixelated, grayscale);
+    /// <summary>Renders a <see cref="Scene.Image"/> with aspect-ratio <paramref name="fit"/> and optional corner radius.</summary>
+    public static Element Image(Scene.Image image, ImageFit fit = ImageFit.Contain, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateImage(image, fit, pixelated, grayscale);
+
+    /// <summary>Renders a <see cref="Scene.Image"/> bound reactively to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.</summary>
+    public static Element Image(IReader<Scene.Image?> source, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateReactiveImage(source.Get, fit, placeholder, pixelated, grayscale);
+
+    /// <summary>Renders a <see cref="Scene.Image"/> bound to a reactive expression.</summary>
+    public static Element Image(Func<Scene.Image?> source, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateReactiveImage(source, fit, placeholder, pixelated, grayscale);
+
+    /// <summary>Loads and renders an image from a local file path or HTTP(S) URL via native OS decoding (Windows WIC / macOS ImageIO).</summary>
+    public static Element Image(string pathOrUrl, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateImageFromSource(pathOrUrl, fit, placeholder, pixelated, grayscale);
+
+    /// <summary>Loads and renders an image from a local file path via native OS decoding (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF).</summary>
+    public static Element ImageFromFile(string path, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateImageFromSource(path, fit, placeholder, pixelated, grayscale);
+
+    /// <summary>Asynchronously downloads and decodes an image from an HTTP(S) URL with optional placeholder.</summary>
+    public static Element ImageFromUrl(string url, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateImageFromUrl(url, fit, placeholder, pixelated, grayscale);
 
     /// <summary>Custom drawing surface emitting directly into <see cref="Scene.Scene"/>.</summary>
     public static Element Canvas(Action<Scene.Scene, Rect, float> draw) =>
