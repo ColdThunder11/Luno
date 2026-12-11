@@ -1069,6 +1069,55 @@ internal static class Program
             Assert.Equal(1, childWatchCalls, "unmounted child Watch was disposed cleanly ");
         });
 
+        Test.Run("Color helpers, Match<T> switcher, nullable span children, and typography/layout shortcuts", () =>
+        {
+            Assert.Equal(new Color(0x40, 0x84, 0xFF, 255), Color.Hex(0x4084FF), "Color.Hex RGB ");
+            Assert.Equal(new Color(0x40, 0x84, 0xFF, 0x80), Color.HexRgba(0x4084FF80), "Color.HexRgba ");
+            Assert.Equal(new Color(0, 0, 0, 128), Color.Black.WithAlpha(0.5f), "Color.WithAlpha float ");
+
+            var tab = State(0);
+            var vol = State(50f);
+            int disposedA = 0, disposedB = 0;
+
+            using var tree = new UiTree(() => Column(
+                Row(
+                    Label("Title").Bold().WithTag("t-bold"),
+                    null,
+                    Label("Sub").SemiBold().NoShrink().WithTag("t-semi")
+                ).WithTag("row-nulls"),
+                ProgressBar(vol, max: 100, height: 8).WithTag("pb-max"),
+                Match(tab, v => v switch
+                {
+                    0 => BuildTracked("page-a", () => disposedA++),
+                    1 => BuildTracked("page-b", () => disposedB++),
+                    _ => null,
+                }).Grow().WithTag("matcher")
+            ));
+            tree.Layout(320f, 180f);
+
+            Assert.Equal(2, tree.FindByTag("row-nulls")!.Children.Count, "null child safely skipped ");
+            Assert.Equal(Luno.Text.FontWeight.Bold, tree.FindByTag("t-bold")!.Style.FontWeight, ".Bold() shortcut ");
+            Assert.Equal(Luno.Text.FontWeight.SemiBold, tree.FindByTag("t-semi")!.Style.FontWeight, ".SemiBold() shortcut ");
+            Assert.Equal(0f, tree.FindByTag("t-semi")!.Style.FlexShrink, ".NoShrink() shortcut ");
+            Assert.Equal(1f, tree.FindByTag("matcher")!.Style.FlexGrow, ".Grow() shortcut ");
+            Assert.True(tree.FindByTag("page-a") is not null, "Match initial branch 0 mounted ");
+
+            tab.Value = 1;
+            Assert.Equal(1, disposedA, "Match disposed branch 0 owner ");
+            Assert.True(tree.FindByTag("page-a") is null, "branch 0 removed ");
+            Assert.True(tree.FindByTag("page-b") is not null, "branch 1 mounted ");
+
+            tab.Value = 99; // null branch
+            Assert.Equal(1, disposedB, "Match disposed branch 1 owner ");
+            Assert.True(tree.FindByTag("matcher")!.Style.Visible == false, "Match hides host when branch is null ");
+
+            static Element BuildTracked(string tag, Action onDispose)
+            {
+                Reactive.Reactive.OnCleanup(onDispose);
+                return Label(tag).WithTag(tag);
+            }
+        });
+
         return Test.Exit();
     }
 

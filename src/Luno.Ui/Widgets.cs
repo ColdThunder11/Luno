@@ -70,16 +70,16 @@ public static class Views
         return anim;
     }
 
-    public static Element Box(params Element[] children) =>
+    public static Element Box(params ReadOnlySpan<Element?> children) =>
         new Element(ElementKind.Box).AddRange(children);
 
-    public static Element Column(params Element[] children) =>
+    public static Element Column(params ReadOnlySpan<Element?> children) =>
         new Element(ElementKind.Box).Direction(Direction.Column).AddRange(children);
 
-    public static Element Row(params Element[] children) =>
+    public static Element Row(params ReadOnlySpan<Element?> children) =>
         new Element(ElementKind.Box).Direction(Direction.Row).AlignItems(Align.Center).AddRange(children);
 
-    public static Element ScrollView(params Element[] children) =>
+    public static Element ScrollView(params ReadOnlySpan<Element?> children) =>
         Column(children).Scrollable();
 
     public static Element Spacer(float flexGrow = 1f) =>
@@ -113,7 +113,7 @@ public static class Views
     /// <summary>Creates a label bound directly to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/> (e.g. <c>Label(greeting)</c> or <c>Label(count)</c>).</summary>
     public static Element Label<T>(IReader<T> reader, Func<T, string>? format = null) => Text(reader, format);
 
-    public static Element Card(params Element[] children) =>
+    public static Element Card(params ReadOnlySpan<Element?> children) =>
         Column(children)
             .Padding(22f)
             .Gap(14f)
@@ -483,8 +483,8 @@ public static class Views
     }
 
     /// <summary>Horizontal progress bar displaying a spring-smoothed reactive fraction in [0, 1].</summary>
-    public static Element ProgressBar(IReader<float> fraction, float height = 8f) =>
-        ProgressBar(fraction.Get, height);
+    public static Element ProgressBar(IReader<float> value, float max = 1f, float height = 8f) =>
+        ProgressBar(() => max > 0f ? value.Get() / max : 0f, height);
 
     public static Element ProgressBar(Func<float> fraction, float height = 8f)
     {
@@ -673,10 +673,26 @@ public static class Views
     /// inside a retained slot container. If an unmounted branch defines <see cref="Element.ExitStyle"/>
     /// and a transition, it plays its exit animation as a non-interactive ghost before disposing.
     /// </summary>
-    public static Element Show(Func<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null)
+    public static Element Show(Func<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null) =>
+        Match(condition, show => show ? whenTrue() : whenFalse?.Invoke());
+
+    /// <summary>
+    /// Multi-branch reactive view switcher bound directly to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.
+    /// Ideal with C# <c>switch</c> expressions (e.g. tab routing). Disposes the previous branch's scope
+    /// and honors <see cref="Element.ExitStyle"/> animations when switching.
+    /// </summary>
+    public static Element Match<T>(IReader<T> source, Func<T, Element?> builder) =>
+        Match(source.Get, builder);
+
+    /// <summary>
+    /// Multi-branch reactive view switcher that mounts the <see cref="Element"/> returned by
+    /// <paramref name="builder"/> whenever <paramref name="selector"/> yields a new value.
+    /// </summary>
+    public static Element Match<T>(Func<T> selector, Func<T, Element?> builder)
     {
         var host = new Element(ElementKind.Box);
-        bool? lastState = null;
+        bool hasLast = false;
+        T lastValue = default!;
         Owner? activeOwner = null;
         Element? activeNode = null;
 
@@ -684,9 +700,10 @@ public static class Views
         {
             Reactive.Reactive.NewEffect(() =>
             {
-                bool show = condition();
-                if (lastState == show) return;
-                lastState = show;
+                T current = selector();
+                if (hasLast && EqualityComparer<T>.Default.Equals(lastValue, current)) return;
+                hasLast = true;
+                lastValue = current;
 
                 Element? retiringNode = activeNode;
                 Owner? retiringOwner = activeOwner;
@@ -716,9 +733,22 @@ public static class Views
                     }
                 }
 
-                Func<Element>? builder = show ? whenTrue : whenFalse;
-                if (builder is null)
+                Owner branch = null!;
+                scope.Run(() => branch = Reactive.Reactive.NewOwner());
+                Element? built = null;
+                UiTree? tree = host.Tree;
+                if (tree is not null)
                 {
+                    UiBuildScope.Run(tree, () => branch.Run(() => built = builder(current)));
+                }
+                else
+                {
+                    branch.Run(() => built = builder(current));
+                }
+
+                if (built is null)
+                {
+                    branch.Dispose();
                     if (host.Children.Count == 0)
                     {
                         host.Visible(false);
@@ -726,25 +756,10 @@ public static class Views
                     return;
                 }
 
-                host.Visible(true);
-                Owner branch = null!;
-                scope.Run(() => branch = Reactive.Reactive.NewOwner());
                 activeOwner = branch;
-                Element? built = null;
-                UiTree? tree = host.Tree;
-                if (tree is not null)
-                {
-                    UiBuildScope.Run(tree, () => branch.Run(() => built = builder()));
-                }
-                else
-                {
-                    branch.Run(() => built = builder());
-                }
-                if (built is not null)
-                {
-                    activeNode = built;
-                    host.Add(built);
-                }
+                activeNode = built;
+                host.Visible(true);
+                host.Add(built);
             });
         });
 

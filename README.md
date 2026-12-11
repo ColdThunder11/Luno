@@ -78,7 +78,6 @@ dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r win-x64 -
 
 ```csharp
 using Luno;
-using Luno.Text;
 using Luno.Ui;
 using static Luno.Ui.Views;
 
@@ -87,15 +86,15 @@ var openDialog = State(false);
 var title = Computed(() => $"当前计数：{count.Value}");
 
 LunoApp.Run("Luno Hello", 640, 420, win => Column(
-    Label(title).FontSize(26f).FontWeight(FontWeight.Bold),
+    Label(title).FontSize(26).Bold(),
     Label("自动选择 DirectWrite/CoreText 与 Vulkan/Metal（无 GPU 自动降级 CPU）").Muted(),
     Row(
         PrimaryButton("+1", () => count.Value++),
         Button("打开毛玻璃弹窗", () => openDialog.Value = true),
         Button("切换主题", win.ToggleTheme)
-    ).Gap(10f),
+    ).Gap(10),
     Dialog(openDialog, "Luno 弹窗", () => Label("支持 BackdropBlur 毛玻璃与 Esc 关闭。"))
-).Padding(24f).Gap(16f));
+).Padding(24).Gap(16));
 ```
 
 ---

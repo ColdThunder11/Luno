@@ -3,7 +3,6 @@
 using System;
 using System.IO;
 using Luno.Platform;
-using Luno.Text;
 using Luno.Ui;
 using static Luno.Ui.Views;
 
@@ -23,17 +22,15 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
         });
 
         return Card(
-            Label("交互控件、浮层与桌面系统集成")
-                .FontSize(16f)
-                .FontWeight(FontWeight.SemiBold),
+            Label("交互控件、浮层与桌面系统集成").FontSize(16).SemiBold(),
 
             Row(
                 Switch(state.AutoSave, "自动保存工作区"),
                 Switch(state.Notifications, "Toast 通知提示"),
                 Spacer(),
-                Label("预设：").FontSize(13f).NoWrap().Muted(),
-                Select(state.RenderPreset, ["高性能 Vulkan", "省电局部重绘", "纯 CPU 软光栅"]).Width(175f)
-            ).Gap(14f),
+                Label("预设：").FontSize(13).NoWrap().Muted(),
+                Select(state.RenderPreset, ["高性能 Vulkan", "省电局部重绘", "纯 CPU 软光栅"]).Width(175)
+            ).Gap(14),
 
             Divider(),
 
@@ -43,9 +40,9 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
                     Spacer(),
                     Badge(state.Volume, v => $"{MathF.Round(v):0}%")
                 ),
-                Slider(state.Volume, 0f, 100f),
-                ProgressBar(() => state.Volume.Value / 100f, height: 8f)
-            ).Gap(8f),
+                Slider(state.Volume, 0, 100),
+                ProgressBar(state.Volume, max: 100, height: 8)
+            ).Gap(8),
 
             Divider(),
 
@@ -62,12 +59,12 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
                     Button("打开文件...", PickFile)
                         .WithTooltip("调用操作系统原生文件对话框"),
                     Button("复制剪贴板", CopySampleText)
-                ).Wrap().Gap(10f),
+                ).Wrap().Gap(10),
 
                 Label(state.FileStatus).FontSize(12.5f).Accent(),
                 Label(state.ClipStatus).FontSize(12.5f).Muted()
-            ).Gap(8f)
-        ).FlexGrow(1f);
+            ).Gap(8)
+        ).Grow();
     }
 
     private void SendNativeNotification()

@@ -3,7 +3,6 @@
 using System.Numerics;
 using Luno.Core;
 using Luno.Scene;
-using Luno.Text;
 using Luno.Ui;
 using static Luno.Ui.Views;
 
@@ -15,69 +14,69 @@ internal sealed class GraphicsPage(AppState state) : Component
         Row(
             Column(
                 Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 零依赖 PNG 解码")
-                    .FontSize(17f)
-                    .FontWeight(FontWeight.Bold)
-                    .Color(new Color(255, 255, 255, 255)),
+                    .FontSize(17)
+                    .Bold()
+                    .Color(Color.White),
                 Label("Vulkan 1.3 GPU 与 CPU 软光栅逐像素一致，支持脏矩形增量重绘与 ClearType 双源混合。")
-                    .FontSize(13f)
-                    .Color(new Color(235, 242, 255, 235))
-            ).Gap(6f).FlexGrow(1f),
+                    .FontSize(13)
+                    .Color(Color.Hex(0xEBF2FF, 235))
+            ).Gap(6).Grow(),
 
-            Image(state.BadgeImage).Size(64f, 64f).Radius(14f).FlexShrink(0f)
+            Image(state.BadgeImage).Size(64, 64).Radius(14).NoShrink()
         )
-        .Padding(20f)
-        .Gap(16f)
-        .Radius(18f)
-        .Gradient(new Color(38, 86, 208, 255), new Color(156, 56, 152, 255), 130f)
-        .Shadow(0f, 12f, 30f, new Color(0, 0, 0, 120))
-        .Enter(e => { e.Opacity = 0f; e.TranslateY = 10f; })
+        .Padding(20)
+        .Gap(16)
+        .Radius(18)
+        .Gradient(Color.Hex(0x2656D0), Color.Hex(0x9C3898), 130)
+        .Shadow(0, 12, 30, Color.Black.WithAlpha(0.47f))
+        .Enter(e => { e.Opacity = 0; e.TranslateY = 10; })
         .Transition(AnimationSpec.Smooth),
 
         Card(
             Row(
                 Column(
-                    Label("阻尼弹簧动画（Spring.Bouncy）与自定义 Canvas").FontSize(15f).FontWeight(FontWeight.SemiBold),
+                    Label("阻尼弹簧动画（Spring.Bouncy）与自定义 Canvas").FontSize(15).SemiBold(),
                     Label("支持中途打断并保留动量；右侧为 Views.Canvas 直接绘制的场景条形图").FontSize(12.5f).Muted()
-                ).Gap(2f).FlexGrow(1f),
+                ).Gap(2).Grow(),
                 PrimaryButton("切换弹簧位置", () => state.SpringRight.Value = !state.SpringRight.Value).WithTag("spring-btn")
-            ).Gap(12f),
+            ).Gap(12),
 
             Row(
                 Row(
-                    Row(Label("Spring").FontSize(13f).FontWeight(FontWeight.Bold).Color(new Color(255, 255, 255, 255)).NoWrap())
-                        .Size(88f, 34f)
-                        .Radius(17f)
+                    Row(Label("Spring").FontSize(13).Bold().Color(Color.White).NoWrap())
+                        .Size(88, 34)
+                        .Radius(17)
                         .Justify(Justify.Center)
                         .Transition(AnimationSpec.Bouncy)
                         .ThemeStyle((el, t) =>
                         {
                             bool right = state.SpringRight.Value;
                             el.Background(right ? t.Success : t.Accent)
-                              .Translate(right ? 210f : 0f, 0f);
+                              .Translate(right ? 210 : 0, 0);
                         })
                 )
-                .FlexGrow(1f)
-                .Padding(6f)
-                .Radius(22f)
+                .Grow()
+                .Padding(6)
+                .Radius(22)
                 .Surface(),
 
-                Canvas(DrawBarChart).Size(180f, 48f).Radius(10f).Surface(border: false)
-            ).Gap(14f),
+                Canvas(DrawBarChart).Size(180, 48).Radius(10).Surface(border: false)
+            ).Gap(14),
 
             Divider(),
 
             Row(
                 Column(
-                    Label("响应式微型计数器").FontSize(14.5f).FontWeight(FontWeight.SemiBold),
-                    Label("视图函数仅运行一次，点击仅通过脏矩形重绘数字区域").FontSize(12f).Muted()
-                ).Gap(2f),
+                    Label("响应式微型计数器").FontSize(14.5f).SemiBold(),
+                    Label("视图函数仅运行一次，点击仅通过脏矩形重绘数字区域").FontSize(12).Muted()
+                ).Gap(2),
                 Spacer(),
-                Label(state.Counter).FontSize(32f).FontWeight(FontWeight.Bold).NoWrap().Accent(),
-                Button("−", () => state.Counter.Value--).MinWidth(44f),
-                PrimaryButton("+", () => state.Counter.Value++).MinWidth(44f)
-            ).Gap(12f)
+                Label(state.Counter).FontSize(32).Bold().NoWrap().Accent(),
+                Button("−", () => state.Counter.Value--).MinWidth(44),
+                PrimaryButton("+", () => state.Counter.Value++).MinWidth(44)
+            ).Gap(12)
         )
-    ).Gap(14f).FlexGrow(1f);
+    ).Gap(14).Grow();
 
     private static void DrawBarChart(Scene.Scene scene, Rect rect, float scale)
     {

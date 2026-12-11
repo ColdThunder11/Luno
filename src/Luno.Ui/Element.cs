@@ -176,11 +176,14 @@ public sealed class Element
         return this;
     }
 
-    public Element AddRange(params Element[] children)
+    public Element AddRange(params ReadOnlySpan<Element?> children)
     {
-        foreach (Element child in children)
+        for (int i = 0; i < children.Length; i++)
         {
-            Add(child);
+            if (children[i] is { } child)
+            {
+                Add(child);
+            }
         }
         return this;
     }
@@ -343,6 +346,9 @@ public sealed class Element
     public Element MaxHeight(float height) { Style.MaxHeight = height; MarkLayoutDirty(); return this; }
     public Element FlexGrow(float grow = 1f) { Style.FlexGrow = grow; MarkLayoutDirty(); return this; }
     public Element FlexShrink(float shrink) { Style.FlexShrink = shrink; MarkLayoutDirty(); return this; }
+    public Element Grow(float grow = 1f) => FlexGrow(grow);
+    public Element Shrink(float shrink = 1f) => FlexShrink(shrink);
+    public Element NoShrink() => FlexShrink(0f);
     public Element Wrap(bool wrap = true) { Style.FlexWrap = wrap; MarkLayoutDirty(); return this; }
     public Element Absolute(float? left = null, float? top = null, float? right = null, float? bottom = null)
     {
@@ -520,6 +526,11 @@ public sealed class Element
     public Element FontFamily(string family) { Style.FontFamily = family; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element FontSize(float size) { Style.FontSize = size; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element FontWeight(FontWeight weight) { Style.FontWeight = weight; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element Bold() => FontWeight(Text.FontWeight.Bold);
+    public Element SemiBold() => FontWeight(Text.FontWeight.SemiBold);
+    public Element Medium() => FontWeight(Text.FontWeight.Medium);
+    public Element Regular() => FontWeight(Text.FontWeight.Regular);
+    public Element Light() => FontWeight(Text.FontWeight.Light);
     public Element Italic(bool italic = true) { Style.Italic = italic; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element LineHeight(float lineHeight) { Style.LineHeight = lineHeight; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element Color(Color color) { Style.TextColor = color; MarkPaintDirty(); return this; }
