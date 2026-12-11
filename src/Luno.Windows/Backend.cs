@@ -73,21 +73,27 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     public void Run()
     {
         _running = true;
-        Win32.Post(_appHwnd, Msg.AppReady, 0, 0);
-        if (_posted is { Count: > 0 })
+        try
         {
-            Win32.Post(_appHwnd, Msg.AppRun, 0, 0);
-        }
-        while (Win32.GetMessage(out var message))
-        {
-            Win32.Dispatch(in message);
-            if (_pending is { } pending)
+            Win32.Post(_appHwnd, Msg.AppReady, 0, 0);
+            if (_posted is { Count: > 0 })
             {
-                _running = false;
-                pending.Throw();
+                Win32.Post(_appHwnd, Msg.AppRun, 0, 0);
+            }
+            while (Win32.GetMessage(out var message))
+            {
+                Win32.Dispatch(in message);
+                if (_pending is { } pending)
+                {
+                    pending.Throw();
+                }
             }
         }
-        _running = false;
+        finally
+        {
+            _running = false;
+            Dispose();
+        }
     }
 
     /// <summary>Ends the event loop: Run returns afterwards.</summary>

@@ -434,9 +434,14 @@ internal sealed unsafe class Surface : ISurface
         return false;
     }
 
-    /// <summary>Nothing to release: the window owns the surface's window,
-    /// which it destroys with itself.</summary>
+    /// <summary>Releases the GDI background brush if created. The child HWND
+    /// itself is destroyed by Windows with its parent window.</summary>
     public void Dispose()
     {
+        if (_bgBrush != 0)
+        {
+            Win32.DeleteObject(_bgBrush);
+            _bgBrush = 0;
+        }
     }
 }

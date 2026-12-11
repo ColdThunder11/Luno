@@ -32,15 +32,18 @@ public static class App
     public static void Run(AppHandler handler, AppOptions? options = null)
     {
         IBackend backend = Backend;
-        backend.Init(handler, options ?? new AppOptions());
         try
         {
-            backend.Run();
+            backend.Init(handler, options ?? new AppOptions());
         }
-        finally
+        catch
         {
             (backend as IDisposable)?.Dispose();
+            throw;
         }
+        // A blocking backend disposes itself when Run finishes; a non-blocking
+        // backend (such as browser WebAssembly) returns immediately and stays alive.
+        backend.Run();
     }
 
     /// <summary>Ends the event loop.</summary>
@@ -58,10 +61,12 @@ public static class App
 
     private static IBackend DefaultBackend()
     {
+#if LUNO_WINDOWS
         if (OperatingSystem.IsWindows())
         {
             return new Luno.Windows.WindowsBackend();
         }
+#endif
         throw new PlatformNotSupportedException("luno: no backend for this platform yet");
     }
 }

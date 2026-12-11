@@ -6,7 +6,7 @@ using static Luno.Reactive.Reactive;
 
 namespace Luno.Reactive;
 
-// AtomicU64 is a counter added to and read from any goroutine: Go's
+// AtomicU64 is a counter added to and read from any thread: Go's
 // sync/atomic.Uint64, for the reads of an outside value, which a signal
 // is not safe for.
 public sealed class AtomicU64
@@ -19,7 +19,7 @@ public sealed class AtomicU64
 }
 
 // OutsideValue is a value kept outside the graph and read from any
-// goroutine, as the language a catalog's messages are said in (i18n.Locale),
+// thread, as the language a catalog's messages are said in (i18n.Locale),
 // which the graph follows by counting its reads (Outside): Runtime.OutReads
 // counts them, and Runtime.OutTaken counts the reads the runs that ended
 // took as theirs, a run owning the reads made while it ran but for those
@@ -81,12 +81,12 @@ public static partial class Reactive
     }
 
     // Outside has the graph follow a value kept outside it and read from any
-    // goroutine, as the language catalogs say their messages in: whatever
-    // reads the value adds to reads, which is safe from any goroutine as a
+    // thread, as the language catalogs say their messages in: whatever
+    // reads the value adds to reads, which is safe from any thread as a
     // signal is not. A memo or effect whose run saw reads grow, but for the
     // growth of the runs inside it, depends on the value: the function
-    // Outside returns, called on the graph's goroutine as the value
-    // changes, runs it again. A read on another goroutine as the run went
+    // Outside returns, called on the graph's thread as the value
+    // changes, runs it again. A read on another thread as the run went
     // makes it depend on the value too, which costs it a run when the value
     // changes and nothing else. A component's body that read the value runs
     // once and is not run again: body hears of it, with the owner it ran

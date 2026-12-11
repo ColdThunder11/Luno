@@ -9,8 +9,8 @@
 // The package-level functions of Go's package scene are the static members
 // of the Scene class here, so Go's scene.Uniform reads Scene.Uniform. Go's
 // [4]float32 color and radii quadruples are System.Numerics.Vector4, and
-// the scene's lists are List<T> (Go's append was Arrays.Push once; it is
-// List.Add now).
+// the scene's lists are List<T>, appended into and cleared per frame.
+
 
 using System.Collections.Generic;
 using System.Numerics;
@@ -104,7 +104,7 @@ public enum Kind : byte
     /// <summary>
     /// OpHole makes the rounded rectangle Rect with Radii transparent,
     /// within the clip: what the ops before it painted there is gone, and
-    /// what the window shows under the frame, as a web view, shows through.
+    /// what lies under the frame shows through.
     /// The ops after it paint over it as over any transparent pixels. Below
     /// full Opacity, what the ops before it painted fades by Opacity
     /// instead, so what shows through blends over it.
@@ -990,13 +990,8 @@ public interface GPUSource
 /// <summary>GPUAPI names the API of a GPU renderer, for a GPUSource.</summary>
 public enum GPUAPI : byte
 {
-    /// <summary>Metal: device is an id&lt;MTLDevice&gt;, the texture an id&lt;MTLTexture&gt;.</summary>
-    Metal = 1,
-    /// <summary>
-    /// Direct3D11: device is an ID3D11Device*, the texture an
-    /// ID3D11ShaderResourceView*.
-    /// </summary>
-    Direct3D11 = 2,
-    /// <summary>OpenGL: device is 0, in the renderer's context; the texture is a texture name.</summary>
-    OpenGL = 3,
+    /// <summary>Vulkan: device is a VkDevice, the texture a VkImageView.</summary>
+    Vulkan = 1,
+    /// <summary>WebGL2: device is 0, in the renderer's context; the texture is a WebGL texture handle.</summary>
+    WebGL2 = 2,
 }

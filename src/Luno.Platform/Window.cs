@@ -89,9 +89,8 @@ public sealed class WindowOptions
     /// <summary>Whether the window has no system frame, so its content draws all it shows.</summary>
     public bool Frameless { get; set; }
 
-    /// <summary>Creates the window with a Surface, which content Luno draws itself
-    /// fills, instead of a web page.</summary>
-    public bool Surface { get; set; }
+    /// <summary>Creates the window with a Surface that Luno draws into (true by default).</summary>
+    public bool Surface { get; set; } = true;
 }
 
 /// <summary>A native window.</summary>
@@ -100,8 +99,8 @@ public interface IWindow : IDisposable
     /// <summary>The platform's handle of the window: an HWND on Windows.</summary>
     nint Handle { get; }
 
-    /// <summary>The surface of a window created with <see cref="WindowOptions.Surface"/>;
-    /// null for one that shows a web page.</summary>
+    /// <summary>The drawing surface of a window created with <see cref="WindowOptions.Surface"/>;
+    /// null when created without a surface.</summary>
     ISurface? Surface { get; }
 
     /// <summary>The window's title.</summary>

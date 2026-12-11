@@ -6,6 +6,5 @@
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
     <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />
-    <ProjectReference Include="../Luno.Raster/Luno.Raster.csproj" />
   </ItemGroup>
 </Project>

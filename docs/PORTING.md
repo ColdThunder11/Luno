@@ -21,8 +21,9 @@ Luno 的大部分算法库移植自 MyGo（`D:\Code\mygo`，MIT 许可）。移�
 | `sync/atomic` | `Interlocked` |
 | `time.Duration` | `TimeSpan` |
 | `sync.Once` | `Lazy<T>` |
-| `[2]float32`、`[4]float32` | `System.Numerics.Vector2` / `Vector4` |
-| 二维仿射矩阵 | `System.Numerics.Matrix3x2`（注意乘法顺序和转置约定） |
+| `[2]float32`、`[4]float32` | `System.Numerics.Vector2` / `Vector4`（.NET 7+ 已原生支持索引器 `v[i]`） |
+| 定长内联数组 `[N]T` | `[System.Runtime.CompilerServices.InlineArray(N)]`（支持值类型与引用类型） |
+| 纯二维仿射矩阵 | `System.Numerics.Matrix3x2`（注意乘法顺序和转置约定）；带透视项的 3×3 投影矩阵用自研 `Affine` |
 | `comparable` | `EqualityComparer<T>.Default`，不加 `IEquatable<T>` 约束 |
 | `sort.Search` | `span.BinarySearch`，或自己写但说明原因 |
 
@@ -66,7 +67,7 @@ Luno 的大部分算法库移植自 MyGo（`D:\Code\mygo`，MIT 许可）。移�
 | `int32` / `int64` | `int` / `long` |
 | `uint32` / `uint64` | `uint` / `ulong` |
 | `uintptr` | `nint` |
-| `rune` | `int` |
+| `rune` | 文本/解码接口用 `System.Text.Rune`，纯码点整型运算用 `int`（对应 `Rune.Value`） |
 | `byte` | `byte` |
 | `bool` | `bool` |
 | `error` | 异常，或失败属常态时用 `bool TryX(out T)` |
@@ -97,6 +98,8 @@ Luno 的大部分算法库移植自 MyGo（`D:\Code\mygo`，MIT 许可）。移�
 ```sh
 dotnet build src/<项目>/<项目>.csproj -c Debug -nologo -v q
 dotnet run --project tests/<项目>.Tests
+# 批量运行全部测试项目：
+pwsh -File tools/verify/test.ps1   # 或 powershell -ExecutionPolicy Bypass -File tools/verify/test.ps1
 ```
 
 交付前两样都必须通过，并如实报告失败项。

@@ -17,10 +17,8 @@ namespace Luno.Scene;
 ///
 /// Each shader is the source of a function that the renderer puts between
 /// a head and a tail of its own, which declare what it reads and call it
-/// (EffectSource in packages metal, d3d11 and gl):
+/// (EffectSource in the Vulkan and WebGL2 renderers):
 ///
-///     Metal: float4 effect(float2 p, Effect e, texture2d&lt;float&gt; backdrop)
-///     HLSL:  float4 effect(float2 p, Effect e)
 ///     GLSL:  vec4 effect(vec2 p, Effect e)
 ///
 /// It returns the premultiplied color at the pixel center p, in device
@@ -29,11 +27,8 @@ namespace Luno.Scene;
 /// of the pixel the shape and the clip cover, and by the opacity. The
 /// shape's corners may be continuous (Op.Continuous), which the renderer
 /// covers as such, while e.radii, positive, has the effect take them as
-/// circular. In Metal, e.wide tells that the target keeps colors outside
-/// the sRGB gamut, in extended sRGB (Scene.Wide), which the effect may then
-/// take from a parameter holding such a color (ui.Painter.EffectColor).
-/// sampleBackdrop(e, q) (with the backdrop texture first in Metal) returns
-/// the backdrop at q, premultiplied, as BackdropImage.Sample does.
+/// circular. sampleBackdrop(e, q) returns the backdrop at q, premultiplied,
+/// as BackdropImage.Sample does.
 /// </summary>
 public class Effect
 {
@@ -44,22 +39,17 @@ public class Effect
     public bool Backdrop;
 
     /// <summary>
-    /// Metal and HLSL are the effect's shader in Metal Shading Language
-    /// and HLSL, with the code compiled ahead of time from it; GLSL is its
-    /// shader in GLSL 3.30 and GLSL ES 3.00, which drivers compile.
+    /// GLSL is the effect's shader in GLSL ES 3.00 (for WebGL2), which
+    /// drivers compile at run time.
     /// </summary>
-    public EffectCode Metal;
-    public EffectCode HLSL;
     public string GLSL = "";
 
     /// <summary>
-    /// SPIRV is the effect's shader for the Vulkan renderer (Linux): its
-    /// source in Vulkan GLSL 4.50, and the SPIR-V module compiled ahead of
-    /// time from what the renderer makes of it (EffectSource in package
-    /// vulkan), whose sum tells whether it still matches. Vulkan compiles
-    /// no source at run time: an effect whose module does not match draws
-    /// on the CPU's twin. A shader of package ui/shader sets Compiled
-    /// alone, the module package shaderir/spirv made at run time.
+    /// SPIRV is the effect's shader for the Vulkan renderer: its source in
+    /// Vulkan GLSL 4.50, and the SPIR-V module compiled ahead of time from
+    /// what the renderer makes of it (EffectSource in package vulkan), whose
+    /// sum tells whether it still matches. Vulkan compiles no source at run
+    /// time: an effect whose module does not match draws on the CPU's twin.
     /// </summary>
     public EffectCode SPIRV;
 
@@ -70,13 +60,9 @@ public class Effect
     public Func<EffectPixels>? Pixels;
 
     /// <summary>
-    /// Shader is set for an effect that a shader of package ui/shader
-    /// draws: its code is the shader's (the Fragment of package shaderir's
-    /// backends, and a function calling it), which reads the words of
-    /// EffectOp.Uniforms in a buffer laid out as Shader says, and the images
-    /// of EffectOp.Images. Metal's is a whole library, with a tail of its
-    /// own (ShaderSource in package metal); the others' go between the
-    /// effects' head and tail.
+    /// Shader is set for an effect that a custom shader draws: its code
+    /// reads the words of EffectOp.Uniforms in a buffer laid out as Shader
+    /// says, and the images of EffectOp.Images.
     /// </summary>
     public ShaderLayout? Shader;
 }

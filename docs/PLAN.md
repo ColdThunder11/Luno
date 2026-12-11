@@ -6,7 +6,7 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 ## 约束
 
 - .NET 10，兼容 NativeAOT。
-- 渲染后端只有 Vulkan 和 CPU 渲染器。
+- 桌面渲染后端只有 Vulkan 和 CPU 渲染器；M6 的 WebAssembly 另配 WebGL2 后端。
 - 不用任何第三方绑定库，Win32、COM、Vulkan 的绑定全部手写。
 - 文本走系统引擎（Windows 上是 DirectWrite），绑定同样手写。
 - 除图形后端和系统文本引擎外，其余全部自研。
@@ -33,11 +33,12 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 | `Luno.Windows` | Win32 窗口、输入、输入法，以及 DirectWrite 引擎 | `internal/windows`、`dwrite_windows.go` |
 | `Luno.Ui` | 元素树、样式、布局、控件 | `ui` |
 | `Luno` | 应用入口 | 根包 |
-| `tools/Luno.ShaderBuild` | GLSL 编译成 SPIR-V | `vulkan/gen.go` |
-| `tools/verify` | 核对工具：截取窗口画面；让 C 编译器打印 Vulkan 结构体布局 | 无 |
+| `tools/Luno.ShaderBuild` | 开发期调用 Vulkan SDK 的 `glslc` 将 GLSL 4.50 编译成 SPIR-V；产物字节码提交入库，保证无 SDK 环境可正常构建与 NativeAOT 发布 | `vulkan/gen.go` |
+| `tools/verify` | 核对工具：批量跑测试（`test.ps1`）；截取窗口画面（`shot.ps1`）；让 C 编译器打印 Vulkan 结构体布局（`vklayout.c`） | 无 |
 
 依赖方向自上而下：`Luno.Ui` 只引用接口和算法库，不引用任何平台实现；
-`Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 负责把它们接起来。
+`Luno.Gpu` 只引用 `Luno.Core` 和 `Luno.Scene`，不反向引用 `Luno.Raster`；
+`Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 通过构建条件在桌面端接入 `Luno.Windows`，为非 Windows 与 WebAssembly 平台保留可替换性。
 
 移植时先用 .NET 标准库，没有替代的才自己写，细则见 [PORTING.md](PORTING.md)。
 
@@ -59,8 +60,9 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 片元着色器用有符号距离算覆盖率。
 
 MyGo 的 Vulkan 后端只在 Linux 上走 DMA-BUF，Windows 需要新写一条交换链上屏路径。
-交换链图像的内容不保证保留，所以每张配一张自有后备图像，
-脏矩形先画进后备图像再拷贝过去。
+交换链图像的内容不保证保留，所以维护**一张**持久离屏后备图像：
+每帧脏矩形增量画进这张后备图像，再经同队列管线屏障拷贝到当前获取到的交换链图像。
+相比「每张交换链图配一张后备图」，单张持久后备图无需按缓冲数倍增显存，也不必维护多帧历史脏区合并。
 
 ### 文本
 
@@ -75,7 +77,7 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 为了以后能接上浏览器（WebAssembly），从现在起守住三条约束：
 
 1. 平台接口不假设阻塞式消息循环。帧靠 `RequestFrame` 请求、靠事件回调交付，
-   不提供「嵌套等待」这类需要阻塞的调用。
+   不提供「嵌套等待」这类需要阻塞的调用；`App.Run` 不在返回时无条件释放后端，由阻塞式后端自行在事件循环结束时释放。
 2. CPU 渲染器的线程池做成可替换，留一个单线程实现。
 3. 渲染后端通过工厂注册，`Luno.Ui` 里不写死 Vulkan。
 
@@ -84,14 +86,15 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | 里程碑 | 内容 | 验收 | 状态 |
 |---|---|---|---|
 | M0 | 解决方案骨架、Win32 窗口、Vulkan 绑定 | NativeAOT 发布出的 exe 能开窗口并初始化 Vulkan | 完成 |
-| M1 | 交换链、着色器、绘制圆角矩形 | 动画流畅，调整大小正常 | 未开始 |
-| M2 | 显示列表、实例与批次构建、CPU 渲染器 | CPU 出图能保存成 PNG，与 Vulkan 逐像素对比通过 | 未开始 |
+| M1 | Vulkan 交换链上屏、Resize 同步、单张持久后备图、`Luno.ShaderBuild` 工具链与最小着色器管线 | Vulkan 交换链持续动画流畅，调整大小无闪烁无错误，NativeAOT 可运行 | 未开始 |
+| M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 进行中（`Luno.Scene` 已完成） |
 | M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 未开始 |
-| M4 | 信号、元素树、布局、基础控件 | 计数器示例可交互 | 未开始 |
+| M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 进行中（`Luno.Reactive` 已完成） |
 | M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 未开始 |
 | M6 | WebAssembly：浏览器平台层、WebGL2 后端、Canvas 2D 文本引擎 | 同一个示例应用能在浏览器里跑 | 未开始 |
 
-CSS grid、列表、菜单、动画放在 M5 之后。
+推进原则：在 M1（交换链与着色器工具链）和 M2（CPU/GPU 逐像素对齐）彻底打通之前，
+不再提前并行移植 M3/M4 的其它上层模块；CSS grid、列表、菜单、动画放在 M5 之后。
 
 ## WebAssembly 平台的要点
 
@@ -103,7 +106,8 @@ CSS grid、列表、菜单、动画放在 M5 之后。
 
 ## 验证方式
 
-每个里程碑都有测试加一个可运行的示例。AOT 兼容性靠发布出的 exe 实际运行来验证：
+每个里程碑都有测试加一个可运行的示例。测试统一可通过 `tools/verify/test.ps1` 批量运行。
+AOT 兼容性靠发布出的 exe 实际运行来验证，且随里程碑推进在示例入口中覆盖新交付的模块：
 带 `--exit-after <毫秒>` 运行时示例会自己关窗退出，并把结果写进日志。
 GPU 和 CPU 两条路径用 MyGo 同一套容差做逐像素对比：两百个像素里最多一个相差 2/255 以上，
 任何像素相差不超过 24/255。
@@ -140,7 +144,10 @@ M0 里没做、排到后面里程碑的：
 - 本机 SDK 10.0.302 自带的 `Microsoft.DotNet.ILCompiler` 10.0.10 有一条高危漏洞公告（NU1903），
   发布时会警告。编译器包必须和运行时版本一致，换不了包，要等 SDK 升级。
 
-与里程碑并行推进的移植：
+与里程碑并行推进的移植与基线收尾（都已按“先用 .NET 标准库”的规则改过）：
 
+- 已建立 Git 仓库固定基线。
 - `Luno.Reactive` 已完成，77 项测试全过。
-- `Luno.Scene` 移植中。
+- `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
+- 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
+- 下一步严格聚焦 M1：搭建 `tools/Luno.ShaderBuild` 与 Windows Vulkan 交换链 + 单张持久后备图上屏链路。

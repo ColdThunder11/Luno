@@ -35,7 +35,7 @@ public class TranslationFolder
     /// FoldTranslations makes renderers fold the ops that only translate
     /// (TranslationFolder), from the next scene they draw. Package ui calls it
     /// as it builds a view, before drawing it, each frame, and wherever it makes
-    /// a translation, on any goroutine: it sets fold only the first time, and
+    /// a translation, from any thread: it sets fold only the first time, and
     /// costs a load after.
     /// </summary>
     public static void FoldTranslations()

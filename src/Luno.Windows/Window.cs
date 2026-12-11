@@ -375,6 +375,7 @@ internal sealed unsafe class Window : IWindow
         if (_surface != null)
         {
             _backend.Surfaces.Remove(_surface.Hwnd);
+            _surface.Dispose();
             _surface = null;
         }
         if (_bgBrush != 0)
