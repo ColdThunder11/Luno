@@ -86,6 +86,59 @@ internal static class Program
             Assert.True(ReferenceEquals(scene.MaskAtlas, sys.MaskAtlas), "scene wired to MaskAtlas");
         });
 
+        Test.Run("Optical selection bounds stay tight and aligned with caret for tall line heights", () =>
+        {
+            using var sys = new TextSystem(new StubTextEngine());
+            var style = new TextStyle("system-ui", Size: 14f, LineHeight: 28f);
+            TextLayout layout = sys.Layout("First line\nSecond line", style);
+
+            LayoutLine line0 = layout.Lines[0];
+            LayoutLine line1 = layout.Lines[1];
+            Assert.Equal(28f, line0.Height, "full line height preserved ");
+            Assert.True(line0.SelectionHeight < line0.Height, "selection tighter than 2x line height");
+            Assert.True(line0.SelectionTop >= line0.Top, "selection top inside line box");
+            Assert.True(line0.SelectionTop + line0.SelectionHeight <= line0.Top + line0.Height, "selection bottom inside line box");
+            Assert.True(line1.SelectionTop > line0.SelectionTop + line0.SelectionHeight, "consecutive lines do not overlap");
+
+            Rect[] sel = layout.SelectionRects(0, 5);
+            CaretInfo caret = layout.CaretAt(5);
+            Assert.Equal(1, sel.Length, "selection rect count ");
+            Assert.Near(sel[0].Y, caret.Y, 1e-3f, "caret Y matches selection Y ");
+            Assert.Near(sel[0].H, caret.Height, 1e-3f, "caret height matches selection height ");
+        });
+
+        Test.Run("Selection and caret interpolate inside multi-char ligature cluster", () =>
+        {
+            // Simulate a 2-char ligature ("fi") followed by 'n' in one run.
+            var font = new Font(14f, 11f, 3f, 0f, 1, capHeight: 10f);
+            var glyphs = new[]
+            {
+                new ShapedGlyph { Font = font, GlyphId = 1, X = 0f, Y = 0f, Advance = 12f, Cluster = 0 },
+                new ShapedGlyph { Font = font, GlyphId = 2, X = 12f, Y = 0f, Advance = 8f, Cluster = 2 },
+            };
+            var eng = new LigatureStubEngine(font, glyphs);
+            using var ligSys = new TextSystem(eng);
+            TextLayout layout = ligSys.Layout("fin", new TextStyle(Size: 14f));
+            CaretInfo mid = layout.CaretAt(1);
+            Assert.Near(6f, mid.X, 1e-2f, "mid-ligature caret interpolates to half advance (not line end) ");
+            Rect[] sel = layout.SelectionRects(1, 3);
+            Assert.Equal(1, sel.Length, "ligature selection count ");
+            Assert.Near(6f, sel[0].X, 1e-2f, "ligature selection starts at 6 ");
+            Assert.Near(14f, sel[0].W, 1e-2f, "ligature selection width ");
+        });
+
         return Test.Exit();
+    }
+
+    private sealed class LigatureStubEngine(Font font, ShapedGlyph[] glyphs) : ITextEngine
+    {
+        public Font ResolveFont(in TextStyle style) => font;
+        public ShapedLine[] ShapeParagraph(string paragraph, in TextStyle style, ReadOnlySpan<TextSpan> spans, float maxWidth, bool rtl = false) =>
+            [new ShapedLine(0, paragraph.Length, [new ShapedRun(font, 0, paragraph.Length, glyphs)], 20f)];
+        public GlyphBitmap RasterizeGlyph(Font f, uint glyphId, float scale, float dx, bool subpixel) => default;
+        public int SubpixelBins(Font f, float scale, bool subpixel) => 1;
+        public float SnapBaseline(float y) => MathF.Round(y);
+        public (TextParams Params, bool Subpixel) GetTextParams() => (default, false);
+        public void Dispose() { }
     }
 }

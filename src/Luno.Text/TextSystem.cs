@@ -98,14 +98,31 @@ public sealed class TextSystem : IDisposable
             var rl = rawLines[i];
             float maxAscent = primaryFont.Ascent;
             float maxDescent = primaryFont.Descent;
+            float maxCapHeight = primaryFont.CapHeight;
+            float maxFontSize = primaryFont.Size;
             foreach (ShapedRun run in rl.Runs)
             {
                 if (run.Font.Ascent > maxAscent) maxAscent = run.Font.Ascent;
                 if (run.Font.Descent > maxDescent) maxDescent = run.Font.Descent;
+                if (run.Font.CapHeight > maxCapHeight) maxCapHeight = run.Font.CapHeight;
+                if (run.Font.Size > maxFontSize) maxFontSize = run.Font.Size;
             }
             float actualLineH = MathF.Max(lineHeight, maxAscent + maxDescent);
             float leading = (actualLineH - (maxAscent + maxDescent)) * 0.5f;
             float baseline = y + leading + maxAscent;
+
+            // Compute optical selection/caret vertical bounds tightly wrapped around actual glyph
+            // ink rather than inflated WinAscent internal leading (e.g. Segoe UI's 1.08*em ascent)
+            // or generous lineHeight half-leading, clamped cleanly inside [y, y + actualLineH].
+            float opticalAscent = maxCapHeight > 0f
+                ? MathF.Min(maxAscent, MathF.Max(maxCapHeight * 1.08f, maxFontSize * 0.78f))
+                : MathF.Min(maxAscent, maxFontSize * 0.85f);
+            float opticalDescent = MathF.Min(maxDescent, maxFontSize * 0.28f);
+            float padTop = MathF.Max(1.5f, maxFontSize * 0.14f);
+            float padBottom = MathF.Max(0.4f, maxFontSize * 0.03f);
+            float selTop = MathF.Max(y, baseline - (opticalAscent + padTop));
+            float selBottom = MathF.Min(y + actualLineH, baseline + opticalDescent + padBottom);
+            float selHeight = selBottom > selTop ? selBottom - selTop : actualLineH;
 
             float offsetX = align switch
             {
@@ -114,7 +131,7 @@ public sealed class TextSystem : IDisposable
                 _ => 0f,
             };
 
-            finalLines[i] = new LayoutLine(rl.Start, rl.End, offsetX, y, baseline, actualLineH, rl.Width, rl.Runs);
+            finalLines[i] = new LayoutLine(rl.Start, rl.End, offsetX, y, baseline, actualLineH, rl.Width, rl.Runs, selTop, selHeight);
             y += actualLineH;
         }
 

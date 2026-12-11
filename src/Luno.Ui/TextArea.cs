@@ -175,16 +175,17 @@ internal sealed class TextAreaController
 
     private void EnsureCaretVisible(TextLayout? tl, int visualCaret)
     {
-        if (tl is null) return;
+        if (tl is null || tl.Lines.Length == 0) return;
         (_, _, _, float innerH) = InnerBox();
         CaretInfo ci = tl.CaretAt(visualCaret);
-        if (ci.Y < _scrollY)
+        LayoutLine line = tl.Lines[Math.Clamp(ci.LineIndex, 0, tl.Lines.Length - 1)];
+        if (line.Top < _scrollY)
         {
-            _scrollY = MathF.Max(0f, ci.Y);
+            _scrollY = MathF.Max(0f, line.Top);
         }
-        else if (ci.Y + ci.Height > _scrollY + innerH)
+        else if (line.Top + line.Height > _scrollY + innerH)
         {
-            _scrollY = MathF.Max(0f, ci.Y + ci.Height - innerH);
+            _scrollY = MathF.Max(0f, line.Top + line.Height - innerH);
         }
         float maxScroll = MathF.Max(0f, tl.Height - innerH);
         _scrollY = Math.Clamp(_scrollY, 0f, maxScroll);
@@ -511,7 +512,7 @@ internal sealed class TextAreaController
         {
             var phStyle = new TextStyle(el.Style.FontFamily ?? "system-ui", el.Style.FontSize ?? 14f);
             TextLayout ph = ts.Layout(_placeholder, in phStyle, maxWidth: innerW);
-            ts.Paint(scene, ph, innerX, innerY, scale, theme.TextMuted);
+            ts.Paint(scene, ph, innerX, innerY, scale, TextSelectionPaint.ApplyOpacity(theme.TextMuted, opacity));
         }
 
         if (tl is not null)
@@ -523,57 +524,24 @@ internal sealed class TextAreaController
             {
                 (int s0, int s1) = Selection;
                 var selColor = new Color(theme.Accent.R, theme.Accent.G, theme.Accent.B, 96);
-                foreach (Rect sr in tl.SelectionRects(s0, s1))
-                {
-                    scene.Ops.Add(new Op
-                    {
-                        Kind = OpKind.Fill,
-                        Rect = new Rect((innerX + sr.X) * scale, (textY + sr.Y) * scale, sr.W * scale, sr.H * scale),
-                        Radii = new Vector4(3f * scale),
-                        Color = selColor,
-                        Opacity = opacity,
-                    });
-                }
+                TextSelectionPaint.PaintSelection(scene, tl.SelectionRects(s0, s1), innerX, textY, scale, selColor, opacity);
             }
 
             if (el.IsFocused && compLen > 0)
             {
-                foreach (Rect cr in tl.SelectionRects(compStart, compStart + compLen))
-                {
-                    scene.Ops.Add(new Op
-                    {
-                        Kind = OpKind.Fill,
-                        Rect = new Rect((innerX + cr.X) * scale, (textY + cr.Y) * scale, cr.W * scale, cr.H * scale),
-                        Color = new Color(theme.Accent.R, theme.Accent.G, theme.Accent.B, 42),
-                        Opacity = opacity,
-                    });
-                    float lineY = textY + cr.Y + cr.H - 1.5f;
-                    scene.Ops.Add(new Op
-                    {
-                        Kind = OpKind.Fill,
-                        Rect = new Rect((innerX + cr.X) * scale, lineY * scale, cr.W * scale, MathF.Max(1.5f, 1.5f * scale)),
-                        Color = theme.Accent,
-                        Opacity = opacity,
-                    });
-                }
+                TextSelectionPaint.PaintComposition(scene, tl.SelectionRects(compStart, compStart + compLen), innerX, textY, scale, theme.Accent, opacity);
             }
 
             if (display.Length > 0)
             {
-                ts.Paint(scene, tl, innerX, textY, scale, el.Style.TextColor ?? theme.Text);
+                Color textColor = el.Style.TextColor ?? theme.Text;
+                ts.Paint(scene, tl, innerX, textY, scale, TextSelectionPaint.ApplyOpacity(textColor, opacity));
             }
 
             if (el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))
             {
                 CaretInfo ci = tl.CaretAt(visualCaret);
-                scene.Ops.Add(new Op
-                {
-                    Kind = OpKind.Fill,
-                    Rect = new Rect((innerX + ci.X) * scale, (textY + ci.Y) * scale, MathF.Max(1.5f, 1.8f * scale), (ci.Height > 0f ? ci.Height : 18f) * scale),
-                    Radii = new Vector4(0.8f * scale),
-                    Color = theme.Accent,
-                    Opacity = opacity,
-                });
+                TextSelectionPaint.PaintCaret(scene, ci, 18f, innerX, textY, scale, theme.Accent, opacity);
             }
         }
 

@@ -138,6 +138,50 @@ internal static class Program
             Rect[] sel = layout.SelectionRects(3, 5); // "世界"
             Assert.Equal(1, sel.Length, "selection rect count ");
             Assert.Greater(sel[0].W, 20f, "CJK selection width ");
+            Assert.Near(c3.Y, sel[0].Y, 1e-3f, "caret Y matches selection Y ");
+            Assert.Near(c3.Height, sel[0].H, 1e-3f, "caret H matches selection H ");
+        });
+
+        Test.Run("DirectWrite optical selection box wraps CJK + Latin ink symmetrically", () =>
+        {
+            using var dw = new DirectWriteEngine();
+            using var ts = new TextSystem(dw);
+
+            string sample = "欢迎体验 Luno TextArea 多行编辑器！\n支持中文输入法（IMM32）、自动换行与 Ctrl+C/V 剪贴板。";
+            var style = new TextStyle("system-ui", 14f, FontWeight.Regular, false, 21f);
+            Font primary = dw.ResolveFont(in style);
+            Assert.Greater(primary.CapHeight, 5f, "DirectWrite populates CapHeight ");
+
+            TextLayout layout = ts.Layout(sample, in style, maxWidth: 740f);
+            int s0 = sample.IndexOf("输入法", StringComparison.Ordinal);
+            Rect[] rects = layout.SelectionRects(s0, sample.Length);
+            Assert.Equal(1, rects.Length, "line 2 selection count ");
+            Rect sr = rects[0];
+            LayoutLine line1 = layout.Lines[1];
+
+            // Selection should be tightly inset within the 21px line box and balanced around glyph ink.
+            Assert.True(sr.Y > line1.Top + 1f, $"selection top {sr.Y:F2} should trim top WinAscent slack above {line1.Top:F2}");
+            Assert.True(sr.H < line1.Height - 1f, $"selection height {sr.H:F2} should be tighter than line height {line1.Height:F2}");
+
+            float inkTop = float.MaxValue, inkBot = float.MinValue;
+            foreach (ShapedRun run in line1.Runs)
+            {
+                foreach (ShapedGlyph g in run.Glyphs)
+                {
+                    if (g.Cluster < s0) continue;
+                    GlyphBitmap bmp = dw.RasterizeGlyph(g.Font, g.GlyphId, 1f, 0f, subpixel: false);
+                    if (bmp.IsEmpty) continue;
+                    float top = line1.Baseline + g.Y + bmp.Top;
+                    float bot = top + bmp.Height;
+                    if (top < inkTop) inkTop = top;
+                    if (bot > inkBot) inkBot = bot;
+                }
+            }
+            float topPad = inkTop - sr.Y;
+            float botPad = (sr.Y + sr.H) - inkBot;
+            Assert.True(topPad >= 1f && topPad <= 4.5f, $"top margin {topPad:F2}px should be balanced");
+            Assert.True(botPad >= 1f && botPad <= 4.5f, $"bottom margin {botPad:F2}px should be balanced");
+            Assert.True(MathF.Abs(topPad - botPad) <= 2.5f, $"selection margins should be visually balanced (top={topPad:F2}, bot={botPad:F2})");
         });
 
         Test.Run("DirectWrite rasterizes Latin + CJK glyphs and paints Scene", () =>

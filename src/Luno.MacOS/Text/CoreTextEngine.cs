@@ -288,8 +288,9 @@ public sealed unsafe class CoreTextEngine : ITextEngine
         float asc = (float)ObjC.CTFontGetAscent(ctFont);
         float desc = (float)ObjC.CTFontGetDescent(ctFont);
         float lead = (float)ObjC.CTFontGetLeading(ctFont);
+        float cap = (float)ObjC.CTFontGetCapHeight(ctFont);
         bool isColor = (ObjC.CTFontGetSymbolicTraits(ctFont) & CTFontColorGlyphsTrait) != 0;
-        var font = new Font(size, asc, desc, lead, ctFont, isColor);
+        var font = new Font(size, asc, desc, lead, ctFont, isColor, capHeight: cap);
         _handleCache[ctFont] = font;
         return font;
     }

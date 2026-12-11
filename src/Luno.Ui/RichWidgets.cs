@@ -101,20 +101,10 @@ internal static class RichWidgets
               {
                   int a = Math.Min(anchor, caret), b = Math.Max(anchor, caret);
                   var selColor = new Color(th.Accent.R, th.Accent.G, th.Accent.B, 96);
-                  foreach (Rect sr in tl.SelectionRects(a, b))
-                  {
-                      scene.Ops.Add(new Op
-                      {
-                          Kind = OpKind.Fill,
-                          Rect = new Rect((r.X + sr.X) * scale, (r.Y + sr.Y) * scale, sr.W * scale, sr.H * scale),
-                          Radii = new Vector4(3f * scale),
-                          Color = selColor,
-                          Opacity = opacity,
-                      });
-                  }
+                  TextSelectionPaint.PaintSelection(scene, tl.SelectionRects(a, b), r.X, r.Y, scale, selColor, opacity);
               }
               Color col = node.Style.TextColor ?? th.Text;
-              ts.Paint(scene, tl, r.X, r.Y, scale, col);
+              ts.Paint(scene, tl, r.X, r.Y, scale, TextSelectionPaint.ApplyOpacity(col, opacity));
           });
 
         return el;

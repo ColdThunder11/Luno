@@ -354,7 +354,8 @@ public sealed unsafe class DirectWriteEngine : ITextEngine
             underlineTop: m.UnderlinePosition * em,
             underlineThickness: m.UnderlineThickness * em,
             strikeTop: m.StrikethroughPosition * em,
-            strikeThickness: m.StrikethroughThickness * em);
+            strikeThickness: m.StrikethroughThickness * em,
+            capHeight: m.CapHeight * em);
         _fonts[key] = font;
         return font;
     }

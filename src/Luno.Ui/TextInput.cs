@@ -540,7 +540,7 @@ internal sealed class TextInputController
             if (ph is not null)
             {
                 float phY = innerY + MathF.Max(0f, (innerH - ph.Height) * 0.5f);
-                ts.Paint(scene, ph, innerX, phY, scale, ApplyOpacity(theme.TextMuted, opacity));
+                ts.Paint(scene, ph, innerX, phY, scale, TextSelectionPaint.ApplyOpacity(theme.TextMuted, opacity));
             }
         }
 
@@ -554,73 +554,31 @@ internal sealed class TextInputController
             if (el.IsFocused && HasSelection && compLen == 0)
             {
                 (int s0, int s1) = Selection;
-                Rect[] rects = tl.SelectionRects(s0, s1);
                 var selColor = new Color(theme.Accent.R, theme.Accent.G, theme.Accent.B, 96);
-                foreach (Rect sr in rects)
-                {
-                    scene.Ops.Add(new Op
-                    {
-                        Kind = OpKind.Fill,
-                        Rect = new Rect((textX + sr.X) * scale, (textY + sr.Y) * scale, sr.W * scale, sr.H * scale),
-                        Radii = new Vector4(3f * scale),
-                        Color = selColor,
-                        Opacity = opacity,
-                    });
-                }
+                TextSelectionPaint.PaintSelection(scene, tl.SelectionRects(s0, s1), textX, textY, scale, selColor, opacity);
             }
 
             // 2. IME composition underline & soft tint
             if (el.IsFocused && compLen > 0)
             {
-                Rect[] compRects = tl.SelectionRects(compStart, compStart + compLen);
-                foreach (Rect cr in compRects)
-                {
-                    scene.Ops.Add(new Op
-                    {
-                        Kind = OpKind.Fill,
-                        Rect = new Rect((textX + cr.X) * scale, (textY + cr.Y) * scale, cr.W * scale, cr.H * scale),
-                        Color = new Color(theme.Accent.R, theme.Accent.G, theme.Accent.B, 42),
-                        Opacity = opacity,
-                    });
-                    float lineY = textY + cr.Y + cr.H - 1.5f;
-                    scene.Ops.Add(new Op
-                    {
-                        Kind = OpKind.Fill,
-                        Rect = new Rect((textX + cr.X) * scale, lineY * scale, cr.W * scale, MathF.Max(1.5f, 1.5f * scale)),
-                        Color = theme.Accent,
-                        Opacity = opacity,
-                    });
-                }
+                TextSelectionPaint.PaintComposition(scene, tl.SelectionRects(compStart, compStart + compLen), textX, textY, scale, theme.Accent, opacity);
             }
 
             // 3. Text glyphs
             if (display.Length > 0)
             {
                 Color textColor = el.Style.TextColor ?? theme.Text;
-                ts.Paint(scene, tl, textX, textY, scale, ApplyOpacity(textColor, opacity));
+                ts.Paint(scene, tl, textX, textY, scale, TextSelectionPaint.ApplyOpacity(textColor, opacity));
             }
 
             // 4. Caret beam (blinks on 530ms timer when focused and idle)
             if (el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))
             {
                 CaretInfo ci = tl.CaretAt(visualCaret);
-                float caretH = ci.Height > 0f ? ci.Height : MathF.Min(innerH, 18f);
-                float caretX = textX + ci.X;
-                float caretY = textY + ci.Y;
-                scene.Ops.Add(new Op
-                {
-                    Kind = OpKind.Fill,
-                    Rect = new Rect(caretX * scale, caretY * scale, MathF.Max(1.5f, 1.8f * scale), caretH * scale),
-                    Radii = new Vector4(0.8f * scale),
-                    Color = theme.Accent,
-                    Opacity = opacity,
-                });
+                TextSelectionPaint.PaintCaret(scene, ci, MathF.Min(innerH, 18f), textX, textY, scale, theme.Accent, opacity);
             }
         }
 
         scene.Ops.Add(new Op { Kind = OpKind.PopClip });
     }
-
-    private static Color ApplyOpacity(Color c, float opacity) =>
-        opacity >= 0.999f ? c : new Color(c.R, c.G, c.B, (byte)Math.Clamp((int)MathF.Round(c.A * opacity), 0, 255));
 }

@@ -176,6 +176,7 @@ internal static unsafe class ObjC
     internal static delegate* unmanaged[Cdecl]<nint, double> CTFontGetAscent;
     internal static delegate* unmanaged[Cdecl]<nint, double> CTFontGetDescent;
     internal static delegate* unmanaged[Cdecl]<nint, double> CTFontGetLeading;
+    internal static delegate* unmanaged[Cdecl]<nint, double> CTFontGetCapHeight;
     internal static delegate* unmanaged[Cdecl]<nint, uint> CTFontGetSymbolicTraits;
     internal static delegate* unmanaged[Cdecl]<nint, uint, ushort*, CGRect*, nint, CGRect> CTFontGetBoundingRectsForGlyphs;
     internal static delegate* unmanaged[Cdecl]<nint, ushort*, CGPoint*, nuint, nint, void> CTFontDrawGlyphs;
@@ -278,6 +279,7 @@ internal static unsafe class ObjC
             CTFontGetAscent = (delegate* unmanaged[Cdecl]<nint, double>)NativeLibrary.GetExport(_libCT, "CTFontGetAscent");
             CTFontGetDescent = (delegate* unmanaged[Cdecl]<nint, double>)NativeLibrary.GetExport(_libCT, "CTFontGetDescent");
             CTFontGetLeading = (delegate* unmanaged[Cdecl]<nint, double>)NativeLibrary.GetExport(_libCT, "CTFontGetLeading");
+            CTFontGetCapHeight = (delegate* unmanaged[Cdecl]<nint, double>)NativeLibrary.GetExport(_libCT, "CTFontGetCapHeight");
             CTFontGetSymbolicTraits = (delegate* unmanaged[Cdecl]<nint, uint>)NativeLibrary.GetExport(_libCT, "CTFontGetSymbolicTraits");
             CTFontGetBoundingRectsForGlyphs = (delegate* unmanaged[Cdecl]<nint, uint, ushort*, CGRect*, nint, CGRect>)NativeLibrary.GetExport(_libCT, "CTFontGetBoundingRectsForGlyphs");
             CTFontDrawGlyphs = (delegate* unmanaged[Cdecl]<nint, ushort*, CGPoint*, nuint, nint, void>)NativeLibrary.GetExport(_libCT, "CTFontDrawGlyphs");

@@ -21,10 +21,24 @@ public sealed class LayoutLine
     public float Top { get; }
     public float Baseline { get; }
     public float Height { get; }
+    /// <summary>Optically balanced top Y (in DIPs) for selection highlights and carets on this line.</summary>
+    public float SelectionTop { get; }
+    /// <summary>Optically balanced height (in DIPs) for selection highlights and carets on this line.</summary>
+    public float SelectionHeight { get; }
     public float Width { get; }
     public ShapedRun[] Runs { get; }
 
-    public LayoutLine(int start, int end, float offsetX, float top, float baseline, float height, float width, ShapedRun[] runs)
+    public LayoutLine(
+        int start,
+        int end,
+        float offsetX,
+        float top,
+        float baseline,
+        float height,
+        float width,
+        ShapedRun[] runs,
+        float selectionTop = float.NaN,
+        float selectionHeight = float.NaN)
     {
         Start = start;
         End = end;
@@ -32,6 +46,8 @@ public sealed class LayoutLine
         Top = top;
         Baseline = baseline;
         Height = height;
+        SelectionTop = float.IsNaN(selectionTop) ? top : selectionTop;
+        SelectionHeight = float.IsNaN(selectionHeight) ? height : selectionHeight;
         Width = width;
         Runs = runs;
     }
@@ -71,7 +87,7 @@ public sealed class TextLayout
         int lineIdx = FindLineForIndex(index);
         LayoutLine line = Lines[lineIdx];
         float x = XForIndexInLine(line, index);
-        return new CaretInfo(x, line.Top, line.Height, lineIdx);
+        return new CaretInfo(x, line.SelectionTop, line.SelectionHeight, lineIdx);
     }
 
     /// <summary>Returns the UTF-16 string offset closest to point (<paramref name="x"/>, <paramref name="y"/>) in DIPs.</summary>
@@ -173,7 +189,7 @@ public sealed class TextLayout
             {
                 // Represent selected newline at end of empty or wrapped line with a thin highlight.
                 float x = XForIndexInLine(line, lineMax);
-                rects.Add(new Rect(x, line.Top, MathF.Max(4f, Style.Size * 0.3f), line.Height));
+                rects.Add(new Rect(x, line.SelectionTop, MathF.Max(4f, Style.Size * 0.3f), line.SelectionHeight));
                 continue;
             }
             if (e <= s)
@@ -186,7 +202,7 @@ public sealed class TextLayout
             if (x1 < x0) (x0, x1) = (x1, x0);
             if (x1 > x0)
             {
-                rects.Add(new Rect(x0, line.Top, x1 - x0, line.Height));
+                rects.Add(new Rect(x0, line.SelectionTop, x1 - x0, line.SelectionHeight));
             }
         }
         return rects.ToArray();
@@ -297,17 +313,44 @@ public sealed class TextLayout
         }
         foreach (ShapedRun run in line.Runs)
         {
-            foreach (ShapedGlyph g in run.Glyphs)
+            ShapedGlyph[] glyphs = run.Glyphs;
+            int i = 0;
+            while (i < glyphs.Length)
             {
-                if (g.Cluster == index)
+                int cluster = glyphs[i].Cluster;
+                bool isRtl = glyphs[i].IsRtl;
+                float minX = glyphs[i].X;
+                float maxX = glyphs[i].X + glyphs[i].Advance;
+                int j = i + 1;
+                while (j < glyphs.Length && glyphs[j].Cluster == cluster)
                 {
-                    return line.OffsetX + (g.IsRtl ? g.X + g.Advance : g.X);
+                    if (glyphs[j].X < minX) minX = glyphs[j].X;
+                    float right = glyphs[j].X + glyphs[j].Advance;
+                    if (right > maxX) maxX = right;
+                    j++;
                 }
-                int clusterEnd = NextClusterInText(g.Cluster, line.End);
-                if (index > g.Cluster && index < clusterEnd)
+
+                if (cluster == index)
                 {
-                    return line.OffsetX + g.X + g.Advance * 0.5f;
+                    return line.OffsetX + (isRtl ? maxX : minX);
                 }
+
+                int clusterEnd = j < glyphs.Length
+                    ? Math.Clamp(glyphs[j].Cluster, cluster + 1, line.End)
+                    : Math.Clamp(run.End, NextClusterInText(cluster, line.End), line.End);
+                if (clusterEnd <= cluster)
+                {
+                    clusterEnd = NextClusterInText(cluster, line.End);
+                }
+
+                if (index > cluster && index < clusterEnd)
+                {
+                    float frac = (float)(index - cluster) / (clusterEnd - cluster);
+                    float spanW = maxX - minX;
+                    return line.OffsetX + (isRtl ? maxX - spanW * frac : minX + spanW * frac);
+                }
+
+                i = j;
             }
         }
         return line.OffsetX + line.Width;

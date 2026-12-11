@@ -63,6 +63,7 @@ public sealed class Font
     public float UnderlineThickness { get; }
     public float StrikeTop { get; }
     public float StrikeThickness { get; }
+    public float CapHeight { get; }
 
     public float DefaultLineHeight => Ascent + Descent + LineGap;
 
@@ -77,7 +78,8 @@ public sealed class Font
         float underlineTop = 0f,
         float underlineThickness = 1f,
         float strikeTop = 0f,
-        float strikeThickness = 1f)
+        float strikeThickness = 1f,
+        float capHeight = 0f)
     {
         Size = size;
         Ascent = ascent;
@@ -90,6 +92,7 @@ public sealed class Font
         UnderlineThickness = underlineThickness;
         StrikeTop = strikeTop;
         StrikeThickness = strikeThickness;
+        CapHeight = capHeight;
     }
 }
 
