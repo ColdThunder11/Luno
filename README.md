@@ -8,7 +8,7 @@
 
 - **双渲染后端与逐像素对齐**
   - **Vulkan 1.3 GPU 渲染器**（`Luno.Vulkan`）：全屏实例化渲染管线、Oklab 感知均匀渐变、连续曲率超椭圆圆角、外/内柔和阴影、毛玻璃背景模糊（`BackdropBlur` 三遍 GPU 降采样+高斯模糊）、ClearType 亚像素双源混合、以及基于 `Scene.Differ` 的脏矩形局部重绘。
-  - **CPU 软光栅渲染器**（`Luno.Raster`）：多线程分带并行光栅化，与 Vulkan 输出误差 ≤ 1/255，支持无 GPU 环境下自动回退，内置零依赖 `PngEncoder` / `PngDecoder`。
+  - **CPU 软光栅渲染器**（`Luno.Raster`）：独立 `ISurfaceRenderer` 后端（`RasterSurfaceRenderer`），多线程分带并行光栅化，与 Vulkan 输出误差 ≤ 1/255，支持无 GPU 环境下自动回退；图片解码统一使用系统原生解码器（Windows WIC / macOS ImageIO），零第三方依赖。
 - **细粒度响应式与保留式 UI 树**
   - **Luno.Reactive**：无毛刺（glitch-free）的 `Signal<T>`、`Memo<T>`、`Effect`、`Owner` 作用域、`Selector` 与 `Store`，视图函数仅执行一次，数据变化只更新绑定节点。
   - **Luno.Ui**：Flexbox 布局（含 `FlexWrap`、`Absolute` 定位、`ZIndex`）、保留式元素树、Tab 焦点遍历、以及丰富的内置控件：
@@ -31,7 +31,7 @@
 | `src/Luno.Reactive` | 细粒度响应式信号图（`Signal` / `Memo` / `Effect` / `Owner` / `Store`） |
 | `src/Luno.Scene` | 渲染无关的显示列表（`Scene`、`Op`、`Atlas`、`Differ` 增量脏矩形、阴影与模糊参数） |
 | `src/Luno.Text` | 平台无关文本排版、换行、光标、命中测试与选区引擎 |
-| `src/Luno.Raster` | 多线程 CPU 软光栅渲染器 + 零依赖 PNG 编解码器 |
+| `src/Luno.Raster` | 独立 CPU 软光栅渲染后端（`RasterSurfaceRenderer` + 多线程分带光栅化） |
 | `src/Luno.Gpu` | GPU 场景合批（`SceneBuilder`）与 224 字节 `GpuInstance` 布局 |
 | `src/Luno.Vulkan` | 手写 Vulkan 1.3 渲染器（含内嵌 SPIR-V 着色器、毛玻璃与双源混合） |
 | `src/Luno.Metal` | 手写原生 Metal 渲染器（含内嵌 MSL 着色器、毛玻璃、脏矩形与双源混合） |
@@ -60,7 +60,7 @@ dotnet run --project examples/Luno.Example/Luno.Example.csproj
 dotnet run --project examples/Luno.Example/Luno.Example.csproj -- --cpu
 ```
 
-### 运行全量单元测试（8 个测试项目）
+### 运行全量单元测试（9 个测试项目）
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/verify/test.ps1
@@ -70,6 +70,14 @@ powershell -ExecutionPolicy Bypass -File tools/verify/test.ps1
 
 ```powershell
 dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r win-x64 -p:PublishAot=true
+```
+
+纯 GPU 应用若希望在 NativeAOT 发布时完全裁剪掉 `Luno.Raster` CPU 软渲染后端，可在应用 `.csproj` 中关闭自动 CPU 回退开关（或直接在窗口配置中调用 `.UseGpu()` / `.UseVulkan()` / `.UseMetal()`）：
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="Luno.EnableCpuFallback" Value="false" Trim="true" />
+</ItemGroup>
 ```
 
 ---

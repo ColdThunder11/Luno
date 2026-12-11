@@ -228,7 +228,7 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
             {
                 _raster.Render(snap, _scene);
             }
-            snap.SavePng(savePng);
+            DemoPng.Save(savePng, snap);
             report.AppendLine($"saved cpu png: {savePng}");
         }
 

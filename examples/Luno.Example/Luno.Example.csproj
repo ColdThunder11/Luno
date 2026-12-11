@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Luno\Luno.csproj" />
+    <Compile Include="..\DemoPng.cs" Link="DemoPng.cs" />
   </ItemGroup>
 </Project>

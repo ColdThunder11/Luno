@@ -191,6 +191,6 @@ internal static class Program
         tree.Paint(scene, (float)sz.Width, (float)sz.Height, scale);
         var img = new RasterImage(scene.Width, scene.Height);
         new RasterRenderer().Render(img, scene);
-        img.SavePng(path);
+        DemoPng.Save(path, img);
     }
 }

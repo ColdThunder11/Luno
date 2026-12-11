@@ -172,7 +172,7 @@ internal static class Program
             new RasterRenderer().Render(img, scene);
 
             using var ms = new MemoryStream();
-            img.WritePng(ms);
+            PngEncoder.WriteRgba(ms, img.Width, img.Height, img.ToStraightRgba());
             byte[] png = ms.ToArray();
 
             Assert.True(png.Length > 40, "png too short");

@@ -12,5 +12,6 @@
     <ProjectReference Include="..\..\src\Luno.Scene\Luno.Scene.csproj" />
     <ProjectReference Include="..\..\src\Luno.Text\Luno.Text.csproj" />
     <ProjectReference Include="..\..\src\Luno.Vulkan\Luno.Vulkan.csproj" />
+    <Compile Include="..\DemoPng.cs" Link="DemoPng.cs" />
   </ItemGroup>
 </Project>

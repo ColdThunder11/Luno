@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Luno.Platform;
 using Luno.Raster;
 using Luno.Reactive;
@@ -115,8 +116,7 @@ public sealed class WindowBuilder
     private readonly WindowOptions _options = new() { Surface = true, Center = true };
     private Signal<Theme>? _themeSignal;
     private Theme _initialTheme = Ui.Theme.Dark;
-    private RenderBackend _renderBackend = RenderBackend.Auto;
-    private Func<ISurface, ISurfaceRenderer>? _customRendererFactory;
+    private Func<ISurface, ISurfaceRenderer>? _rendererFactory;
     private Scene.Image? _icon;
     private Func<LunoWindow, Element>? _content;
     private Func<LunoWindow, MenuItem[]?>? _contextMenu;
@@ -135,9 +135,13 @@ public sealed class WindowBuilder
     public WindowBuilder Options(Action<WindowOptions> configure) { configure(_options); return this; }
     public WindowBuilder Theme(Theme theme) { _initialTheme = theme; return this; }
     public WindowBuilder Theme(Signal<Theme> themeSignal) { _themeSignal = themeSignal; return this; }
-    public WindowBuilder Renderer(RenderBackend backend) { _renderBackend = backend; return this; }
-    public WindowBuilder Renderer(Func<ISurface, ISurfaceRenderer> factory) { _customRendererFactory = factory; return this; }
-    public WindowBuilder UseCpu(bool cpu = true) { _renderBackend = cpu ? RenderBackend.Cpu : RenderBackend.Auto; return this; }
+    public WindowBuilder Renderer(RenderBackend backend) { _rendererFactory = surface => LunoApp.CreateRenderer(surface, backend); return this; }
+    public WindowBuilder Renderer(Func<ISurface, ISurfaceRenderer> factory) { _rendererFactory = factory; return this; }
+    public WindowBuilder UseAuto() { _rendererFactory = LunoApp.CreateAutoRenderer; return this; }
+    public WindowBuilder UseGpu() { _rendererFactory = LunoApp.CreateGpuRenderer; return this; }
+    public WindowBuilder UseVulkan() { _rendererFactory = LunoApp.CreateVulkanRenderer; return this; }
+    public WindowBuilder UseMetal() { _rendererFactory = LunoApp.CreateMetalRenderer; return this; }
+    public WindowBuilder UseCpu(bool cpu = true) { _rendererFactory = cpu ? LunoApp.CreateCpuRenderer : LunoApp.CreateAutoRenderer; return this; }
     public WindowBuilder Icon(Scene.Image image) { _icon = image; return this; }
 
     public WindowBuilder Content(Func<LunoWindow, Element> build) { _content = build; return this; }
@@ -187,8 +191,7 @@ public sealed class WindowBuilder
 
         Func<LunoWindow, Element> content = _content ?? (_ => Views.Box());
         ITextEngine textEngine = LunoApp.CreateDefaultTextEngine();
-        Func<ISurface, ISurfaceRenderer> rendererFactory = _customRendererFactory
-            ?? (surface => LunoApp.CreateRenderer(surface, _renderBackend));
+        Func<ISurface, ISurfaceRenderer> rendererFactory = _rendererFactory ?? LunoApp.CreateAutoRenderer;
 
         var host = new UiWindowHost(
             buildView: () => content(win),
@@ -369,19 +372,61 @@ public static class LunoApp
         return new StubTextEngine();
     }
 
-    /// <summary>Creates a surface renderer for the requested <see cref="RenderBackend"/> (Auto falls back to CPU).</summary>
+    /// <summary>
+    /// Controls whether <see cref="CreateAutoRenderer"/> / <see cref="RenderBackend.Auto"/> may fall back
+    /// to the standalone CPU software renderer (<see cref="RasterSurfaceRenderer"/>) when no GPU backend is available.
+    /// Set <c>&lt;RuntimeHostConfigurationOption Include="Luno.EnableCpuFallback" Value="false" Trim="true" /&gt;</c>
+    /// in a NativeAOT project to trim <c>Luno.Raster</c> out of pure-GPU binaries.
+    /// </summary>
+    [FeatureSwitchDefinition("Luno.EnableCpuFallback")]
+    public static bool EnableCpuFallback =>
+        !AppContext.TryGetSwitch("Luno.EnableCpuFallback", out bool enabled) || enabled;
+
+    /// <summary>Creates a surface renderer for the requested <see cref="RenderBackend"/>.</summary>
     public static ISurfaceRenderer CreateRenderer(ISurface surface, RenderBackend backend = RenderBackend.Auto)
     {
         return backend switch
         {
-            RenderBackend.Cpu => RasterSurfaceRenderer.Create(surface),
-            RenderBackend.Vulkan => TryCreateVulkan(surface)
-                ?? throw new PlatformNotSupportedException("Vulkan rendering backend is not available on this host."),
-            RenderBackend.Metal => TryCreateMetal(surface)
-                ?? throw new PlatformNotSupportedException("Metal rendering backend is not available on this host."),
-            _ => TryCreateDefaultGpuRenderer(surface) ?? RasterSurfaceRenderer.Create(surface),
+            RenderBackend.Cpu => CreateCpuRenderer(surface),
+            RenderBackend.Vulkan => CreateVulkanRenderer(surface),
+            RenderBackend.Metal => CreateMetalRenderer(surface),
+            _ => CreateAutoRenderer(surface),
         };
     }
+
+    /// <summary>Creates the best available native GPU renderer (Vulkan / Metal), falling back to CPU when <see cref="EnableCpuFallback"/> is enabled.</summary>
+    public static ISurfaceRenderer CreateAutoRenderer(ISurface surface)
+    {
+        if (TryCreateDefaultGpuRenderer(surface) is { } gpu)
+        {
+            return gpu;
+        }
+        if (EnableCpuFallback)
+        {
+            return CreateCpuRenderer(surface);
+        }
+        throw new PlatformNotSupportedException(
+            "No native GPU rendering backend is available and Luno.EnableCpuFallback is disabled.");
+    }
+
+    /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS) without referencing the CPU software backend.</summary>
+    public static ISurfaceRenderer CreateGpuRenderer(ISurface surface) =>
+        TryCreateDefaultGpuRenderer(surface)
+        ?? throw new PlatformNotSupportedException("No native GPU rendering backend is available on this host.");
+
+    /// <summary>Creates the Vulkan 1.3 GPU renderer without referencing other rendering backends.</summary>
+    public static ISurfaceRenderer CreateVulkanRenderer(ISurface surface) =>
+        TryCreateVulkan(surface)
+        ?? throw new PlatformNotSupportedException("Vulkan rendering backend is not available on this host.");
+
+    /// <summary>Creates the macOS Metal GPU renderer without referencing other rendering backends.</summary>
+    public static ISurfaceRenderer CreateMetalRenderer(ISurface surface) =>
+        TryCreateMetal(surface)
+        ?? throw new PlatformNotSupportedException("Metal rendering backend is not available on this host.");
+
+    /// <summary>Creates the standalone CPU software renderer (<see cref="RasterSurfaceRenderer"/>).</summary>
+    public static ISurfaceRenderer CreateCpuRenderer(ISurface surface) =>
+        RasterSurfaceRenderer.Create(surface);
 
     /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS), or <see langword="null"/> if unavailable.</summary>
     public static ISurfaceRenderer? TryCreateDefaultGpuRenderer(ISurface surface)

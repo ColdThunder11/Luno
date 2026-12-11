@@ -151,7 +151,7 @@ internal sealed class CounterApp(StringBuilder report, bool forceCpu, bool demoC
                     host.Tree.Paint(scene, (float)sz.Width, (float)sz.Height, sc);
                     var img = new RasterImage(scene.Width, scene.Height);
                     new RasterRenderer().Render(img, scene);
-                    img.SavePng(savePng);
+                    DemoPng.Save(savePng, img);
                     report.AppendLine($"saved demo png: {savePng}");
                 }
             }), TaskScheduler.Default);

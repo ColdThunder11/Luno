@@ -90,14 +90,4 @@ public sealed class RasterImage
         }
         return rgba;
     }
-
-    /// <summary>Saves the image as a standard 8-bit RGBA PNG file.</summary>
-    public void SavePng(string path)
-    {
-        using FileStream fs = File.Create(path);
-        WritePng(fs);
-    }
-
-    /// <summary>Writes the image as a standard 8-bit RGBA PNG stream.</summary>
-    public void WritePng(Stream stream) => PngEncoder.WriteRgba(stream, Width, Height, ToStraightRgba());
 }

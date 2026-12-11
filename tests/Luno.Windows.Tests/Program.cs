@@ -296,7 +296,7 @@ internal static class Program
                 200, 40, 20, 128,   10, 220, 50, 255,
                 20, 80, 240, 255,   255, 255, 255, 0,
             ];
-            byte[] png = Luno.Raster.PngEncoder.EncodeRgba(2, 2, srcRgba);
+            byte[] png = PngEncoder.EncodeRgba(2, 2, srcRgba);
             DecodedImage decPng = decoder.Decode(png);
             Assert.Equal(2, decPng.Width, "WIC PNG width ");
             Assert.Equal(2, decPng.Height, "WIC PNG height ");

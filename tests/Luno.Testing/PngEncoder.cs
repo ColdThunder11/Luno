@@ -1,11 +1,11 @@
-// Zero-dependency, NativeAOT-compatible 8-bit RGBA PNG encoder using the BCL's ZLibStream.
+// Zero-dependency, NativeAOT-compatible 8-bit RGBA PNG encoder for test snapshots and decoder tests.
 
 using System.Buffers.Binary;
 using System.IO.Compression;
 
-namespace Luno.Raster;
+namespace Luno.Testing;
 
-/// <summary>Encodes tightly packed 8-bit RGBA8888 pixels to PNG format.</summary>
+/// <summary>Encodes tightly packed 8-bit RGBA8888 pixels to PNG format (test/snapshot utility).</summary>
 public static class PngEncoder
 {
     private static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
@@ -16,6 +16,12 @@ public static class PngEncoder
         using var ms = new MemoryStream();
         WriteRgba(ms, width, height, rgba);
         return ms.ToArray();
+    }
+
+    public static void SaveRgba(string path, int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        using FileStream fs = File.Create(path);
+        WriteRgba(fs, width, height, rgba);
     }
 
     public static void WriteRgba(Stream output, int width, int height, ReadOnlySpan<byte> rgba)
