@@ -18,6 +18,7 @@ using Luno.Core;
 using Luno.Platform;
 using Luno.Raster;
 using Luno.Reactive;
+using Luno.Scene;
 using Luno.Text;
 using Luno.Ui;
 using Luno.Vulkan;
@@ -95,16 +96,14 @@ internal sealed class CounterApp(StringBuilder report, bool forceCpu, bool demoC
         _clicks = clicks;
 
         ITextEngine textEngine = OperatingSystem.IsWindows() ? new DirectWriteEngine() : new StubTextEngine();
-        Func<ISurface, ISurfaceRenderer?>? gpuFactory = forceCpu ? null : TryCreateVulkanRenderer;
 
         var host = new UiWindowHost(
             buildView: () => BuildCounterView(theme, count, clicks, doubleStep, step, rendererLabel),
+            rendererFactory: s => LunoApp.CreateRenderer(s, forceCpu ? RenderBackend.Cpu : RenderBackend.Auto),
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
-            gpuRendererFactory: gpuFactory,
-            postToMain: App.Post,
-            savePngPath: demoClicks ? null : savePng);
+            postToMain: App.Post);
         _host = host;
 
         bool updatedRendererLabel = false;
@@ -283,25 +282,4 @@ internal sealed class CounterApp(StringBuilder report, bool forceCpu, bool demoC
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = x, Y = y, Button = 0 });
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = x, Y = y, Button = 0 });
     }
-
-    private static ISurfaceRenderer? TryCreateVulkanRenderer(ISurface surface)
-    {
-        try
-        {
-            return new VulkanUiRenderer(VulkanSurfaceRenderer.Create(surface));
-        }
-        catch (Exception ex) when (ex is NoGpuException or VkException)
-        {
-            return null;
-        }
-    }
-}
-
-/// <summary>Thin adapter bridging <see cref="VulkanSurfaceRenderer"/> to <see cref="ISurfaceRenderer"/>.</summary>
-internal sealed class VulkanUiRenderer(VulkanSurfaceRenderer inner) : ISurfaceRenderer
-{
-    public string Name => $"Vulkan ({inner.DeviceName})";
-    public void InvalidateSize() => inner.InvalidateSize();
-    public bool Render(Scene.Scene scene) => inner.Render(scene);
-    public void Dispose() => inner.Dispose();
 }

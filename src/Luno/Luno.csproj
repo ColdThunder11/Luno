@@ -15,6 +15,7 @@
     <ProjectReference Include="../Luno.Ui/Luno.Ui.csproj" />
     <ProjectReference Include="../Luno.Vulkan/Luno.Vulkan.csproj" />
     <ProjectReference Include="../Luno.Metal/Luno.Metal.csproj" />
+    <ProjectReference Include="../Luno.Raster/Luno.Raster.csproj" />
     <ProjectReference Include="../Luno.Windows/Luno.Windows.csproj" />
     <ProjectReference Include="../Luno.MacOS/Luno.MacOS.csproj" />
   </ItemGroup>

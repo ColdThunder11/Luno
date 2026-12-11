@@ -1,6 +1,6 @@
 // High-level multi-format image loader and ImageFit geometry calculator.
-// Uses the platform's zero-dependency native OS image decoder (Windows WIC / macOS ImageIO)
-// when available, with pure-C# PngDecoder fallback for headless environments.
+// Delegates decoding exclusively to the platform's zero-dependency native OS image codec
+// (Windows WIC / macOS ImageIO).
 
 using System;
 using System.Collections.Concurrent;
@@ -10,7 +10,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Luno.Core;
 using Luno.Platform;
-using Luno.Raster;
 
 namespace Luno.Ui;
 
@@ -29,7 +28,7 @@ public enum ImageFit : byte
     ScaleDown = 4,
 }
 
-/// <summary>Decodes and caches images via native OS codecs (Windows WIC / macOS ImageIO) or pure-C# PNG fallback.</summary>
+/// <summary>Decodes and caches images via native OS codecs (Windows WIC / macOS ImageIO).</summary>
 public static class ImageLoader
 {
     private static readonly ConcurrentDictionary<(string Path, long Ticks), Scene.Image> FileCache = new();
@@ -42,20 +41,20 @@ public static class ImageLoader
     /// <summary>Main-thread dispatcher wired automatically by <c>LunoApp</c> for async image loads.</summary>
     public static Action<Action>? PostToMain { get; set; }
 
-    /// <summary>Decodes encoded image bytes (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF, etc.) into a <see cref="Scene.Image"/>.</summary>
+    /// <summary>Decodes encoded image bytes (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF, etc.) via the native OS codec.</summary>
     public static Scene.Image FromBytes(ReadOnlySpan<byte> bytes)
     {
-        if (NativeDecoder is { } decoder)
-        {
-            DecodedImage decoded = decoder.Decode(bytes);
-            return new Scene.Image { W = decoded.Width, H = decoded.Height, Pix = decoded.PremulRgba };
-        }
-        return PngDecoder.Decode(bytes);
+        IImageDecoder decoder = NativeDecoder
+            ?? throw new InvalidOperationException("No native IImageDecoder is registered. Start via LunoApp.Run or set ImageLoader.NativeDecoder.");
+        DecodedImage decoded = decoder.Decode(bytes);
+        return new Scene.Image { W = decoded.Width, H = decoded.Height, Pix = decoded.PremulRgba };
     }
 
     /// <summary>Decodes an image file from disk (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF, etc.), caching by path and timestamp.</summary>
     public static Scene.Image FromFile(string path, bool cache = true)
     {
+        IImageDecoder decoder = NativeDecoder
+            ?? throw new InvalidOperationException("No native IImageDecoder is registered. Start via LunoApp.Run or set ImageLoader.NativeDecoder.");
         string fullPath = Path.GetFullPath(path);
         long ticks = File.GetLastWriteTimeUtc(fullPath).Ticks;
         if (cache && FileCache.TryGetValue((fullPath, ticks), out Scene.Image? cached))
@@ -63,16 +62,8 @@ public static class ImageLoader
             return cached;
         }
 
-        Scene.Image img;
-        if (NativeDecoder is { } decoder)
-        {
-            DecodedImage decoded = decoder.DecodeFile(fullPath);
-            img = new Scene.Image { W = decoded.Width, H = decoded.Height, Pix = decoded.PremulRgba };
-        }
-        else
-        {
-            img = PngDecoder.DecodeFile(fullPath);
-        }
+        DecodedImage decoded = decoder.DecodeFile(fullPath);
+        var img = new Scene.Image { W = decoded.Width, H = decoded.Height, Pix = decoded.PremulRgba };
 
         if (cache)
         {

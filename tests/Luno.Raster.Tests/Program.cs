@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using Luno.Core;
+using Luno.Platform;
 using Luno.Raster;
 using Luno.Scene;
 using Luno.Testing;
@@ -187,27 +188,30 @@ internal static class Program
             Assert.Equal((byte)'D', png[^5], "IEND ");
         });
 
-        Test.Run("PngDecoder round-trips PngEncoder output with exact RGBA pixels", () =>
+        Test.Run("RasterSurfaceRenderer operates as standalone ISurfaceRenderer backend with incremental updates", () =>
         {
-            const int w = 24, h = 18;
-            byte[] src = new byte[w * h * 4];
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++)
-                {
-                    int off = (y * w + x) * 4;
-                    src[off] = (byte)((x + y) * 5);       // R
-                    src[off + 1] = (byte)(y * 13);        // G
-                    src[off + 2] = (byte)(x * 10);        // B
-                    src[off + 3] = (byte)(120 + (x * 5)); // A
-                }
-            }
+            var mockSurface = new MockSurface(64, 48);
+            using ISurfaceRenderer renderer = RasterSurfaceRenderer.Create(mockSurface);
+            Assert.True(renderer.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase), "CPU backend name ");
 
-            byte[] png = PngEncoder.EncodeRgba(w, h, src);
-            Image decoded = PngDecoder.Decode(png);
-            Assert.Equal(w, decoded.W, "decoded width ");
-            Assert.Equal(h, decoded.H, "decoded height ");
-            Assert.EqualBytes(src, decoded.Pix!, "decoded RGBA ");
+            var scene = new Scene.Scene { Width = 64, Height = 48, Clear = new Color(16, 20, 30, 255) };
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(8, 8, 24, 16), Color = new Color(220, 60, 60, 255) });
+            Assert.True(renderer.Render(scene), "first frame presented ");
+            Assert.Equal(1, mockSurface.PresentCount, "present count 1 ");
+            Assert.Equal(64, mockSurface.LastWidth, "presented width ");
+            Assert.Equal(48, mockSurface.LastHeight, "presented height ");
+
+            // Second frame with small change uses incremental dirty-rect path
+            scene.Ops[0] = new Op { Kind = OpKind.Fill, Rect = new Rect(8, 8, 24, 16), Color = new Color(60, 200, 120, 255) };
+            Assert.True(renderer.Render(scene), "second frame presented ");
+            Assert.Equal(2, mockSurface.PresentCount, "present count 2 ");
+
+            renderer.InvalidateSize();
+            scene.Width = 80;
+            scene.Height = 60;
+            Assert.True(renderer.Render(scene), "resized frame presented ");
+            Assert.Equal(80, mockSurface.LastWidth, "resized width ");
+            Assert.Equal(60, mockSurface.LastHeight, "resized height ");
         });
 
         Test.Run("BackdropBlur blurs underlying pixels inside rounded rect and leaves outside intact", () =>
@@ -273,5 +277,27 @@ internal static class Program
         Assert.Equal(g, img.Pixels[i + 1], $"{label} G ");
         Assert.Equal(r, img.Pixels[i + 2], $"{label} R ");
         Assert.Equal(a, img.Pixels[i + 3], $"{label} A ");
+    }
+
+    private sealed class MockSurface(int width, int height) : ISurface
+    {
+        public int PresentCount { get; private set; }
+        public int LastWidth { get; private set; }
+        public int LastHeight { get; private set; }
+
+        public SurfaceSize Size() => new(width, height, 1.0);
+        public double RefreshRate() => 60.0;
+        public SurfaceNative Native => default;
+        public void RequestFrame() { }
+        public void MarkPresented() { }
+        public void PresentPixels(ReadOnlySpan<byte> bgra, int stride, int w, int h)
+        {
+            PresentCount++;
+            LastWidth = w;
+            LastHeight = h;
+        }
+        public void SetCursor(Cursor cursor) { }
+        public void SetTextInput(in TextInputState state) { }
+        public void Dispose() { }
     }
 }

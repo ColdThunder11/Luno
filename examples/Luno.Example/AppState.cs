@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Luno.Platform;
-using Luno.Raster;
 using Luno.Reactive;
 using static Luno.Ui.Views;
 
@@ -53,7 +52,7 @@ internal sealed class AppState
     // Tab 3: Graphics, Spring & micro-counter
     public Signal<int> Counter { get; } = State(3);
     public Signal<bool> SpringRight { get; } = State(false);
-    public Scene.Image BadgeImage { get; } = BuildProceduralPngImage();
+    public Scene.Image BadgeImage { get; } = BuildProceduralBadgeImage();
     public Signal<Scene.Image?> PreviewImage { get; }
 
     public AppState(bool forceCpu)
@@ -161,7 +160,7 @@ internal sealed class AppState
         }
     }
 
-    private static Scene.Image BuildProceduralPngImage()
+    private static Scene.Image BuildProceduralBadgeImage()
     {
         const int w = 64, h = 64;
         byte[] rgba = new byte[w * h * 4];
@@ -183,6 +182,6 @@ internal sealed class AppState
                 }
             }
         }
-        return PngDecoder.Decode(PngEncoder.EncodeRgba(w, h, rgba));
+        return new Scene.Image { W = w, H = h, Pix = rgba };
     }
 }

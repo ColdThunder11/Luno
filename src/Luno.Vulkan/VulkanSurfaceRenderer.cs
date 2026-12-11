@@ -11,7 +11,7 @@ using Luno.Vulkan.Swapchain;
 namespace Luno.Vulkan;
 
 /// <summary>Draws a <see cref="Scene.Scene"/> onto a platform surface with Vulkan.</summary>
-public sealed unsafe class VulkanSurfaceRenderer : IDisposable
+public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
 {
     private const int RingSize = 2;
 
@@ -24,6 +24,7 @@ public sealed unsafe class VulkanSurfaceRenderer : IDisposable
     private int _slotIndex;
     private bool _disposed;
 
+    public string Name => $"Vulkan ({_device.Name})";
     public string DeviceName => _device.Name;
     public int Width => _swapchain.Width;
     public int Height => _swapchain.Height;

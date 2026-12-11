@@ -10,7 +10,7 @@ using Luno.Scene;
 namespace Luno.Metal;
 
 /// <summary>Native Metal surface renderer bound to a macOS CAMetalLayer (ISurface.Native.MetalLayer).</summary>
-public sealed class MetalSurfaceRenderer : IDisposable
+public sealed class MetalSurfaceRenderer : ISurfaceRenderer
 {
     private readonly ISurface _surface;
     private readonly nint _metalLayer;
@@ -23,6 +23,7 @@ public sealed class MetalSurfaceRenderer : IDisposable
     private nint _colorSpace;
     private bool _disposed;
 
+    public string Name => $"Metal ({_device.DeviceName})";
     public string DeviceName => _device.DeviceName;
 
     private MetalSurfaceRenderer(ISurface surface, nint metalLayer, MetalDevice device, bool ownsDevice)

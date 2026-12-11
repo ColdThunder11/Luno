@@ -1,85 +1,31 @@
-// Pluggable surface renderer abstraction and WindowHandler host connecting
-// Luno.Ui to any Luno.Platform window/surface without hardcoding Vulkan.
+// Renderer-agnostic WindowHandler host connecting Luno.Ui to any Luno.Platform window/surface
+// and any pluggable ISurfaceRenderer backend (Luno.Vulkan, Luno.Metal, or Luno.Raster CPU).
 
 using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Luno.Platform;
-using Luno.Raster;
 using Luno.Reactive;
+using Luno.Scene;
 using Luno.Text;
 
 namespace Luno.Ui;
 
-/// <summary>Backend-agnostic surface renderer consumed by <see cref="UiWindowHost"/>.</summary>
-public interface ISurfaceRenderer : IDisposable
-{
-    string Name { get; }
-    void InvalidateSize();
-    bool Render(Scene.Scene scene);
-}
-
-/// <summary>Built-in CPU surface renderer backed by <see cref="RasterRenderer"/> with incremental dirty-rect updates.</summary>
-public sealed class CpuSurfaceRenderer(ISurface surface) : ISurfaceRenderer
-{
-    private readonly RasterRenderer _raster = new();
-    private readonly Scene.Differ _differ = new();
-    private RasterImage? _image;
-
-    public string Name => "cpu (Luno.Raster)";
-    public RasterImage? LastFrame => _image;
-
-    public void InvalidateSize() => _differ.Invalidate();
-
-    public bool Render(Scene.Scene scene)
-    {
-        if (scene.Width <= 0 || scene.Height <= 0) return false;
-        bool fresh = _image is null || _image.Width != scene.Width || _image.Height != scene.Height;
-        if (fresh)
-        {
-            _image = new RasterImage(scene.Width, scene.Height);
-            _differ.Invalidate();
-            _ = _differ.Diff(scene);
-            _raster.Render(_image, scene);
-        }
-        else
-        {
-            (var rects, bool ok) = _differ.Diff(scene);
-            if (!ok || (rects.Count > 0 && scene.Effects.Count > 0))
-            {
-                _raster.Render(_image!, scene);
-            }
-            else if (rects.Count > 0)
-            {
-                Luno.Core.IntRect merged = rects[0];
-                for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
-                if (!merged.Empty()) _raster.Render(_image!, scene, merged);
-            }
-        }
-        _differ.Remember(scene);
-        surface.PresentPixels(_image!.Pixels, _image.Stride, _image.Width, _image.Height);
-        return true;
-    }
-
-    public void Dispose() { }
-}
-
 /// <summary>
 /// Hosts a <see cref="UiTree"/> inside an <see cref="IWindow"/>. Uses event-driven
 /// invalidation: frames are requested only when reactive state, input, or window size changes.
+/// Completely decoupled from concrete rendering backends (Vulkan, Metal, CPU).
 /// </summary>
 public sealed class UiWindowHost : WindowHandler
 {
     private readonly Scene.Scene _scene = new();
-    private readonly Func<ISurface, ISurfaceRenderer?>? _gpuFactory;
+    private readonly Func<ISurface, ISurfaceRenderer> _rendererFactory;
     private readonly Action<Action>? _postToMain;
-    private readonly string? _savePngPath;
 
     private IWindow? _window;
     private ISurfaceRenderer? _renderer;
     private string _rendererName = "uninitialized";
     private bool _rendererInitTried;
-    private bool _savedPng;
     private int _wakeGeneration;
 
     public UiTree Tree { get; }
@@ -92,17 +38,15 @@ public sealed class UiWindowHost : WindowHandler
 
     public UiWindowHost(
         Func<Element> buildView,
+        Func<ISurface, ISurfaceRenderer> rendererFactory,
         ITextEngine? textEngine = null,
         Theme? initialTheme = null,
         Signal<Theme>? themeSignal = null,
         IClipboard? clipboard = null,
-        Func<ISurface, ISurfaceRenderer?>? gpuRendererFactory = null,
-        Action<Action>? postToMain = null,
-        string? savePngPath = null)
+        Action<Action>? postToMain = null)
     {
-        _gpuFactory = gpuRendererFactory;
+        _rendererFactory = rendererFactory ?? throw new ArgumentNullException(nameof(rendererFactory));
         _postToMain = postToMain;
-        _savePngPath = savePngPath;
         Tree = new UiTree(buildView, textEngine, initialTheme, themeSignal, clipboard);
         Tree.DirtyChanged += OnTreeDirty;
         Tree.CursorChanged += OnCursorChanged;
@@ -169,10 +113,15 @@ public sealed class UiWindowHost : WindowHandler
         }
 
         EnsureRenderer(surface);
+        if (_renderer is null)
+        {
+            return false;
+        }
+
         Tree.Tick();
         Tree.Paint(_scene, widthDip, heightDip, scale);
 
-        if (_renderer!.Render(_scene))
+        if (_renderer.Render(_scene))
         {
             surface.MarkPresented();
             FramesDrawn++;
@@ -197,21 +146,6 @@ public sealed class UiWindowHost : WindowHandler
             }, TaskScheduler.Default);
         }
 
-        if (_savePngPath is not null && !_savedPng)
-        {
-            _savedPng = true;
-            if (_renderer is CpuSurfaceRenderer cpu && cpu.LastFrame is not null)
-            {
-                cpu.LastFrame.SavePng(_savePngPath);
-            }
-            else
-            {
-                var snap = new RasterImage(_scene.Width, _scene.Height);
-                new RasterRenderer().Render(snap, _scene);
-                snap.SavePng(_savePngPath);
-            }
-        }
-
         return false;
     }
 
@@ -219,19 +153,7 @@ public sealed class UiWindowHost : WindowHandler
     {
         if (_rendererInitTried) return;
         _rendererInitTried = true;
-
-        if (_gpuFactory is not null)
-        {
-            try
-            {
-                _renderer = _gpuFactory(surface);
-            }
-            catch
-            {
-                _renderer = null;
-            }
-        }
-        _renderer ??= new CpuSurfaceRenderer(surface);
+        _renderer = _rendererFactory(surface);
         _rendererName = _renderer.Name;
     }
 }

@@ -7,8 +7,6 @@
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
     <ProjectReference Include="../Luno.Reactive/Luno.Reactive.csproj" />
     <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />
-    <ProjectReference Include="../Luno.Gpu/Luno.Gpu.csproj" />
-    <ProjectReference Include="../Luno.Raster/Luno.Raster.csproj" />
     <ProjectReference Include="../Luno.Text/Luno.Text.csproj" />
     <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
   </ItemGroup>

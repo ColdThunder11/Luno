@@ -5,11 +5,26 @@
 using System;
 using System.Collections.Generic;
 using Luno.Platform;
+using Luno.Raster;
 using Luno.Reactive;
+using Luno.Scene;
 using Luno.Text;
 using Luno.Ui;
 
 namespace Luno;
+
+/// <summary>Selects the rendering backend used by a <see cref="LunoWindow"/>.</summary>
+public enum RenderBackend : byte
+{
+    /// <summary>Automatically selects Vulkan (Windows) or Metal (macOS), falling back to CPU (<see cref="RasterSurfaceRenderer"/>).</summary>
+    Auto = 0,
+    /// <summary>Forces the Vulkan 1.3 GPU backend.</summary>
+    Vulkan = 1,
+    /// <summary>Forces the macOS Metal GPU backend.</summary>
+    Metal = 2,
+    /// <summary>Forces the standalone CPU software rendering backend (<see cref="RasterSurfaceRenderer"/>).</summary>
+    Cpu = 3,
+}
 
 /// <summary>High-level handle to a running Luno UI window with convenience helpers for themes, overlays, and dialogs.</summary>
 public sealed class LunoWindow
@@ -100,7 +115,8 @@ public sealed class WindowBuilder
     private readonly WindowOptions _options = new() { Surface = true, Center = true };
     private Signal<Theme>? _themeSignal;
     private Theme _initialTheme = Ui.Theme.Dark;
-    private bool _forceCpu;
+    private RenderBackend _renderBackend = RenderBackend.Auto;
+    private Func<ISurface, ISurfaceRenderer>? _customRendererFactory;
     private Scene.Image? _icon;
     private Func<LunoWindow, Element>? _content;
     private Func<LunoWindow, MenuItem[]?>? _contextMenu;
@@ -119,7 +135,9 @@ public sealed class WindowBuilder
     public WindowBuilder Options(Action<WindowOptions> configure) { configure(_options); return this; }
     public WindowBuilder Theme(Theme theme) { _initialTheme = theme; return this; }
     public WindowBuilder Theme(Signal<Theme> themeSignal) { _themeSignal = themeSignal; return this; }
-    public WindowBuilder UseCpu(bool cpu = true) { _forceCpu = cpu; return this; }
+    public WindowBuilder Renderer(RenderBackend backend) { _renderBackend = backend; return this; }
+    public WindowBuilder Renderer(Func<ISurface, ISurfaceRenderer> factory) { _customRendererFactory = factory; return this; }
+    public WindowBuilder UseCpu(bool cpu = true) { _renderBackend = cpu ? RenderBackend.Cpu : RenderBackend.Auto; return this; }
     public WindowBuilder Icon(Scene.Image image) { _icon = image; return this; }
 
     public WindowBuilder Content(Func<LunoWindow, Element> build) { _content = build; return this; }
@@ -169,14 +187,15 @@ public sealed class WindowBuilder
 
         Func<LunoWindow, Element> content = _content ?? (_ => Views.Box());
         ITextEngine textEngine = LunoApp.CreateDefaultTextEngine();
-        Func<ISurface, ISurfaceRenderer?>? gpuFactory = _forceCpu ? null : LunoApp.TryCreateDefaultGpuRenderer;
+        Func<ISurface, ISurfaceRenderer> rendererFactory = _customRendererFactory
+            ?? (surface => LunoApp.CreateRenderer(surface, _renderBackend));
 
         var host = new UiWindowHost(
             buildView: () => content(win),
+            rendererFactory: rendererFactory,
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
-            gpuRendererFactory: gpuFactory,
             postToMain: App.Post);
 
         if (_contextMenu is { } menuProvider)
@@ -350,15 +369,36 @@ public static class LunoApp
         return new StubTextEngine();
     }
 
-    /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS), or <see langword="null"/> to fall back to CPU.</summary>
+    /// <summary>Creates a surface renderer for the requested <see cref="RenderBackend"/> (Auto falls back to CPU).</summary>
+    public static ISurfaceRenderer CreateRenderer(ISurface surface, RenderBackend backend = RenderBackend.Auto)
+    {
+        return backend switch
+        {
+            RenderBackend.Cpu => RasterSurfaceRenderer.Create(surface),
+            RenderBackend.Vulkan => TryCreateVulkan(surface)
+                ?? throw new PlatformNotSupportedException("Vulkan rendering backend is not available on this host."),
+            RenderBackend.Metal => TryCreateMetal(surface)
+                ?? throw new PlatformNotSupportedException("Metal rendering backend is not available on this host."),
+            _ => TryCreateDefaultGpuRenderer(surface) ?? RasterSurfaceRenderer.Create(surface),
+        };
+    }
+
+    /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS), or <see langword="null"/> if unavailable.</summary>
     public static ISurfaceRenderer? TryCreateDefaultGpuRenderer(ISurface surface)
+    {
+        if (OperatingSystem.IsMacOS()) return TryCreateMetal(surface);
+        if (OperatingSystem.IsWindows()) return TryCreateVulkan(surface);
+        return null;
+    }
+
+    private static ISurfaceRenderer? TryCreateMetal(ISurface surface)
     {
 #if LUNO_MACOS
         if (OperatingSystem.IsMacOS())
         {
             try
             {
-                return new MetalUiRenderer(Luno.Metal.MetalSurfaceRenderer.Create(surface));
+                return Luno.Metal.MetalSurfaceRenderer.Create(surface);
             }
             catch (Exception ex) when (ex is Luno.Metal.MetalException or PlatformNotSupportedException)
             {
@@ -366,12 +406,17 @@ public static class LunoApp
             }
         }
 #endif
+        return null;
+    }
+
+    private static ISurfaceRenderer? TryCreateVulkan(ISurface surface)
+    {
 #if LUNO_WINDOWS
         if (OperatingSystem.IsWindows())
         {
             try
             {
-                return new VulkanUiRenderer(Luno.Vulkan.VulkanSurfaceRenderer.Create(surface));
+                return Luno.Vulkan.VulkanSurfaceRenderer.Create(surface);
             }
             catch (Exception ex) when (ex is Luno.Vulkan.NoGpuException or Luno.Vulkan.Interop.VkException)
             {
@@ -386,24 +431,4 @@ public static class LunoApp
     {
         public override void Ready() => builder.Start();
     }
-
-#if LUNO_WINDOWS
-    private sealed class VulkanUiRenderer(Luno.Vulkan.VulkanSurfaceRenderer inner) : ISurfaceRenderer
-    {
-        public string Name => $"Vulkan ({inner.DeviceName})";
-        public void InvalidateSize() => inner.InvalidateSize();
-        public bool Render(Scene.Scene scene) => inner.Render(scene);
-        public void Dispose() => inner.Dispose();
-    }
-#endif
-
-#if LUNO_MACOS
-    private sealed class MetalUiRenderer(Luno.Metal.MetalSurfaceRenderer inner) : ISurfaceRenderer
-    {
-        public string Name => $"Metal ({inner.DeviceName})";
-        public void InvalidateSize() => inner.InvalidateSize();
-        public bool Render(Scene.Scene scene) => inner.Render(scene);
-        public void Dispose() => inner.Dispose();
-    }
-#endif
 }
