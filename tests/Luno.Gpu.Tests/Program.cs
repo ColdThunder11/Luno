@@ -1,0 +1,179 @@
+// Unit tests for Luno.Gpu: GpuInstance layout, SceneBuilder batching, clips,
+// multi-stop gradients, shadows, images, glyphs, and transforms.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using Luno.Core;
+using Luno.Gpu;
+using Luno.Scene;
+using Luno.Testing;
+
+namespace Luno.Gpu.Tests;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        Test.Run("GpuInstance size is 224 bytes", () =>
+        {
+            Assert.Equal(GpuInstance.ByteSize, Unsafe.SizeOf<GpuInstance>(), "GpuInstance byte size ");
+            Assert.Equal(224, Unsafe.SizeOf<GpuInstance>(), "14 * vec4 ");
+        });
+
+        Test.Run("Fill batching and clip scissor intersection", () =>
+        {
+            var scene = new Scene.Scene { Width = 200, Height = 100 };
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Fill,
+                Rect = new Rect(10, 10, 50, 40),
+                Radii = new Vector4(8),
+                Color = new Color(255, 0, 0, 255),
+            });
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Fill,
+                Rect = new Rect(70, 10, 50, 40),
+                Color = new Color(0, 255, 0, 255),
+            });
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.PushClip,
+                Rect = new Rect(20, 20, 80, 60),
+                Radii = new Vector4(6),
+            });
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Fill,
+                Rect = new Rect(25, 25, 30, 30),
+                Color = new Color(0, 0, 255, 255),
+            });
+            scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+
+            Assert.Equal(3, builder.Instances.Count, "instance count ");
+            Assert.Equal(2, builder.Batches.Count, "batch count (unclipped + clipped) ");
+            Assert.Equal(new Scissor(0, 0, 200, 100), builder.Batches[0].Scissor, "batch 0 scissor ");
+            Assert.Equal(2, builder.Batches[0].Count, "batch 0 count ");
+            Assert.Equal(new Scissor(20, 20, 100, 80), builder.Batches[1].Scissor, "batch 1 scissor ");
+            Assert.Equal(1, builder.Batches[1].Count, "batch 1 count ");
+            Assert.Equal(new Vector4(6), builder.Instances[2].ClipRadii, "innermost clip radii ");
+        });
+
+        Test.Run("Multi-stop gradient packs Oklab stops", () =>
+        {
+            var scene = new Scene.Scene { Width = 100, Height = 100 };
+            scene.Stops.Add(new Stop(new Color(255, 0, 0, 255), 0f));
+            scene.Stops.Add(new Stop(new Color(0, 255, 0, 255), 0.5f));
+            scene.Stops.Add(new Stop(new Color(0, 0, 255, 255), 1f));
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Fill,
+                Rect = new Rect(0, 0, 100, 100),
+                Paint = Paint.LinearStopsOklab,
+                Gradient = new Vector4(0, 0, 100, 0),
+                Stops = new IntPoint(0, 3),
+            });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+
+            Assert.Equal(1, builder.Instances.Count, "instance count ");
+            Assert.Equal(6, builder.Stops.Count, "3 stops * 2 vec4s ");
+            Assert.Equal(0f, builder.Instances[0].Color2.X, "first stop index ");
+            Assert.Equal(3f, builder.Instances[0].Color2.Y, "stop count ");
+            Assert.Near(0.5f, builder.Stops[3].X, 1e-6f, "middle stop position ");
+        });
+
+        Test.Run("Outer and inset shadows encode cast and sigma", () =>
+        {
+            var scene = new Scene.Scene { Width = 200, Height = 200 };
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Shadow,
+                Rect = new Rect(20, 24, 100, 60),
+                Radii = new Vector4(12),
+                Blur = 16f,
+                Color = new Color(0, 0, 0, 128),
+                Cast = new Rect(20, 20, 100, 60),
+                CastRadii = new Vector4(12),
+            });
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Shadow,
+                Inset = true,
+                Cast = new Rect(20, 20, 100, 60),
+                CastRadii = new Vector4(10),
+                Rect = new Rect(24, 24, 92, 52),
+                Radii = new Vector4(8),
+                Blur = 8f,
+                Color = new Color(0, 0, 0, 90),
+            });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+
+            Assert.Equal(2, builder.Instances.Count, "shadow count ");
+            Assert.Equal(1f, builder.Instances[0].Params.X, "outer kind ");
+            Assert.Equal(0f, builder.Instances[0].Params.Y, "outer flag ");
+            Assert.Equal(8f, builder.Instances[0].Params.Z, "outer sigma = blur/2 ");
+            Assert.Equal(1f, builder.Instances[1].Params.Y, "inset flag ");
+            Assert.Equal(4f, builder.Instances[1].Params.Z, "inset sigma = blur/2 ");
+        });
+
+        Test.Run("Images split batches by texture handle and encode UVs", () =>
+        {
+            Image imgA = Scene.Scene.NewImageRGBA(40, 20, new byte[40 * 20 * 4]);
+            Image imgB = Scene.Scene.NewImageRGBA(10, 10, new byte[10 * 10 * 4]);
+            var scene = new Scene.Scene { Width = 100, Height = 100 };
+            scene.Ops.Add(new Op { Kind = OpKind.Image, Rect = new Rect(0, 0, 40, 20), Image = imgA, Src = new Rect(10, 5, 20, 10) });
+            scene.Ops.Add(new Op { Kind = OpKind.Image, Rect = new Rect(50, 0, 10, 10), Image = imgB, Grayscale = true, Pixelated = true });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene, img => ReferenceEquals(img, imgA) ? 101 : 202);
+
+            Assert.Equal(2, builder.Batches.Count, "distinct textures split batches ");
+            Assert.Equal((nint)101, builder.Batches[0].Image, "batch 0 texture ");
+            Assert.Equal((nint)202, builder.Batches[1].Image, "batch 1 texture ");
+            Assert.Equal(new Vector4(0.25f, 0.25f, 0.75f, 0.75f), builder.Instances[0].Uv, "sub-rect UV ");
+            Assert.Equal(1f, builder.Instances[1].Params.Y, "grayscale flag ");
+            Assert.Equal(1f, builder.Instances[1].Params.Z, "pixelated flag ");
+        });
+
+        Test.Run("Glyphs encode mask and color atlas coordinates", () =>
+        {
+            var mask = new Atlas(1, 64, 64);
+            var color = new Atlas(4, 64, 64);
+            var scene = new Scene.Scene { Width = 100, Height = 100, MaskAtlas = mask, ColorAtlas = color };
+            scene.Glyphs.Add(new Glyph { X = 10.2f, Y = 12.8f, U = 8, V = 16, UW = 8, VH = 12, Color = new Color(255, 255, 255, 255) });
+            scene.Glyphs.Add(new Glyph { X = 22f, Y = 12f, U = 16, V = 16, UW = 16, VH = 16, Colored = true, Color = new Color(255, 255, 255, 255) });
+            scene.Ops.Add(new Op { Kind = OpKind.Glyphs, Start = 0, End = 2 });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+
+            Assert.Equal(2, builder.Instances.Count, "glyph count ");
+            Assert.Equal(2f, builder.Instances[0].Params.X, "mask glyph kind ");
+            Assert.Equal(new Vector4(10, 13, 8, 12), builder.Instances[0].Rect, "rounded glyph position ");
+            Assert.Equal(3f, builder.Instances[1].Params.X, "color glyph kind ");
+        });
+
+        Test.Run("Hole gets its own batch", () =>
+        {
+            var scene = new Scene.Scene { Width = 100, Height = 100 };
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 100, 100), Color = new Color(200, 200, 200, 255) });
+            scene.Ops.Add(new Op { Kind = OpKind.Hole, Rect = new Rect(20, 20, 40, 40), Radii = new Vector4(8) });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+
+            Assert.Equal(2, builder.Batches.Count, "hole must not merge into fill batch ");
+            Assert.False(builder.Batches[0].Hole, "batch 0 not hole ");
+            Assert.True(builder.Batches[1].Hole, "batch 1 is hole ");
+        });
+
+        return Test.Exit();
+    }
+}

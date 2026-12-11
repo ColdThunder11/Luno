@@ -1,12 +1,13 @@
+// Ported in spirit from MyGo (MIT), internal/gpu/gpu.go.
 // Matches struct Inst in src/Luno.Vulkan/Shaders/shader.glsl (14 * vec4 = 224 bytes).
 
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Luno.Core;
 
-namespace Luno.Vulkan;
+namespace Luno.Gpu;
 
-/// <summary>One instanced quad consumed directly by the Vulkan vertex/fragment shaders.</summary>
+/// <summary>One instanced quad consumed directly by GPU vertex/fragment shaders.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuInstance
 {
@@ -25,9 +26,11 @@ public struct GpuInstance
     public Vector4 Transform1;
     public Vector4 Transform2;
 
+    public const int ByteSize = 14 * 16; // 224 bytes
+
     private static readonly Vector4 Unclipped = new(-1e6f, -1e6f, 2e6f, 2e6f);
 
-    /// <summary>Creates an unclipped rounded rectangle fill (optional uniform border and gradient).</summary>
+    /// <summary>Creates an unclipped rounded rectangle fill (optional uniform border).</summary>
     public static GpuInstance Fill(
         Rect rect,
         Vector4 radii,
@@ -110,5 +113,5 @@ public struct GpuInstance
         };
     }
 
-    private static Vector4 ToStraight(Color c) => new(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f);
+    internal static Vector4 ToStraight(Color c) => new(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f);
 }

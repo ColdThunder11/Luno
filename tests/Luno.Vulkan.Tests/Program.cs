@@ -11,4 +11,5 @@ Test.Run("SPIR-V word delta patch", M1Tests.DeltaPatchRoundTrip);
 Test.Run("MemoryBlock free-list coalescing", M1Tests.MemoryBlockCoalescing);
 Test.Run("[Platform] loader", PlatformTests.Load);
 Test.Run("[Platform] the shared device", PlatformTests.SharedDevice);
+Test.Run("[Platform] CPU vs Vulkan pixel parity", PixelParityTests.CompareAllScenes);
 return Test.Exit();

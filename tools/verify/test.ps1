@@ -9,6 +9,8 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $projects = @(
+        "tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj",
+        "tests/Luno.Raster.Tests/Luno.Raster.Tests.csproj",
         "tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj",
         "tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj",
         "tests/Luno.Vulkan.Tests/Luno.Vulkan.Tests.csproj",

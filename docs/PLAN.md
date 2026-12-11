@@ -87,7 +87,7 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 |---|---|---|---|
 | M0 | 解决方案骨架、Win32 窗口、Vulkan 绑定 | NativeAOT 发布出的 exe 能开窗口并初始化 Vulkan | 完成 |
 | M1 | Vulkan 交换链上屏、Resize 同步、单张持久后备图、`Luno.ShaderBuild` 工具链与正式 `shader.glsl` 着色器管线 | Vulkan 交换链持续动画流畅，调整大小无闪烁无错误，NativeAOT 可运行 | 完成 |
-| M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 进行中（`Luno.Scene` 已完成） |
+| M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 完成 |
 | M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 未开始 |
 | M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 进行中（`Luno.Reactive` 已完成） |
 | M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 未开始 |
@@ -150,7 +150,7 @@ M0 里没做、排到后面里程碑的：
 - `Luno.Reactive` 已完成，77 项测试全过。
 - `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
 - 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
-- 下一步严格聚焦 M2：实现 `Luno.Gpu`（实例与批次构建）、`Luno.Raster`（CPU 渲染器），并将 `Luno.Vulkan` 接入统一 `Scene` 渲染与逐像素对比测试。
+- 下一步严格聚焦 M3：实现 `Luno.Text`（平台无关排版、光标、选择）与 `Luno.Windows` 的 DirectWrite 手写 COM 绑定。
 
 ### M1
 
@@ -167,3 +167,19 @@ M0 里没做、排到后面里程碑的：
 
 - 全量 4 套测试 152 项全过（`tools/verify/test.ps1`）。
 - `Luno.Spike` 在 JIT 与 NativeAOT（`win-x64`）下均通过 `--resize-test` 缩放与连续动画验证（锁定 144 FPS），并通过 `tools/verify/shot.ps1` 截图目视核对。
+
+### M2
+
+交付：
+
+- `Luno.Gpu`：`GpuInstance`（224 字节，严格对齐 `shader.glsl`）、`Scissor`/`Batch`/`BatchClass` 与 `SceneBuilder`（将 `Scene` 转为实例、Oklab 色标与合批绘制命令，与 `Luno.Raster` 完全解耦）。
+- `Luno.Raster`：CPU 渲染器（`RasterRenderer`、`SdfMath`、`RasterImage`），支持连续圆角、边框与虚线、sRGB/Oklab 与多色标线性/径向/锥形渐变、条纹、外/内高斯阴影、图片、字形图集、嵌套裁剪、变换 4×4 边缘超采样与 Hole；提供可替换的 `IRasterExecutor`（`SingleThreadExecutor` + `ParallelBandExecutor`）及零依赖 NativeAOT 兼容的 `PngEncoder`。
+- `Luno.Vulkan`：抽离 `VulkanScenePass` 统一 `Scene` 渲染（实例/色标上传、`MaskAtlas`/`ColorAtlas` 与图片纹理缓存、按批次 Scissor、`BlendOver`/`BlendHole` 管线），升级 `VulkanSurfaceRenderer.Render(Scene)` 并新增 `VulkanOffscreenRenderer` 离屏回读。
+- `examples/Luno.Spike`：Vulkan 与 CPU（`--cpu`）共用同一份 `Scene`，并支持 `--save-png` 导出 CPU 渲染 PNG。
+- 测试：新增 `Luno.Gpu.Tests`（7 项）、`Luno.Raster.Tests`（7 项）与 `Luno.Vulkan.Tests/PixelParityTests`（5 类场景 CPU vs Vulkan 逐像素对比）。
+
+验证结果（RTX 5070 Ti）：
+
+- 全部 6 套测试 167 项全过（`tools/verify/test.ps1`）。
+- 5 类全特性场景 CPU vs Vulkan 逐像素对比全部远优于容差：填充/边框/渐变/阴影/图片/字形最大差值 1–2/255（超 2/255 为 0 像素），旋转变换+嵌套裁剪+Hole 最大差值 13/255（仅 2/49152 像素超 2/255）。
+- `Luno.Spike` 的 NativeAOT（`win-x64`）已覆盖 `Luno.Scene` + `Luno.Gpu` + `Luno.Raster` + `Luno.Vulkan`，实机运行 Vulkan 缩放与 CPU `--save-png` 均通过。

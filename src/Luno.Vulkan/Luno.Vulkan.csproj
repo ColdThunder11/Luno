@@ -8,7 +8,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../Luno.Gpu/Luno.Gpu.csproj" />
     <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
+    <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Shaders\shader.glsl" LogicalName="Luno.Vulkan.Shaders.shader.glsl" />

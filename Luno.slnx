@@ -16,6 +16,8 @@
     <Project Path="src/Luno/Luno.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj" />
+    <Project Path="tests/Luno.Raster.Tests/Luno.Raster.Tests.csproj" />
     <Project Path="tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj" />
     <Project Path="tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj" />
     <Project Path="tests/Luno.Testing/Luno.Testing.csproj" />

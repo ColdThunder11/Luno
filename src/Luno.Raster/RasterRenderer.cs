@@ -1,0 +1,718 @@
+// Ported in spirit from MyGo (MIT), internal/raster/raster.go.
+// Software CPU renderer drawing a Scene into a premultiplied BGRA RasterImage
+// using the same SDF coverage and shading formulas as shader.glsl.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Luno.Core;
+using Luno.Scene;
+
+namespace Luno.Raster;
+
+/// <summary>Renders a <see cref="Luno.Scene.Scene"/> into a <see cref="RasterImage"/> on the CPU.</summary>
+public sealed class RasterRenderer
+{
+    private const int BandRows = 64;
+    private readonly TranslationFolder _folder = new();
+
+    /// <summary>Band execution policy; replace with <see cref="SingleThreadExecutor.Instance"/> for single-threaded platforms (e.g. WebAssembly).</summary>
+    public IRasterExecutor Executor { get; set; } = ParallelBandExecutor.Instance;
+
+    /// <summary>Renders <paramref name="scene"/> into <paramref name="target"/> (resized if needed).</summary>
+    public void Render(RasterImage target, Scene.Scene scene)
+    {
+        if (target.Width != scene.Width || target.Height != scene.Height)
+        {
+            target.Resize(scene.Width, scene.Height);
+        }
+        if (target.Width <= 0 || target.Height <= 0)
+        {
+            return;
+        }
+
+        // Render nested canvases first so they have up-to-date RGBA pixels.
+        scene.EachCanvas(RenderCanvas);
+
+        Scene.Scene active = _folder.Fold(scene);
+
+        // Restore any released image pixels once before parallel bands read them.
+        foreach (Op op in active.Ops)
+        {
+            if (op.Kind == OpKind.Image && op.Image != null)
+            {
+                op.Image.Pixels();
+            }
+        }
+
+        int width = target.Width;
+        int height = target.Height;
+        int bandCount = (height + BandRows - 1) / BandRows;
+        IRasterExecutor exec = width * height < 64 * 1024 ? SingleThreadExecutor.Instance : Executor;
+
+        exec.RunBands(bandCount, band =>
+        {
+            int y0 = band * BandRows;
+            int y1 = Math.Min(height, y0 + BandRows);
+            RenderBand(target, active, 0, y0, width, y1);
+        });
+    }
+
+    private void RenderCanvas(Image canvas)
+    {
+        if (canvas.Scene is null || (canvas.Pix != null && canvas.PixVersion == canvas.Version()))
+        {
+            return;
+        }
+        var tmp = new RasterImage(canvas.W, canvas.H);
+        Render(tmp, canvas.Scene);
+        canvas.Pix = tmp.ToPremulRgba();
+        canvas.PixVersion = canvas.Version();
+    }
+
+    private static void RenderBand(RasterImage target, Scene.Scene scene, int bandX0, int bandY0, int bandX1, int bandY1)
+    {
+        ClearBand(target, scene.Clear, bandX0, bandY0, bandX1, bandY1);
+
+        var clipStack = new List<ActiveClip>(8);
+        ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(scene.Ops);
+        for (int i = 0; i < ops.Length; i++)
+        {
+            ref readonly Op op = ref ops[i];
+            switch (op.Kind)
+            {
+                case OpKind.PushClip:
+                    PushClip(scene, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
+                    break;
+                case OpKind.PopClip:
+                    if (clipStack.Count > 0)
+                    {
+                        clipStack.RemoveAt(clipStack.Count - 1);
+                    }
+                    break;
+                case OpKind.Fill:
+                    DrawFill(target, scene, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
+                    break;
+                case OpKind.Shadow:
+                    DrawShadow(target, scene, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
+                    break;
+                case OpKind.Glyphs:
+                    DrawGlyphs(target, scene, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
+                    break;
+                case OpKind.Image:
+                    DrawImage(target, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
+                    break;
+                case OpKind.Hole:
+                    DrawHole(target, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
+                    break;
+            }
+        }
+    }
+
+    private static void ClearBand(RasterImage target, Color clear, int x0, int y0, int x1, int y1)
+    {
+        Vector4 pm = clear.Premul(1f);
+        byte r = ToByte(pm.X);
+        byte g = ToByte(pm.Y);
+        byte b = ToByte(pm.Z);
+        byte a = ToByte(pm.W);
+        byte[] pix = target.Pixels;
+        int stride = target.Stride;
+
+        for (int y = y0; y < y1; y++)
+        {
+            int row = y * stride + x0 * 4;
+            for (int x = x0; x < x1; x++)
+            {
+                pix[row] = b;
+                pix[row + 1] = g;
+                pix[row + 2] = r;
+                pix[row + 3] = a;
+                row += 4;
+            }
+        }
+    }
+
+    private static void PushClip(Scene.Scene scene, List<ActiveClip> stack, in Op op, int bx0, int by0, int bx1, int by1)
+    {
+        ClipShape shape = Scene.Scene.ClipShapeOf(in op, scene.Stops);
+        Rect worldBounds = shape.Transform.Bounds(shape.Rect);
+        int x0 = Math.Max(bx0, (int)MathF.Floor(worldBounds.X));
+        int y0 = Math.Max(by0, (int)MathF.Floor(worldBounds.Y));
+        int x1 = Math.Min(bx1, (int)MathF.Ceiling(worldBounds.X + worldBounds.W));
+        int y1 = Math.Min(by1, (int)MathF.Ceiling(worldBounds.Y + worldBounds.H));
+        if (stack.Count > 0)
+        {
+            ActiveClip parent = stack[^1];
+            x0 = Math.Max(x0, parent.X0);
+            y0 = Math.Max(y0, parent.Y0);
+            x1 = Math.Min(x1, parent.X1);
+            y1 = Math.Min(y1, parent.Y1);
+        }
+
+        Vector4 radii = Scene.Scene.Corners(shape.Rect, shape.Radii, shape.Continuous);
+        Affine inv = default;
+        bool valid = true;
+        if (shape.Transform.Set)
+        {
+            (inv, valid) = shape.Transform.Inverse();
+        }
+        if (!valid)
+        {
+            x1 = x0;
+            y1 = y0;
+        }
+        stack.Add(new ActiveClip(shape.Rect, radii, shape.Transform, inv, x0, y0, x1, y1));
+    }
+
+    private static bool TryComputeBounds(
+        List<ActiveClip> clips, Rect localRect, float expand, Affine transform,
+        int bx0, int by0, int bx1, int by1,
+        out int x0, out int y0, out int x1, out int y1, out Affine inv)
+    {
+        inv = default;
+        if (transform.Set)
+        {
+            (inv, bool ok) = transform.Inverse();
+            if (!ok)
+            {
+                x0 = y0 = x1 = y1 = 0;
+                return false;
+            }
+        }
+
+        Rect expanded = new(localRect.X - expand, localRect.Y - expand, localRect.W + 2f * expand, localRect.H + 2f * expand);
+        Rect world = transform.Bounds(expanded);
+        x0 = Math.Max(bx0, (int)MathF.Floor(world.X));
+        y0 = Math.Max(by0, (int)MathF.Floor(world.Y));
+        x1 = Math.Min(bx1, (int)MathF.Ceiling(world.X + world.W));
+        y1 = Math.Min(by1, (int)MathF.Ceiling(world.Y + world.H));
+
+        if (clips.Count > 0)
+        {
+            ActiveClip c = clips[^1];
+            x0 = Math.Max(x0, c.X0);
+            y0 = Math.Max(y0, c.Y0);
+            x1 = Math.Min(x1, c.X1);
+            y1 = Math.Min(y1, c.Y1);
+        }
+        return x0 < x1 && y0 < y1;
+    }
+
+    private static float EvalClips(List<ActiveClip> clips, float fx, float fy)
+    {
+        float cov = 1f;
+        for (int i = 0; i < clips.Count && cov > 0f; i++)
+        {
+            ActiveClip c = clips[i];
+            if (!c.Transform.Set)
+            {
+                cov *= SdfMath.RectCoverage(fx, fy, c.Rect, c.Radii);
+            }
+            else
+            {
+                if (c.Inverse.W(fx, fy) <= 1e-6f)
+                {
+                    return 0f;
+                }
+                Affine cInv = c.Inverse;
+                (float lx, float ly) = cInv.Point(fx, fy);
+                cov *= SdfMath.LocalCoverage(fx, fy, lx, ly, c.Rect, c.Radii, transformed: true, in cInv);
+            }
+        }
+        return cov;
+    }
+
+    private static void DrawFill(
+        RasterImage target, Scene.Scene scene, List<ActiveClip> clips, in Op op,
+        int bx0, int by0, int bx1, int by1)
+    {
+        if (op.Rect.Empty())
+        {
+            return;
+        }
+        if (!TryComputeBounds(clips, op.Rect, 1.5f, op.Transform, bx0, by0, bx1, by1,
+                out int x0, out int y0, out int x1, out int y1, out Affine inv))
+        {
+            return;
+        }
+
+        Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+        Vector4 bw = op.BorderColor.A == 0 ? Vector4.Zero : op.Border;
+        bool hasBorder = Scene.Scene.HasBorder(bw);
+        Rect innerRect = default;
+        Vector4 innerRadii = Vector4.Zero;
+        if (hasBorder)
+        {
+            (innerRect, innerRadii) = Scene.Scene.InnerRadii(op.Rect, radii, bw);
+        }
+
+        Vector4 c1 = SdfMath.Straight(op.Color);
+        Vector4 c2 = SdfMath.Straight(op.Color2);
+        Vector4 bc = SdfMath.Straight(op.BorderColor);
+        float opacity = op.Opacity == 0f ? 1f : op.Opacity;
+        ReadOnlySpan<Stop> stops = GetStops(scene, in op);
+        bool transformed = op.Transform.Set;
+        bool hasClips = clips.Count > 0;
+
+        byte[] pix = target.Pixels;
+        int stride = target.Stride;
+
+        for (int y = y0; y < y1; y++)
+        {
+            float fy = y + 0.5f;
+            int row = y * stride + x0 * 4;
+            for (int x = x0; x < x1; x++)
+            {
+                float fx = x + 0.5f;
+                float lx = fx, ly = fy;
+                if (transformed)
+                {
+                    if (inv.W(fx, fy) <= 1e-6f) { row += 4; continue; }
+                    (lx, ly) = inv.Point(fx, fy);
+                }
+
+                float outer = SdfMath.LocalCoverage(fx, fy, lx, ly, op.Rect, radii, transformed, in inv);
+                if (outer <= 0f) { row += 4; continue; }
+
+                Vector4 pc = SdfMath.EvalPaint(lx, ly, op.Paint, op.Rect, c1, c2, op.Gradient, stops);
+                Vector4 res = (op.BorderPaint ? SdfMath.Premul(c1) : pc) * outer;
+
+                if (hasBorder)
+                {
+                    float innerCov = !innerRect.Empty()
+                        ? SdfMath.LocalCoverage(fx, fy, lx, ly, innerRect, innerRadii, transformed, in inv)
+                        : 0f;
+                    float borderCov = SdfMath.Clamp01(outer - innerCov);
+                    if (op.Dashed && borderCov > 0f)
+                    {
+                        borderCov *= SdfMath.Dash(lx, ly, op.Rect, bw);
+                    }
+                    if (borderCov > 0f)
+                    {
+                        Vector4 b = (op.BorderPaint
+                            ? pc * SdfMath.Premul(bc)
+                            : SdfMath.Premul(bc)) * borderCov;
+                        res = b + res * (1f - b.W);
+                    }
+                }
+
+                float mult = opacity;
+                if (hasClips)
+                {
+                    mult *= EvalClips(clips, fx, fy);
+                }
+                if (mult > 0f)
+                {
+                    BlendOver(pix, row, res * mult);
+                }
+                row += 4;
+            }
+        }
+    }
+
+    private static void DrawShadow(
+        RasterImage target, Scene.Scene scene, List<ActiveClip> clips, in Op op,
+        int bx0, int by0, int bx1, int by1)
+    {
+        float sigma = op.Blur * 0.5f;
+        if (sigma < 0.5f) sigma = 0f;
+        float opacity = op.Opacity == 0f ? 1f : op.Opacity;
+        Vector4 color = SdfMath.Premul(SdfMath.Straight(op.Color));
+        bool transformed = op.Transform.Set;
+        bool hasClips = clips.Count > 0;
+        byte[] pix = target.Pixels;
+        int stride = target.Stride;
+
+        if (op.Inset)
+        {
+            if (op.Cast.Empty()) return;
+            if (!TryComputeBounds(clips, op.Cast, 1.5f, op.Transform, bx0, by0, bx1, by1,
+                    out int ix0, out int iy0, out int ix1, out int iy1, out Affine inv))
+            {
+                return;
+            }
+            Vector4 castRadii = Scene.Scene.Corners(op.Cast, op.CastRadii, op.Continuous);
+            Vector4 holeRadii = !op.Rect.Empty() ? Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous) : Vector4.Zero;
+
+            for (int y = iy0; y < iy1; y++)
+            {
+                float fy = y + 0.5f;
+                int row = y * stride + ix0 * 4;
+                for (int x = ix0; x < ix1; x++)
+                {
+                    float fx = x + 0.5f;
+                    float lx = fx, ly = fy;
+                    if (transformed)
+                    {
+                        if (inv.W(fx, fy) <= 1e-6f) { row += 4; continue; }
+                        (lx, ly) = inv.Point(fx, fy);
+                    }
+                    float box = SdfMath.LocalCoverage(fx, fy, lx, ly, op.Cast, castRadii, transformed, in inv);
+                    if (box <= 0f) { row += 4; continue; }
+                    float hole = 0f;
+                    if (!op.Rect.Empty())
+                    {
+                        hole = sigma > 0f
+                            ? SdfMath.BoxShadow(lx, ly, op.Rect, sigma, holeRadii)
+                            : SdfMath.LocalCoverage(fx, fy, lx, ly, op.Rect, holeRadii, transformed, in inv);
+                    }
+                    float cov = box * (1f - hole) * opacity;
+                    if (hasClips && cov > 0f) cov *= EvalClips(clips, fx, fy);
+                    if (cov > 0f) BlendOver(pix, row, color * cov);
+                    row += 4;
+                }
+            }
+            return;
+        }
+
+        if (op.Rect.Empty()) return;
+        float expand = 3f * sigma + 1.5f;
+        if (!TryComputeBounds(clips, op.Rect, expand, op.Transform, bx0, by0, bx1, by1,
+                out int x0, out int y0, out int x1, out int y1, out Affine oinv))
+        {
+            return;
+        }
+        Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+        bool hasCast = !op.Cast.Empty();
+        Vector4 cRadii = hasCast ? Scene.Scene.Corners(op.Cast, op.CastRadii, op.Continuous) : Vector4.Zero;
+
+        for (int y = y0; y < y1; y++)
+        {
+            float fy = y + 0.5f;
+            int row = y * stride + x0 * 4;
+            for (int x = x0; x < x1; x++)
+            {
+                float fx = x + 0.5f;
+                float lx = fx, ly = fy;
+                if (transformed)
+                {
+                    if (oinv.W(fx, fy) <= 1e-6f) { row += 4; continue; }
+                    (lx, ly) = oinv.Point(fx, fy);
+                }
+                float s = sigma > 0f
+                    ? SdfMath.BoxShadow(lx, ly, op.Rect, sigma, radii)
+                    : SdfMath.LocalCoverage(fx, fy, lx, ly, op.Rect, radii, transformed, in oinv);
+                if (s <= 0f) { row += 4; continue; }
+                if (hasCast)
+                {
+                    s *= 1f - SdfMath.LocalCoverage(fx, fy, lx, ly, op.Cast, cRadii, transformed, in oinv);
+                }
+                float cov = s * opacity;
+                if (hasClips && cov > 0f) cov *= EvalClips(clips, fx, fy);
+                if (cov > 0f) BlendOver(pix, row, color * cov);
+                row += 4;
+            }
+        }
+    }
+
+    private static void DrawGlyphs(
+        RasterImage target, Scene.Scene scene, List<ActiveClip> clips, in Op op,
+        int bx0, int by0, int bx1, int by1)
+    {
+        bool hasGrad = op.Paint == Paint.Linear || op.Paint == Paint.Oklab || op.Paint.HasStops();
+        Vector4 gc1 = hasGrad ? SdfMath.Straight(op.Color) : default;
+        Vector4 gc2 = hasGrad ? SdfMath.Straight(op.Color2) : default;
+        ReadOnlySpan<Stop> stops = hasGrad ? GetStops(scene, in op) : ReadOnlySpan<Stop>.Empty;
+        float opOpacity = op.Opacity == 0f ? 1f : op.Opacity;
+
+        ReadOnlySpan<Glyph> glyphs = CollectionsMarshal.AsSpan(scene.Glyphs);
+        int start = Math.Max(0, op.Start);
+        int end = Math.Min(glyphs.Length, op.End);
+        byte[] pix = target.Pixels;
+        int stride = target.Stride;
+        bool hasClips = clips.Count > 0;
+
+        for (int gi = start; gi < end; gi++)
+        {
+            ref readonly Glyph g = ref glyphs[gi];
+            if (g.UW == 0 || g.VH == 0) continue;
+
+            Atlas? atlas = g.Colored || g.Subpixel ? scene.ColorAtlas : scene.MaskAtlas;
+            if (atlas is null || atlas.Pix.Length == 0) continue;
+
+            Rect rect = new(MathF.Round(g.X), MathF.Round(g.Y), g.UW, g.VH);
+            Affine transform = g.Transform.Set ? op.Transform.Mul(g.Transform) : op.Transform;
+            if (!TryComputeBounds(clips, rect, 1f, transform, bx0, by0, bx1, by1,
+                    out int x0, out int y0, out int x1, out int y1, out Affine inv))
+            {
+                continue;
+            }
+
+            Vector4 glyphColor = SdfMath.Straight(g.Color);
+            float boost = g.Thin ? Scene.Scene.ThinBoost : 0f;
+            float contrast = g.Subpixel ? scene.Text.SubpixelContrast : scene.Text.Contrast;
+            Vector4 gamma = scene.Text.GammaRatios;
+            bool transformed = transform.Set;
+
+            for (int y = y0; y < y1; y++)
+            {
+                float fy = y + 0.5f;
+                int row = y * stride + x0 * 4;
+                for (int x = x0; x < x1; x++)
+                {
+                    float fx = x + 0.5f;
+                    float lx = fx, ly = fy;
+                    if (transformed)
+                    {
+                        if (inv.W(fx, fy) <= 1e-6f) { row += 4; continue; }
+                        (lx, ly) = inv.Point(fx, fy);
+                    }
+                    int ax = (int)MathF.Floor(lx - rect.X);
+                    int ay = (int)MathF.Floor(ly - rect.Y);
+                    if (ax < 0 || ay < 0 || ax >= g.UW || ay >= g.VH) { row += 4; continue; }
+
+                    int tx = g.U + ax;
+                    int ty = g.V + ay;
+                    if (tx < 0 || ty < 0 || tx >= atlas.W || ty >= atlas.H) { row += 4; continue; }
+
+                    float clipCov = hasClips ? EvalClips(clips, fx, fy) : 1f;
+                    if (clipCov <= 0f) { row += 4; continue; }
+
+                    if (g.Colored)
+                    {
+                        int off = (ty * atlas.W + tx) * 4;
+                        Vector4 sample = new(
+                            atlas.Pix[off] / 255f,
+                            atlas.Pix[off + 1] / 255f,
+                            atlas.Pix[off + 2] / 255f,
+                            atlas.Pix[off + 3] / 255f);
+                        BlendOver(pix, row, sample * (glyphColor.W * clipCov));
+                    }
+                    else if (g.Subpixel)
+                    {
+                        int off = (ty * atlas.W + tx) * 4;
+                        Vector3 raw = new(atlas.Pix[off] / 255f, atlas.Pix[off + 1] / 255f, atlas.Pix[off + 2] / 255f);
+                        Vector4 c = hasGrad
+                            ? SdfMath.EvalPaint(lx, ly, op.Paint, rect, gc1, gc2, op.Gradient, stops) * opOpacity
+                            : SdfMath.Premul(glyphColor);
+                        Vector3 straight = c.W > 0f ? new Vector3(c.X, c.Y, c.Z) / c.W : Vector3.Zero;
+                        Vector3 sc = Scene.Scene.SubpixelCoverage(raw, straight, contrast, boost, gamma);
+                        Vector3 w = sc * (c.W * clipCov);
+                        float wa = (w.X + w.Y + w.Z) / 3f;
+                        BlendDual(pix, row, new Vector4(straight * w, wa), new Vector4(w, wa));
+                    }
+                    else
+                    {
+                        float raw = atlas.Pix[ty * atlas.W + tx] / 255f;
+                        if (raw <= 0f) { row += 4; continue; }
+                        Vector4 c = hasGrad
+                            ? SdfMath.EvalPaint(lx, ly, op.Paint, rect, gc1, gc2, op.Gradient, stops) * opOpacity
+                            : SdfMath.Premul(glyphColor);
+                        Vector3 straight = c.W > 0f ? new Vector3(c.X, c.Y, c.Z) / c.W : Vector3.Zero;
+                        float cov = Scene.Scene.TextCoverage(raw, straight, contrast, boost, gamma) * clipCov;
+                        BlendOver(pix, row, c * cov);
+                    }
+                    row += 4;
+                }
+            }
+        }
+    }
+
+    private static void DrawImage(
+        RasterImage target, List<ActiveClip> clips, in Op op,
+        int bx0, int by0, int bx1, int by1)
+    {
+        Image? img = op.Image;
+        if (img is null || img.Pix is null || img.W <= 0 || img.H <= 0 || op.Rect.Empty())
+        {
+            return;
+        }
+        if (!TryComputeBounds(clips, op.Rect, 1.5f, op.Transform, bx0, by0, bx1, by1,
+                out int x0, out int y0, out int x1, out int y1, out Affine inv))
+        {
+            return;
+        }
+
+        Rect src = op.Src;
+        if (src.W == 0 && src.H == 0)
+        {
+            src = new Rect(0, 0, img.W, img.H);
+        }
+        Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+        Vector4 tint = op.Color == default ? Vector4.One : SdfMath.Straight(op.Color);
+        float opacity = op.Opacity == 0f ? 1f : op.Opacity;
+        bool transformed = op.Transform.Set;
+        bool hasClips = clips.Count > 0;
+        byte[] pix = target.Pixels;
+        int stride = target.Stride;
+
+        for (int y = y0; y < y1; y++)
+        {
+            float fy = y + 0.5f;
+            int row = y * stride + x0 * 4;
+            for (int x = x0; x < x1; x++)
+            {
+                float fx = x + 0.5f;
+                float lx = fx, ly = fy;
+                if (transformed)
+                {
+                    if (inv.W(fx, fy) <= 1e-6f) { row += 4; continue; }
+                    (lx, ly) = inv.Point(fx, fy);
+                }
+
+                float shapeCov = SdfMath.LocalCoverage(fx, fy, lx, ly, op.Rect, radii, transformed, in inv);
+                if (shapeCov <= 0f) { row += 4; continue; }
+
+                float u = (lx - op.Rect.X) / op.Rect.W;
+                float v = (ly - op.Rect.Y) / op.Rect.H;
+                float sx = src.X + u * src.W;
+                float sy = src.Y + v * src.H;
+
+                Vector4 sample = SampleRgba(img, sx, sy, op.Pixelated);
+                if (op.Grayscale)
+                {
+                    float lum = 0.2126f * sample.X + 0.7152f * sample.Y + 0.0722f * sample.Z;
+                    sample = new Vector4(lum, lum, lum, sample.W);
+                }
+
+                // Tint premultiplied sample by straight tint color (matching shader.glsl tint()).
+                Vector4 tinted = new(
+                    sample.X * tint.X * tint.W,
+                    sample.Y * tint.Y * tint.W,
+                    sample.Z * tint.Z * tint.W,
+                    sample.W * tint.W);
+
+                float cov = shapeCov * opacity;
+                if (hasClips) cov *= EvalClips(clips, fx, fy);
+                if (cov > 0f)
+                {
+                    BlendOver(pix, row, tinted * cov);
+                }
+                row += 4;
+            }
+        }
+    }
+
+    private static void DrawHole(
+        RasterImage target, List<ActiveClip> clips, in Op op,
+        int bx0, int by0, int bx1, int by1)
+    {
+        if (op.Rect.Empty()) return;
+        if (!TryComputeBounds(clips, op.Rect, 1.5f, op.Transform, bx0, by0, bx1, by1,
+                out int x0, out int y0, out int x1, out int y1, out Affine inv))
+        {
+            return;
+        }
+
+        Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+        float opacity = op.Opacity == 0f ? 1f : op.Opacity;
+        bool transformed = op.Transform.Set;
+        bool hasClips = clips.Count > 0;
+        byte[] pix = target.Pixels;
+        int stride = target.Stride;
+
+        for (int y = y0; y < y1; y++)
+        {
+            float fy = y + 0.5f;
+            int row = y * stride + x0 * 4;
+            for (int x = x0; x < x1; x++)
+            {
+                float fx = x + 0.5f;
+                float lx = fx, ly = fy;
+                if (transformed)
+                {
+                    if (inv.W(fx, fy) <= 1e-6f) { row += 4; continue; }
+                    (lx, ly) = inv.Point(fx, fy);
+                }
+                float cov = SdfMath.LocalCoverage(fx, fy, lx, ly, op.Rect, radii, transformed, in inv) * opacity;
+                if (hasClips && cov > 0f) cov *= EvalClips(clips, fx, fy);
+                if (cov > 0f)
+                {
+                    float keep = 1f - SdfMath.Clamp01(cov);
+                    pix[row] = ToByte(pix[row] / 255f * keep);
+                    pix[row + 1] = ToByte(pix[row + 1] / 255f * keep);
+                    pix[row + 2] = ToByte(pix[row + 2] / 255f * keep);
+                    pix[row + 3] = ToByte(pix[row + 3] / 255f * keep);
+                }
+                row += 4;
+            }
+        }
+    }
+
+    private static Vector4 SampleRgba(Image img, float x, float y, bool nearest)
+    {
+        byte[] pix = img.Pix!;
+        int w = img.W, h = img.H;
+        if (nearest)
+        {
+            int ix = Math.Clamp((int)MathF.Floor(x), 0, w - 1);
+            int iy = Math.Clamp((int)MathF.Floor(y), 0, h - 1);
+            return ReadPixel(pix, w, ix, iy);
+        }
+
+        float fx = x - 0.5f;
+        float fy = y - 0.5f;
+        int x0 = (int)MathF.Floor(fx);
+        int y0 = (int)MathF.Floor(fy);
+        float tx = fx - x0;
+        float ty = fy - y0;
+
+        int cx0 = Math.Clamp(x0, 0, w - 1);
+        int cx1 = Math.Clamp(x0 + 1, 0, w - 1);
+        int cy0 = Math.Clamp(y0, 0, h - 1);
+        int cy1 = Math.Clamp(y0 + 1, 0, h - 1);
+
+        Vector4 c00 = ReadPixel(pix, w, cx0, cy0);
+        Vector4 c10 = ReadPixel(pix, w, cx1, cy0);
+        Vector4 c01 = ReadPixel(pix, w, cx0, cy1);
+        Vector4 c11 = ReadPixel(pix, w, cx1, cy1);
+
+        return Vector4.Lerp(Vector4.Lerp(c00, c10, tx), Vector4.Lerp(c01, c11, tx), ty);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector4 ReadPixel(byte[] pix, int width, int x, int y)
+    {
+        int i = (y * width + x) * 4;
+        return new Vector4(pix[i] / 255f, pix[i + 1] / 255f, pix[i + 2] / 255f, pix[i + 3] / 255f);
+    }
+
+    private static ReadOnlySpan<Stop> GetStops(Scene.Scene scene, in Op op)
+    {
+        if (!op.Paint.HasStops())
+        {
+            return ReadOnlySpan<Stop>.Empty;
+        }
+        int a = op.Stops.X, b = op.Stops.Y;
+        if (a < 0 || b > scene.Stops.Count || a >= b)
+        {
+            return ReadOnlySpan<Stop>.Empty;
+        }
+        return CollectionsMarshal.AsSpan(scene.Stops).Slice(a, Math.Min(b - a, Scene.Scene.MaxStops));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void BlendOver(byte[] pix, int row, Vector4 src)
+    {
+        float invA = 1f - SdfMath.Clamp01(src.W);
+        float db = pix[row] / 255f;
+        float dg = pix[row + 1] / 255f;
+        float dr = pix[row + 2] / 255f;
+        float da = pix[row + 3] / 255f;
+
+        pix[row] = ToByte(src.Z + db * invA);
+        pix[row + 1] = ToByte(src.Y + dg * invA);
+        pix[row + 2] = ToByte(src.X + dr * invA);
+        pix[row + 3] = ToByte(src.W + da * invA);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void BlendDual(byte[] pix, int row, Vector4 src, Vector4 alpha)
+    {
+        float db = pix[row] / 255f;
+        float dg = pix[row + 1] / 255f;
+        float dr = pix[row + 2] / 255f;
+        float da = pix[row + 3] / 255f;
+
+        pix[row] = ToByte(src.Z + db * (1f - SdfMath.Clamp01(alpha.Z)));
+        pix[row + 1] = ToByte(src.Y + dg * (1f - SdfMath.Clamp01(alpha.Y)));
+        pix[row + 2] = ToByte(src.X + dr * (1f - SdfMath.Clamp01(alpha.X)));
+        pix[row + 3] = ToByte(src.W + da * (1f - SdfMath.Clamp01(alpha.W)));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static byte ToByte(float v) => (byte)Math.Clamp((int)(v * 255f + 0.5f), 0, 255);
+
+    private readonly record struct ActiveClip(Rect Rect, Vector4 Radii, Affine Transform, Affine Inverse, int X0, int Y0, int X1, int Y1);
+}

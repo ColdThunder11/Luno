@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Luno.Gpu;
 using Luno.Testing;
 using Luno.Vulkan.Memory;
 using Luno.Vulkan.Shaders;

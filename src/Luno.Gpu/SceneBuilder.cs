@@ -1,0 +1,447 @@
+// Ported in spirit from MyGo (MIT), internal/gpu/gpu.go & transform.go.
+// Turns a retained Scene into GPU instances, gradient stops, and draw batches,
+// reusing its buffers from frame to frame.
+
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Luno.Core;
+using Luno.Scene;
+
+namespace Luno.Gpu;
+
+/// <summary>Converts a <see cref="Luno.Scene.Scene"/> into instanced quads, stops, and batches.</summary>
+public sealed class SceneBuilder
+{
+    private static readonly Rect UnboundedClip = new(-1e6f, -1e6f, 2e6f, 2e6f);
+
+    private readonly TranslationFolder _folder = new();
+    private readonly List<ClipEntry> _clipStack = [];
+
+    public List<GpuInstance> Instances { get; } = [];
+    public List<Batch> Batches { get; } = [];
+
+    /// <summary>Gradient stops packed as two Vector4s per stop: straight RGBA, then (At, Oklab.L, Oklab.a, Oklab.b).</summary>
+    public List<Vector4> Stops { get; } = [];
+
+    /// <summary>When true, disables TranslationFolder optimization (useful for tests).</summary>
+    public bool DisableTranslationFolding { get; set; }
+
+    /// <summary>Builds instances and batches from <paramref name="scene"/>.
+    /// <paramref name="resolveImage"/> maps a <see cref="Image"/> to a backend texture handle (0 to skip).</summary>
+    public Scene.Scene Build(Scene.Scene scene, Func<Image, nint>? resolveImage = null)
+    {
+        Scene.Scene active = DisableTranslationFolding ? scene : _folder.Fold(scene);
+
+        Instances.Clear();
+        Batches.Clear();
+        Stops.Clear();
+        _clipStack.Clear();
+
+        var frameBounds = new Rect(0, 0, active.Width, active.Height);
+        var frameScissor = new Scissor(0, 0, active.Width, active.Height);
+        _clipStack.Add(new ClipEntry(UnboundedClip, Vector4.Zero, frameBounds, frameScissor));
+
+        ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(active.Ops);
+        for (int i = 0; i < ops.Length; i++)
+        {
+            ref readonly Op op = ref ops[i];
+            switch (op.Kind)
+            {
+                case OpKind.PushClip:
+                    PushClip(active, in op);
+                    break;
+                case OpKind.PopClip:
+                    if (_clipStack.Count > 1)
+                    {
+                        _clipStack.RemoveAt(_clipStack.Count - 1);
+                    }
+                    break;
+                case OpKind.Fill:
+                    AddFill(active, in op);
+                    break;
+                case OpKind.Shadow:
+                    AddShadow(active, in op);
+                    break;
+                case OpKind.Glyphs:
+                    AddGlyphs(active, in op);
+                    break;
+                case OpKind.Image:
+                    AddImage(in op, resolveImage);
+                    break;
+                case OpKind.Hole:
+                    AddHole(in op);
+                    break;
+            }
+        }
+
+        return active;
+    }
+
+    private void PushClip(Scene.Scene scene, in Op op)
+    {
+        ClipEntry top = _clipStack[^1];
+        ClipShape shape = Scene.Scene.ClipShapeOf(in op, scene.Stops);
+        Rect bounds = top.Bounds.Intersect(shape.Transform.Bounds(shape.Rect));
+        Vector4 radii = Scene.Scene.Corners(shape.Rect, shape.Radii, shape.Continuous);
+        Scissor scissor = bounds.W > 0 && bounds.H > 0
+            ? new Scissor(
+                (int)MathF.Floor(bounds.X),
+                (int)MathF.Floor(bounds.Y),
+                (int)MathF.Ceiling(bounds.X + bounds.W),
+                (int)MathF.Ceiling(bounds.Y + bounds.H)).Intersect(top.Scissor)
+            : default;
+
+        _clipStack.Add(new ClipEntry(shape.Rect, radii, bounds, scissor));
+    }
+
+    private void AddFill(Scene.Scene scene, in Op op)
+    {
+        if (op.Rect.Empty())
+        {
+            return;
+        }
+        Vector4 borderWidths = op.BorderColor.A == 0 ? Vector4.Zero : op.Border;
+        Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+        Vector4 innerRadii = Vector4.Zero;
+        if (Scene.Scene.HasBorder(borderWidths))
+        {
+            (_, innerRadii) = Scene.Scene.InnerRadii(op.Rect, radii, borderWidths);
+        }
+
+        float flags = 0f;
+        if (op.Dashed) flags += 1f;
+        if (op.BorderPaint) flags += 2f;
+
+        Vector4 color = ResolveColor(scene, op.Wide, WideSet.Color, op.Color);
+        Vector4 color2 = op.Paint.HasStops()
+            ? PackStops(scene, in op)
+            : ResolveColor(scene, op.Wide, WideSet.Color2, op.Color2);
+        Vector4 borderColor = ResolveColor(scene, op.Wide, WideSet.Border, op.BorderColor);
+
+        var inst = new GpuInstance
+        {
+            Rect = ToVec4(op.Rect),
+            Radii = radii,
+            Inner = innerRadii,
+            Color = color,
+            Color2 = color2,
+            Border = borderColor,
+            Grad = op.Gradient,
+            Uv = borderWidths,
+            Params = new Vector4(0f, flags, (float)op.Paint, EffectiveOpacity(op.Opacity)),
+        };
+        AppendInstance(inst, imageHandle: 0, hole: false, op.Transform);
+    }
+
+    private void AddShadow(Scene.Scene scene, in Op op)
+    {
+        float sigma = op.Blur * 0.5f;
+        if (sigma < 0.5f)
+        {
+            sigma = 0f;
+        }
+        Vector4 color = ResolveColor(scene, op.Wide, WideSet.Color, op.Color);
+        float alpha = EffectiveOpacity(op.Opacity);
+
+        if (op.Inset)
+        {
+            if (op.Cast.Empty())
+            {
+                return;
+            }
+            var inst = new GpuInstance
+            {
+                Rect = ToVec4(op.Cast),
+                Radii = Scene.Scene.Corners(op.Cast, op.CastRadii, op.Continuous),
+                Color = color,
+                Params = new Vector4(1f, 1f, sigma, alpha),
+            };
+            if (!op.Rect.Empty())
+            {
+                inst.Uv = ToVec4(op.Rect);
+                inst.Inner = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+            }
+            AppendInstance(inst, imageHandle: 0, hole: false, op.Transform);
+            return;
+        }
+
+        if (op.Rect.Empty())
+        {
+            return;
+        }
+        var outer = new GpuInstance
+        {
+            Rect = ToVec4(op.Rect),
+            Radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous),
+            Color = color,
+            Params = new Vector4(1f, 0f, sigma, alpha),
+        };
+        if (!op.Cast.Empty())
+        {
+            outer.Uv = ToVec4(op.Cast);
+            outer.Inner = Scene.Scene.Corners(op.Cast, op.CastRadii, op.Continuous);
+        }
+        AppendInstance(outer, imageHandle: 0, hole: false, op.Transform);
+    }
+
+    private void AddGlyphs(Scene.Scene scene, in Op op)
+    {
+        bool hasGrad = op.Paint == Paint.Linear || op.Paint == Paint.Oklab || op.Paint.HasStops();
+        Vector4 c1 = default, c2 = default;
+        if (hasGrad)
+        {
+            c1 = ResolveColor(scene, op.Wide, WideSet.Color, op.Color);
+            c2 = op.Paint.HasStops()
+                ? PackStops(scene, in op)
+                : ResolveColor(scene, op.Wide, WideSet.Color2, op.Color2);
+        }
+
+        ReadOnlySpan<Glyph> glyphs = CollectionsMarshal.AsSpan(scene.Glyphs);
+        int start = Math.Max(0, op.Start);
+        int end = Math.Min(glyphs.Length, op.End);
+        for (int gi = start; gi < end; gi++)
+        {
+            ref readonly Glyph g = ref glyphs[gi];
+            if (g.UW == 0 || g.VH == 0)
+            {
+                continue;
+            }
+            Atlas? atlas = scene.MaskAtlas;
+            float kind = 2f;
+            float contrast = scene.Text.Contrast;
+            if (g.Colored)
+            {
+                atlas = scene.ColorAtlas;
+                kind = 3f;
+            }
+            else if (g.Subpixel)
+            {
+                atlas = scene.ColorAtlas;
+                kind = 5f;
+                contrast = scene.Text.SubpixelContrast;
+            }
+            if (atlas is null || atlas.W <= 0 || atlas.H <= 0)
+            {
+                continue;
+            }
+
+            float aw = atlas.W, ah = atlas.H;
+            float boost = g.Thin ? Scene.Scene.ThinBoost : 0f;
+            Vector4 color = ResolveColor(scene, g.Wide, WideSet.Color, g.Color);
+
+            var inst = new GpuInstance
+            {
+                Rect = new Vector4(MathF.Round(g.X), MathF.Round(g.Y), g.UW, g.VH),
+                Radii = scene.Text.GammaRatios,
+                Inner = new Vector4(contrast, boost, 0f, 0f),
+                Uv = new Vector4(g.U / aw, g.V / ah, (g.U + g.UW) / aw, (g.V + g.VH) / ah),
+                Color = color,
+                Params = new Vector4(kind, 0f, 0f, 1f),
+            };
+            if (hasGrad && !g.Colored)
+            {
+                inst.Color = c1;
+                inst.Color2 = c2;
+                inst.Grad = op.Gradient;
+                inst.Params.Z = (float)op.Paint;
+                inst.Params.W = EffectiveOpacity(op.Opacity);
+            }
+
+            Affine transform = g.Transform.Set ? op.Transform.Mul(g.Transform) : op.Transform;
+            AppendInstance(inst, imageHandle: 0, hole: false, transform);
+        }
+    }
+
+    private void AddImage(in Op op, Func<Image, nint>? resolveImage)
+    {
+        Image? img = op.Image;
+        if (img is null || op.Rect.Empty() || img.W <= 0 || img.H <= 0 || resolveImage is null)
+        {
+            return;
+        }
+        nint tex = resolveImage(img);
+        if (tex == 0)
+        {
+            return;
+        }
+
+        Rect src = op.Src;
+        if (src.W == 0 && src.H == 0)
+        {
+            src = new Rect(0, 0, img.W, img.H);
+        }
+        float iw = img.W, ih = img.H;
+        Vector4 tint = op.Color == default ? Vector4.One : GpuInstance.ToStraight(op.Color);
+        var inst = new GpuInstance
+        {
+            Rect = ToVec4(op.Rect),
+            Radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous),
+            Color = tint,
+            Uv = new Vector4(src.X / iw, src.Y / ih, (src.X + src.W) / iw, (src.Y + src.H) / ih),
+            Params = new Vector4(4f, op.Grayscale ? 1f : 0f, op.Pixelated ? 1f : 0f, EffectiveOpacity(op.Opacity)),
+        };
+        AppendInstance(inst, imageHandle: tex, hole: false, op.Transform);
+    }
+
+    private void AddHole(in Op op)
+    {
+        if (op.Rect.Empty())
+        {
+            return;
+        }
+        var inst = new GpuInstance
+        {
+            Rect = ToVec4(op.Rect),
+            Radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous),
+            Color = Vector4.One,
+            Params = new Vector4(0f, 0f, 0f, EffectiveOpacity(op.Opacity)),
+        };
+        AppendInstance(inst, imageHandle: 0, hole: true, op.Transform);
+    }
+
+    private Vector4 PackStops(Scene.Scene scene, in Op op)
+    {
+        int start = op.Stops.X;
+        int end = op.Stops.Y;
+        if (start < 0 || end > scene.Stops.Count || start >= end)
+        {
+            return Vector4.Zero;
+        }
+        end = Math.Min(end, start + Scene.Scene.MaxStops);
+        int first = Stops.Count / 2;
+        for (int i = start; i < end; i++)
+        {
+            Stop st = scene.Stops[i];
+            Vector3 lab = Scene.Scene.Oklab(st.Color);
+            Stops.Add(GpuInstance.ToStraight(st.Color));
+            Stops.Add(new Vector4(st.At, lab.X, lab.Y, lab.Z));
+        }
+        return new Vector4(first, end - start, 0f, 0f);
+    }
+
+    private void AppendInstance(GpuInstance inst, nint imageHandle, bool hole, Affine transform)
+    {
+        ClipEntry clip = _clipStack[^1];
+        if (clip.Scissor.IsEmpty || inst.Rect.Z <= 0 || inst.Rect.W <= 0)
+        {
+            return;
+        }
+        if (transform.Set)
+        {
+            (_, bool invertible) = transform.Inverse();
+            if (!invertible)
+            {
+                return;
+            }
+            inst.Transform0 = new Vector4(transform.A, transform.C, transform.X, 1f);
+            inst.Transform1 = new Vector4(transform.B, transform.D, transform.Y, 0f);
+            inst.Transform2 = new Vector4(transform.G, transform.H, transform.Behind ? 1f : 0f, 0f);
+        }
+        else
+        {
+            inst.Transform0 = new Vector4(1f, 0f, 0f, 0f);
+            inst.Transform1 = new Vector4(0f, 1f, 0f, 0f);
+            inst.Transform2 = Vector4.Zero;
+        }
+
+        inst.Clip = ToVec4(clip.Rect);
+        inst.ClipRadii = clip.Radii;
+
+        // Skip shader clip calculation when an unclipped plain axis-aligned fill lies fully inside a square clip.
+        if (!transform.Set && inst.Params.X == 0f && clip.Radii == Vector4.Zero)
+        {
+            const float room = 3f;
+            if (clip.Rect.X <= inst.Rect.X - room && clip.Rect.Y <= inst.Rect.Y - room &&
+                clip.Rect.X + clip.Rect.W >= inst.Rect.X + inst.Rect.Z + room &&
+                clip.Rect.Y + clip.Rect.H >= inst.Rect.Y + inst.Rect.W + room)
+            {
+                inst.Transform1.W = 3f;
+            }
+        }
+
+        (BatchClass cls, bool continuous) = Classify(in inst);
+        int index = Instances.Count;
+        Instances.Add(inst);
+
+        if (Batches.Count > 0)
+        {
+            ref Batch last = ref CollectionsMarshal.AsSpan(Batches)[Batches.Count - 1];
+            bool canMerge = last.Scissor == clip.Scissor
+                && last.Hole == hole
+                && !hole
+                && last.ClipMask == 0
+                && !(imageHandle != 0 && last.Image != 0 && last.Image != imageHandle);
+            if (canMerge)
+            {
+                last.Count++;
+                last.Continuous |= continuous;
+                if (last.Class != cls)
+                {
+                    last.Class = BatchClass.General;
+                }
+                if (imageHandle != 0)
+                {
+                    last.Image = imageHandle;
+                }
+                return;
+            }
+        }
+
+        Batches.Add(new Batch
+        {
+            Start = index,
+            Count = 1,
+            Scissor = clip.Scissor,
+            Image = imageHandle,
+            Hole = hole,
+            Class = cls,
+            Continuous = continuous,
+        });
+    }
+
+    private static (BatchClass Class, bool Continuous) Classify(in GpuInstance inst)
+    {
+        if (inst.Transform0.W > 0.5f)
+        {
+            return (BatchClass.General, false);
+        }
+        bool continuous = inst.Transform1.W == 0f && HasNegative(inst.ClipRadii);
+        return (int)inst.Params.X switch
+        {
+            0 => (inst.Params.Z < 0.5f && inst.Params.W == 1f && inst.Uv == Vector4.Zero
+                    ? BatchClass.Plain
+                    : BatchClass.Fill,
+                  continuous || HasNegative(inst.Radii) || HasNegative(inst.Inner)),
+            1 => (BatchClass.Shadow, continuous || HasNegative(inst.Radii) || HasNegative(inst.Inner)),
+            2 => (BatchClass.Glyph, continuous),
+            3 or 4 => (BatchClass.Image, continuous || HasNegative(inst.Radii)),
+            5 => (BatchClass.Subpixel, continuous),
+            _ => (BatchClass.General, false),
+        };
+    }
+
+    private static bool HasNegative(Vector4 v) => v.X < 0 || v.Y < 0 || v.Z < 0 || v.W < 0;
+    private static Vector4 ToVec4(Rect r) => new(r.X, r.Y, r.W, r.H);
+    private static float EffectiveOpacity(float op) => op == 0f ? 1f : op;
+
+    private static Vector4 ResolveColor(Scene.Scene scene, ushort wideIndex, WideSet flag, Color fallback)
+    {
+        if (wideIndex > 0 && wideIndex - 1 < scene.Wide.Count)
+        {
+            WideColors wide = scene.Wide[wideIndex - 1];
+            if ((wide.Set & flag) != 0)
+            {
+                return flag switch
+                {
+                    WideSet.Color => wide.Color,
+                    WideSet.Color2 => wide.Color2,
+                    WideSet.Border => wide.Border,
+                    _ => GpuInstance.ToStraight(fallback),
+                };
+            }
+        }
+        return GpuInstance.ToStraight(fallback);
+    }
+
+    private readonly record struct ClipEntry(Rect Rect, Vector4 Radii, Rect Bounds, Scissor Scissor);
+}
