@@ -12,6 +12,9 @@ public interface IReader<T>
 {
     T Get();
     T Peek();
+
+    /// <summary>Reads and subscribes to the current value (Vue ref.value style).</summary>
+    T Value => Get();
 }
 
 // Signal holds a value that memos and effects read and are run again for
@@ -19,37 +22,44 @@ public interface IReader<T>
 public sealed class Signal<T> : IReader<T>
 {
     internal readonly GNode N;
-    internal T Value;
+    private T _value;
     internal Func<T, T, bool>? Equal;
 
     internal Signal(GNode n, T value, Func<T, T, bool>? equal)
     {
         N = n;
-        Value = value;
+        _value = value;
         Equal = equal;
+    }
+
+    /// <summary>Gets (tracked) or sets the reactive value directly (e.g. <c>count.Value++</c>).</summary>
+    public T Value
+    {
+        get => Get();
+        set => Set(value);
     }
 
     // Get returns the value, and subscribes the memo or effect running to it.
     public T Get()
     {
         Track(N);
-        return Value;
+        return _value;
     }
 
     // Peek returns the value without subscribing anything to it.
-    public T Peek() => Value;
+    public T Peek() => _value;
 
     // Set changes the value, and runs what reads it unless in a Batch.
     public void Set(T v)
     {
         if (InOwned()) CheckWrite(N);
-        if (Equal != null && Equal(Value, v)) return;
-        Value = v;
+        if (Equal != null && Equal(_value, v)) return;
+        _value = v;
         Changed(N);
     }
 
     // Update sets the value to what fn returns of it.
-    public void Update(Func<T, T> fn) => Set(fn(Value));
+    public void Update(Func<T, T> fn) => Set(fn(_value));
 
     // Any returns the value as an any, tracked as Get is: for code that takes
     // values of any type, as ui.Textf's arguments.
@@ -85,7 +95,7 @@ public sealed class Signal<T> : IReader<T>
 public sealed class Memo<T> : IReader<T>, IComputer
 {
     internal readonly GNode N;
-    internal T Value = default!;
+    private T _value = default!;
     internal readonly Func<T> Fn;
     internal Func<T, T, bool>? Equal;
 
@@ -97,6 +107,13 @@ public sealed class Memo<T> : IReader<T>, IComputer
         Adopt(N);
     }
 
+    /// <summary>Gets (tracked, lazy-computed) or overrides the memo value directly.</summary>
+    public T Value
+    {
+        get => Get();
+        set => Set(value);
+    }
+
     bool IComputer.Compute() => Compute();
 
     internal bool Compute()
@@ -106,8 +123,8 @@ public sealed class Memo<T> : IReader<T>, IComputer
         bool first = N.Version == 0;
         var (v, st) = TrackedGet();
         if (st != 0 || N.Status != 0) return Computed(v, st, first);
-        if (!first && Equal != null && Equal(Value, v)) return false;
-        Value = v;
+        if (!first && Equal != null && Equal(_value, v)) return false;
+        _value = v;
         return true;
     }
 
@@ -132,8 +149,8 @@ public sealed class Memo<T> : IReader<T>, IComputer
             // A run the flush made failed (Catch): it ran through now.
             Settled(N);
         }
-        if (!first && !had && Equal != null && Equal(Value, v)) return false;
-        Value = v;
+        if (!first && !had && Equal != null && Equal(_value, v)) return false;
+        _value = v;
         return true;
     }
 
@@ -175,14 +192,14 @@ public sealed class Memo<T> : IReader<T>, IComputer
         {
             ThrowStatus(N);
         }
-        return Value;
+        return _value;
     }
 
     // Peek returns the value, computing it if needed, without subscribing.
     public T Peek()
     {
         Refresh(N);
-        return Value;
+        return _value;
     }
 
     // Set gives the memo the value v until what it read changes, when it
@@ -196,8 +213,8 @@ public sealed class Memo<T> : IReader<T>, IComputer
         // that throws follows what it read up to there, and v stands.
         RefreshQuiet(N);
         bool had = (N.Status & (NodeStatus.NotReady | NodeStatus.Errored)) != 0;
-        if (!had && Equal != null && Equal(Value, v)) return;
-        Value = v;
+        if (!had && Equal != null && Equal(_value, v)) return;
+        _value = v;
         if ((N.Flags & NodeFlags.Disposed) != 0) return;
         if (had) SetStatus(N, 0, null);
         N.Flags &= ~NodeFlags.Dirty;

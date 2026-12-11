@@ -1019,6 +1019,56 @@ internal static class Program
             Assert.Equal(Theme.Light.Surface, surface.Style.Background, "light surface bg ");
         });
 
+        Test.Run("Vue-style Signal.Value, direct IReader bindings, and scoped Watch cleanup", () =>
+        {
+            var count = State(1);
+            var greeting = Computed(() => $"Count={count.Value}");
+            var showChild = State(true);
+            var disabled = State(false);
+            var watchLog = new List<(int Next, int Prev)>();
+            var childWatchCalls = 0;
+
+            using var tree = new UiTree(() =>
+            {
+                Watch(count, (next, prev) => watchLog.Add((next, prev)));
+                return Column(
+                    Label(greeting).WithTag("lbl-greeting"),
+                    Label(count).WithTag("lbl-count"),
+                    Badge(count, v => $"#{v}").WithTag("badge-count"),
+                    Button("Act", () => { }).BindDisabled(disabled).WithTag("btn-act"),
+                    Show(showChild, () =>
+                    {
+                        Watch(count, (_, _) => childWatchCalls++);
+                        return Label("Child").WithTag("child-lbl");
+                    })
+                );
+            });
+            tree.Layout(320f, 160f);
+
+            Assert.Equal("Count=1", tree.FindByTag("lbl-greeting")!.TextContent, "initial Memo direct Label ");
+            Assert.Equal("1", tree.FindByTag("lbl-count")!.TextContent, "initial Signal<int> direct Label ");
+            Assert.Equal(0, watchLog.Count, "non-immediate Watch skips initial ");
+            Assert.True(tree.FindByTag("child-lbl") is not null, "Show(Signal<bool>) mounted ");
+
+            count.Value++;
+            Assert.Equal("Count=2", tree.FindByTag("lbl-greeting")!.TextContent, "updated Memo direct Label ");
+            Assert.Equal("2", tree.FindByTag("lbl-count")!.TextContent, "updated Signal<int> direct Label ");
+            Assert.Equal(1, watchLog.Count, "Watch fired once ");
+            Assert.Equal((2, 1), watchLog[0], "Watch received (next, prev) ");
+            Assert.Equal(1, childWatchCalls, "child Watch fired while mounted ");
+
+            disabled.Value = true;
+            Assert.True(tree.FindByTag("btn-act")!.IsDisabled, "BindDisabled(Signal<bool>) updated ");
+
+            // Unmount child branch: child Watch must auto-dispose and stop firing.
+            showChild.Value = false;
+            Assert.True(tree.FindByTag("child-lbl") is null, "Show(Signal<bool>) unmounted ");
+            count.Value = 10;
+            Assert.Equal(2, watchLog.Count, "root Watch still active ");
+            Assert.Equal((10, 2), watchLog[1], "root Watch received (10, 2) ");
+            Assert.Equal(1, childWatchCalls, "unmounted child Watch was disposed cleanly ");
+        });
+
         return Test.Exit();
     }
 

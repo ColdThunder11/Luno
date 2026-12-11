@@ -57,7 +57,7 @@ internal static class Program
                     .OnContextMenu(win => state.DialogOpen.Peek() ? null :
                     [
                         new MenuItem("切换深色 / 浅色主题", win.ToggleTheme),
-                        new MenuItem("打开毛玻璃弹窗 (Dialog)", () => state.DialogOpen.Set(true)),
+                        new MenuItem("打开毛玻璃弹窗 (Dialog)", () => state.DialogOpen.Value = true),
                         MenuItem.Separator,
                         new MenuItem("弹出成功 Toast 通知", () => win.Toast("已触发右键菜单通知", ToastKind.Success)),
                     ])
@@ -67,7 +67,7 @@ internal static class Program
                         if (!rendererSynced)
                         {
                             rendererSynced = true;
-                            state.RendererName.Set(win.RendererName);
+                            state.RendererName.Value = win.RendererName;
                         }
                     })
                     .OnReady(win =>
@@ -76,7 +76,7 @@ internal static class Program
                         App.Notifications.Clicked += id =>
                         {
                             string msg = $"已响应系统通知点击 (id={id})";
-                            state.ClipStatus.Set(msg);
+                            state.ClipStatus.Value = msg;
                             win.Toast(msg, ToastKind.Success);
                         };
                         if (demoDir is not null) ScheduleDemoCapture(win, state, demoDir, report);

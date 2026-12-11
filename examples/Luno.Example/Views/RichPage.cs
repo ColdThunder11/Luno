@@ -25,7 +25,7 @@ internal sealed class RichPage(AppState state) : Component
                 Badge("仅挂载可见窗口 +2 行")
             ).Gap(10f),
             VirtualList(
-                () => state.VirtualRows.Get(),
+                state.VirtualRows,
                 rowHeight: 34f,
                 (text, idx) => Row(
                     Badge($"#{idx + 1}"),

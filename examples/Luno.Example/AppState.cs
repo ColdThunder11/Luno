@@ -17,12 +17,12 @@ internal sealed class AppState
 {
     private int _nextTodoId = 4;
     private int _badgeNum;
-    private bool _taskbarProgressOn;
 
     // Navigation & global overlays
     public Signal<int> ActiveTab { get; } = State(0);
     public Signal<string> RendererName { get; }
     public Signal<bool> DialogOpen { get; } = State(false);
+    public Signal<bool> TaskbarProgressOn { get; } = State(false);
 
     // Tab 0: Todo list
     public Signal<List<TodoItem>> Todos { get; } = State(new List<TodoItem>
@@ -61,22 +61,22 @@ internal sealed class AppState
         DoneCount = Computed(() =>
         {
             int n = 0;
-            foreach (TodoItem item in Todos.Get())
+            foreach (TodoItem item in Todos.Value)
             {
-                if (item.Done.Get()) n++;
+                if (item.Done.Value) n++;
             }
             return n;
         });
 
         FilteredTodos = Computed<IReadOnlyList<TodoItem>>(() =>
         {
-            int f = Filter.Get();
-            List<TodoItem> all = Todos.Get();
+            int f = Filter.Value;
+            List<TodoItem> all = Todos.Value;
             if (f == 0) return all;
             var res = new List<TodoItem>(all.Count);
             foreach (TodoItem item in all)
             {
-                bool done = item.Done.Get();
+                bool done = item.Done.Value;
                 if ((f == 1 && !done) || (f == 2 && done)) res.Add(item);
             }
             return res;
@@ -94,19 +94,19 @@ internal sealed class AppState
     {
         string text = (raw ?? Draft.Peek()).Trim();
         if (text.Length == 0) return;
-        Todos.Set([.. Todos.Peek(), new(_nextTodoId++, text, State(false))]);
-        Draft.Set(string.Empty);
+        Todos.Value = [.. Todos.Peek(), new(_nextTodoId++, text, State(false))];
+        Draft.Value = string.Empty;
     }
 
     public void RemoveTodo(int id) =>
-        Todos.Set(Todos.Peek().Where(t => t.Id != id).ToList());
+        Todos.Value = Todos.Peek().Where(t => t.Id != id).ToList();
 
     public void HandleDroppedFiles(LunoWindow window, string[] paths)
     {
         string summary = paths.Length == 1
             ? $"已拖入文件：{Path.GetFileName(paths[0])}"
             : $"已拖入 {paths.Length} 个文件：{Path.GetFileName(paths[0])} 等";
-        FileStatus.Set(summary);
+        FileStatus.Value = summary;
         window.Toast(summary, Ui.ToastKind.Success);
     }
 
@@ -115,22 +115,22 @@ internal sealed class AppState
         _badgeNum = (_badgeNum + 1) % 5;
         string label = _badgeNum == 0 ? string.Empty : _badgeNum == 4 ? "99+" : _badgeNum.ToString();
         App.Icon.SetBadge(label);
-        ClipStatus.Set(label.Length == 0 ? "已清除任务栏/Dock 角标" : $"已设置任务栏/Dock 角标：{label}");
+        ClipStatus.Value = label.Length == 0 ? "已清除任务栏/Dock 角标" : $"已设置任务栏/Dock 角标：{label}";
     }
 
     public void ToggleTaskbarProgress()
     {
-        _taskbarProgressOn = !_taskbarProgressOn;
-        if (_taskbarProgressOn)
+        TaskbarProgressOn.Value = !TaskbarProgressOn.Peek();
+        if (TaskbarProgressOn.Peek())
         {
             double frac = Volume.Peek() / 100.0;
             App.Icon.SetProgress(AppIconProgressState.Normal, frac);
-            ClipStatus.Set($"任务栏/Dock 进度条已开启：{Math.Round(frac * 100)}%");
+            ClipStatus.Value = $"任务栏/Dock 进度条已开启：{Math.Round(frac * 100)}%";
         }
         else
         {
             App.Icon.SetProgress(AppIconProgressState.None);
-            ClipStatus.Set("已清除任务栏/Dock 进度条");
+            ClipStatus.Value = "已清除任务栏/Dock 进度条";
         }
     }
 

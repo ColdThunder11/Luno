@@ -685,6 +685,10 @@ public sealed class Element
         return this;
     }
 
+    /// <summary>Binds this element's text content directly to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.</summary>
+    public Element BindText<T>(IReader<T> reader, Func<T, string>? format = null) =>
+        BindText(() => format is not null ? format(reader.Get()) : reader.Get()?.ToString() ?? string.Empty);
+
     /// <summary>Runs <paramref name="updater"/> whenever any signal it reads changes.</summary>
     public Element BindStyle(Action<Element> updater)
     {
@@ -722,6 +726,9 @@ public sealed class Element
         return this;
     }
 
+    /// <summary>Binds disabled state directly to a boolean <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.</summary>
+    public Element BindDisabled(IReader<bool> reader) => BindDisabled(reader.Get);
+
     /// <summary>Binds visibility to a reactive boolean expression.</summary>
     public Element BindVisible(Func<bool> getter)
     {
@@ -731,4 +738,7 @@ public sealed class Element
         });
         return this;
     }
+
+    /// <summary>Binds visibility directly to a boolean <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.</summary>
+    public Element BindVisible(IReader<bool> reader) => BindVisible(reader.Get);
 }

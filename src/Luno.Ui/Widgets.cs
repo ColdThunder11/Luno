@@ -22,6 +22,30 @@ public static class Views
     /// <summary>Shorthand for creating a derived <see cref="Memo{T}"/> without repeating the namespace.</summary>
     public static Memo<T> Computed<T>(Func<T> compute) => Reactive.Reactive.NewMemo(compute);
 
+    /// <summary>Watches <paramref name="source"/> and invokes <paramref name="onChange"/> whenever its value changes (Vue watch style; auto-disposed with the active scope).</summary>
+    public static Watch<T> Watch<T>(IReader<T> source, Action<T, T> onChange, bool immediate = false) =>
+        Watch(source.Get, onChange, immediate);
+
+    /// <summary>Watches <paramref name="source"/> and invokes <paramref name="onChange"/> whenever its value changes (Vue watch style; auto-disposed with the active scope).</summary>
+    public static Watch<T> Watch<T>(Func<T> source, Action<T, T> onChange, bool immediate = false)
+    {
+        bool initialized = false;
+        return Reactive.Reactive.NewWatch(
+            source,
+            (next, prev) =>
+            {
+                if (!initialized)
+                {
+                    initialized = true;
+                    if (!immediate) return;
+                    onChange(next, next);
+                    return;
+                }
+                onChange(next, prev);
+            },
+            EqualityComparer<T>.Default.Equals);
+    }
+
     /// <summary>Creates a reactive <see cref="AnimatedFloat"/> that smoothly tracks <paramref name="target"/> inside the active view scope.</summary>
     public static AnimatedFloat AnimateFloat(Func<float> target, AnimationSpec? spec = null)
     {
@@ -76,11 +100,18 @@ public static class Views
     public static Element Text(Func<string> reactiveContent) =>
         new Element(ElementKind.Text).BindText(reactiveContent);
 
+    /// <summary>Creates a text element bound directly to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.</summary>
+    public static Element Text<T>(IReader<T> reader, Func<T, string>? format = null) =>
+        new Element(ElementKind.Text).BindText(reader, format);
+
     /// <summary>Alias for <see cref="Text(string)"/> that avoids colliding with the <c>Luno.Text</c> namespace under <c>using static Luno.Ui.Views</c>.</summary>
     public static Element Label(string content) => Text(content);
 
     /// <summary>Alias for <see cref="Text(Func{string})"/> that avoids colliding with the <c>Luno.Text</c> namespace under <c>using static Luno.Ui.Views</c>.</summary>
     public static Element Label(Func<string> reactiveContent) => Text(reactiveContent);
+
+    /// <summary>Creates a label bound directly to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/> (e.g. <c>Label(greeting)</c> or <c>Label(count)</c>).</summary>
+    public static Element Label<T>(IReader<T> reader, Func<T, string>? format = null) => Text(reader, format);
 
     public static Element Card(params Element[] children) =>
         Column(children)
@@ -100,6 +131,9 @@ public static class Views
 
     public static Element Badge(Func<string> reactiveText) =>
         CreateBadge(Text(reactiveText));
+
+    public static Element Badge<T>(IReader<T> reader, Func<T, string>? format = null) =>
+        CreateBadge(Text(reader, format));
 
     private static Element CreateBadge(Element label)
     {
@@ -123,11 +157,17 @@ public static class Views
     public static Element Button(Func<string> reactiveLabel, Action? onClick = null) =>
         CreateButton(Text(reactiveLabel), primary: false, onClick);
 
+    public static Element Button<T>(IReader<T> reactiveLabel, Action? onClick = null, Func<T, string>? format = null) =>
+        CreateButton(Text(reactiveLabel, format), primary: false, onClick);
+
     public static Element PrimaryButton(string label, Action? onClick = null) =>
         CreateButton(Text(label), primary: true, onClick);
 
     public static Element PrimaryButton(Func<string> reactiveLabel, Action? onClick = null) =>
         CreateButton(Text(reactiveLabel), primary: true, onClick);
+
+    public static Element PrimaryButton<T>(IReader<T> reactiveLabel, Action? onClick = null, Func<T, string>? format = null) =>
+        CreateButton(Text(reactiveLabel, format), primary: true, onClick);
 
     private static Element CreateButton(Element label, bool primary, Action? onClick)
     {
@@ -443,6 +483,9 @@ public static class Views
     }
 
     /// <summary>Horizontal progress bar displaying a spring-smoothed reactive fraction in [0, 1].</summary>
+    public static Element ProgressBar(IReader<float> fraction, float height = 8f) =>
+        ProgressBar(fraction.Get, height);
+
     public static Element ProgressBar(Func<float> fraction, float height = 8f)
     {
         AnimatedFloat? animated = null;
@@ -541,6 +584,14 @@ public static class Views
 
     /// <summary>Fixed-row-height virtualized scrolling list mounting only visible rows.</summary>
     public static Element VirtualList<TItem>(
+        IReader<IReadOnlyList<TItem>> items,
+        float rowHeight,
+        Func<TItem, int, Element> rowBuilder,
+        int overscan = 2) =>
+        RichWidgets.CreateVirtualList(items.Get, rowHeight, rowBuilder, overscan);
+
+    /// <summary>Fixed-row-height virtualized scrolling list mounting only visible rows.</summary>
+    public static Element VirtualList<TItem>(
         Func<IReadOnlyList<TItem>> items,
         float rowHeight,
         Func<TItem, int, Element> rowBuilder,
@@ -612,6 +663,10 @@ public static class Views
                   .Border(1f, t.BorderSubtle);
             });
     }
+
+    /// <summary>Conditionally mounts <paramref name="whenTrue"/> or <paramref name="whenFalse"/> bound directly to a boolean signal/memo.</summary>
+    public static Element Show(IReader<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null) =>
+        Show(condition.Get, whenTrue, whenFalse);
 
     /// <summary>
     /// Conditionally mounts either <paramref name="whenTrue"/> or <paramref name="whenFalse"/>
@@ -695,6 +750,16 @@ public static class Views
 
         return host;
     }
+
+    /// <summary>Keyed dynamic list reconciliation bound directly to a reactive list signal/memo.</summary>
+    public static Element ForEach<TItem, TKey>(
+        IReader<IReadOnlyList<TItem>> items,
+        Func<TItem, TKey> keySelector,
+        Func<TItem, Element> itemBuilder,
+        float gap = 0f,
+        Direction direction = Direction.Column)
+        where TKey : notnull =>
+        ForEach(items.Get, keySelector, itemBuilder, gap, direction);
 
     /// <summary>
     /// Keyed dynamic list reconciliation: reuses existing retained child <see cref="Element"/>s

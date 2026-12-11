@@ -26,12 +26,12 @@ internal sealed class MainView(LunoWindow window, AppState state) : Component
 
             Spacer(),
 
-            Badge(() => state.RendererName.Get()),
+            Badge(state.RendererName),
 
-            Button("毛玻璃弹窗", () => state.DialogOpen.Set(true))
+            Button("毛玻璃弹窗", () => state.DialogOpen.Value = true)
                 .WithTooltip("打开带有实时 BackdropBlur 的模态弹窗"),
 
-            Button(() => window.Theme.Get().IsDark ? "☀ 浅色" : "☾ 深色", window.ToggleTheme)
+            Button(() => window.Theme.Value.IsDark ? "☀ 浅色" : "☾ 深色", window.ToggleTheme)
                 .WithTooltip("一键切换深色 / 浅色主题")
                 .WithTag("theme-toggle")
         ).Gap(10f),
@@ -45,10 +45,10 @@ internal sealed class MainView(LunoWindow window, AppState state) : Component
 
         // Active page container
         Box(
-            Show(() => state.ActiveTab.Get() == 0, () => new TodoPage(state)).FlexGrow(1f),
-            Show(() => state.ActiveTab.Get() == 1, () => new ControlsPage(window, state)).FlexGrow(1f),
-            Show(() => state.ActiveTab.Get() == 2, () => new RichPage(state)).FlexGrow(1f),
-            Show(() => state.ActiveTab.Get() == 3, () => new GraphicsPage(state)).FlexGrow(1f)
+            Show(() => state.ActiveTab.Value == 0, () => new TodoPage(state)).FlexGrow(1f),
+            Show(() => state.ActiveTab.Value == 1, () => new ControlsPage(window, state)).FlexGrow(1f),
+            Show(() => state.ActiveTab.Value == 2, () => new RichPage(state)).FlexGrow(1f),
+            Show(() => state.ActiveTab.Value == 3, () => new GraphicsPage(state)).FlexGrow(1f)
         ).FlexGrow(1f),
 
         // Frosted-glass modal dialog on OverlayRoot
@@ -64,10 +64,10 @@ internal sealed class MainView(LunoWindow window, AppState state) : Component
             ).Gap(8f),
             footer: () => Row(
                 Spacer(),
-                Button("关闭", () => state.DialogOpen.Set(false)),
+                Button("关闭", () => state.DialogOpen.Value = false),
                 PrimaryButton("确认并提示", () =>
                 {
-                    state.DialogOpen.Set(false);
+                    state.DialogOpen.Value = false;
                     window.Toast("弹窗操作已确认！", ToastKind.Success);
                 })
             ).Gap(10f))

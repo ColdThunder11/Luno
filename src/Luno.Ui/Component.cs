@@ -2,6 +2,7 @@
 // Components build their retained Element subtree once and bind fine-grained signals directly.
 
 using System;
+using System.Collections.Generic;
 using Luno.Reactive;
 
 namespace Luno.Ui;
@@ -20,4 +21,15 @@ public abstract class Component
 
     /// <summary>Shorthand for creating a derived <see cref="Memo{T}"/>.</summary>
     protected static Memo<T> Computed<T>(Func<T> compute) => Reactive.Reactive.NewMemo(compute);
+
+    /// <summary>Watches <paramref name="source"/> and runs <paramref name="onChange"/> whenever its value changes (auto-disposed with the component scope).</summary>
+    protected static Watch<T> Watch<T>(IReader<T> source, Action<T, T> onChange, bool immediate = false) =>
+        Views.Watch(source, onChange, immediate);
+
+    /// <summary>Watches <paramref name="source"/> and runs <paramref name="onChange"/> whenever its value changes (auto-disposed with the component scope).</summary>
+    protected static Watch<T> Watch<T>(Func<T> source, Action<T, T> onChange, bool immediate = false) =>
+        Views.Watch(source, onChange, immediate);
+
+    /// <summary>Registers a cleanup callback that runs automatically when this component unmounts.</summary>
+    protected static void OnCleanup(Action dispose) => Reactive.Reactive.OnCleanup(dispose);
 }

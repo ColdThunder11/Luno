@@ -39,7 +39,7 @@ internal sealed class GraphicsPage(AppState state) : Component
                     Label("阻尼弹簧动画（Spring.Bouncy）与自定义 Canvas").FontSize(15f).FontWeight(FontWeight.SemiBold),
                     Label("支持中途打断并保留动量；右侧为 Views.Canvas 直接绘制的场景条形图").FontSize(12.5f).Muted()
                 ).Gap(2f).FlexGrow(1f),
-                PrimaryButton("切换弹簧位置", () => state.SpringRight.Update(v => !v)).WithTag("spring-btn")
+                PrimaryButton("切换弹簧位置", () => state.SpringRight.Value = !state.SpringRight.Value).WithTag("spring-btn")
             ).Gap(12f),
 
             Row(
@@ -51,7 +51,7 @@ internal sealed class GraphicsPage(AppState state) : Component
                         .Transition(AnimationSpec.Bouncy)
                         .ThemeStyle((el, t) =>
                         {
-                            bool right = state.SpringRight.Get();
+                            bool right = state.SpringRight.Value;
                             el.Background(right ? t.Success : t.Accent)
                               .Translate(right ? 210f : 0f, 0f);
                         })
@@ -72,9 +72,9 @@ internal sealed class GraphicsPage(AppState state) : Component
                     Label("视图函数仅运行一次，点击仅通过脏矩形重绘数字区域").FontSize(12f).Muted()
                 ).Gap(2f),
                 Spacer(),
-                Label(() => state.Counter.Get().ToString()).FontSize(32f).FontWeight(FontWeight.Bold).NoWrap().Accent(),
-                Button("−", () => state.Counter.Update(c => c - 1)).MinWidth(44f),
-                PrimaryButton("+", () => state.Counter.Update(c => c + 1)).MinWidth(44f)
+                Label(state.Counter).FontSize(32f).FontWeight(FontWeight.Bold).NoWrap().Accent(),
+                Button("−", () => state.Counter.Value--).MinWidth(44f),
+                PrimaryButton("+", () => state.Counter.Value++).MinWidth(44f)
             ).Gap(12f)
         )
     ).Gap(14f).FlexGrow(1f);

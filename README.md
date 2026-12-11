@@ -84,13 +84,14 @@ using static Luno.Ui.Views;
 
 var count = State(0);
 var openDialog = State(false);
+var title = Computed(() => $"当前计数：{count.Value}");
 
 LunoApp.Run("Luno Hello", 640, 420, win => Column(
-    Label(() => $"当前计数：{count.Get()}").FontSize(26f).FontWeight(FontWeight.Bold),
+    Label(title).FontSize(26f).FontWeight(FontWeight.Bold),
     Label("自动选择 DirectWrite/CoreText 与 Vulkan/Metal（无 GPU 自动降级 CPU）").Muted(),
     Row(
-        PrimaryButton("+1", () => count.Update(n => n + 1)),
-        Button("打开毛玻璃弹窗", () => openDialog.Set(true)),
+        PrimaryButton("+1", () => count.Value++),
+        Button("打开毛玻璃弹窗", () => openDialog.Value = true),
         Button("切换主题", win.ToggleTheme)
     ).Gap(10f),
     Dialog(openDialog, "Luno 弹窗", () => Label("支持 BackdropBlur 毛玻璃与 Esc 关闭。"))

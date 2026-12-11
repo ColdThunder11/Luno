@@ -14,14 +14,14 @@ internal sealed class TodoPage(AppState state) : Component
                 .FlexGrow(1f)
                 .WithTag("todo-input"),
             PrimaryButton("+ 添加", () => state.AddTodo())
-                .BindDisabled(() => string.IsNullOrWhiteSpace(state.Draft.Get()))
+                .BindDisabled(() => string.IsNullOrWhiteSpace(state.Draft.Value))
                 .WithTag("todo-add")
         ).Gap(10f),
 
         Row(
             Tabs(state.Filter, "全部", "未完成", "已完成"),
             Spacer(),
-            Label(() => $"已完成 {state.DoneCount.Get()} / {state.Todos.Get().Count}")
+            Label(() => $"已完成 {state.DoneCount.Value} / {state.Todos.Value.Count}")
                 .FontSize(13f)
                 .FontWeight(FontWeight.Medium)
                 .Muted()
@@ -29,20 +29,20 @@ internal sealed class TodoPage(AppState state) : Component
 
         ProgressBar(() =>
         {
-            int total = state.Todos.Get().Count;
-            return total == 0 ? 0f : (float)state.DoneCount.Get() / total;
+            int total = state.Todos.Value.Count;
+            return total == 0 ? 0f : (float)state.DoneCount.Value / total;
         }, height: 7f),
 
         ScrollView(
             ForEach(
-                () => state.FilteredTodos.Get(),
+                state.FilteredTodos,
                 item => item.Id,
                 item => Row(
                     Checkbox(item.Done, string.Empty),
                     Label(item.Title)
                         .FontSize(14f)
                         .FlexGrow(1f)
-                        .ThemeStyle((el, t) => el.Color(item.Done.Get() ? t.TextMuted : t.Text)),
+                        .ThemeStyle((el, t) => el.Color(item.Done.Value ? t.TextMuted : t.Text)),
                     Button("删除", () => state.RemoveTodo(item.Id))
                         .Padding(5f, 10f)
                 )
