@@ -150,8 +150,9 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<string> secret = Reactive.Reactive.NewSignal("luno-native-aot");
         Signal<string> clipStatus = Reactive.Reactive.NewSignal("点击按钮测试系统剪贴板（Unicode 中英文）");
 
-        // Tab 2: Graphics & Counter
+        // Tab 2: Graphics, Spring Animation & Counter
         Signal<int> counter = Reactive.Reactive.NewSignal(3);
+        Signal<bool> springRight = Reactive.Reactive.NewSignal(false);
 
         ITextEngine textEngine = OperatingSystem.IsWindows() ? new DirectWriteEngine() : new StubTextEngine();
         Func<ISurface, ISurfaceRenderer?>? gpuFactory = forceCpu ? null : TryCreateVulkanRenderer;
@@ -161,11 +162,12 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                 theme, activeTab, rendererName,
                 todos, filteredTodos, doneCount, draft, filter, AddTodo, RemoveTodo,
                 autoSave, notifications, volume, secret, clipStatus,
-                counter),
+                counter, springRight),
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
-            gpuRendererFactory: gpuFactory);
+            gpuRendererFactory: gpuFactory,
+            postToMain: App.Post);
         _host = host;
 
         bool labelSynced = false;
@@ -248,7 +250,8 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<float> volume,
         Signal<string> secret,
         Signal<string> clipStatus,
-        Signal<int> counter)
+        Signal<int> counter,
+        Signal<bool> springRight)
     {
         return Column(
             // Top bar
@@ -304,7 +307,7 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                     .FlexGrow(1f),
                 Show(
                     () => activeTab.Get() == 2,
-                    () => BuildGraphicsTab(theme, counter))
+                    () => BuildGraphicsTab(theme, counter, springRight))
                     .FlexGrow(1f)
             ).FlexGrow(1f)
         ).Padding(22f).Gap(16f);
@@ -444,55 +447,90 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         ).FlexGrow(1f);
     }
 
-    private static Element BuildGraphicsTab(Signal<Theme> theme, Signal<int> counter)
+    private static Element BuildGraphicsTab(Signal<Theme> theme, Signal<int> counter, Signal<bool> springRight)
     {
         return Column(
-            // Oklab gradient showcase banner
+            // Oklab gradient showcase banner with smooth enter fade+slide
             Column(
-                Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 柔和阴影")
+                Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 物理弹簧动画")
                     .FontSize(18f)
                     .FontWeight(FontWeight.Bold)
                     .Color(new Color(255, 255, 255, 255)),
-                Label("同一份 Scene 显示列表同时驱动 Vulkan GPU 与 CPU 软光栅，逐像素误差 ≤ 1/255。")
+                Label("同一份 Scene 显示列表同时驱动 Vulkan GPU 与 CPU 软光栅，动画静止后自动回到 0 重绘。")
                     .FontSize(13.5f)
                     .Color(new Color(235, 242, 255, 235))
             )
-            .Padding(24f)
+            .Padding(22f)
             .Gap(8f)
             .Radius(18f)
             .Gradient(new Color(38, 86, 208, 255), new Color(156, 56, 152, 255), 130f)
-            .Shadow(0f, 12f, 30f, new Color(0, 0, 0, 120)),
+            .Shadow(0f, 12f, 30f, new Color(0, 0, 0, 120))
+            .Enter(e => { e.Opacity = 0f; e.TranslateY = 10f; })
+            .Transition(AnimationSpec.Smooth),
 
-            // Mini interactive counter card
+            // Interactive Spring Physics demo + mini counter
             Card(
                 Row(
                     Column(
-                        Label("响应式微型计数器")
+                        Label("阻尼弹簧动画（Spring.Bouncy）")
                             .FontSize(15f)
                             .FontWeight(FontWeight.SemiBold)
                             .BindStyle(el => el.Color(theme.Get().Text)),
-                        Label("视图函数仅运行一次，点击仅重绘数字节点")
+                        Label("支持中途打断并保留动量，点击切换目标位置")
                             .FontSize(12.5f)
                             .BindStyle(el => el.Color(theme.Get().TextMuted))
                     ).Gap(2f),
                     Spacer(),
+                    PrimaryButton("切换弹簧位置", () => springRight.Update(v => !v)).WithTag("spring-btn")
+                ).Gap(12f).AlignItems(Align.Center),
+
+                Row(
+                    Row(Label("Spring").FontSize(13f).FontWeight(FontWeight.Bold).Color(new Color(255, 255, 255, 255)).NoWrap())
+                        .Size(92f, 34f)
+                        .Radius(17f)
+                        .Justify(Justify.Center)
+                        .AlignItems(Align.Center)
+                        .Transition(AnimationSpec.Bouncy)
+                        .BindStyle(el =>
+                        {
+                            Theme t = theme.Get();
+                            bool right = springRight.Get();
+                            el.Background(right ? t.Success : t.Accent)
+                              .Translate(right ? 260f : 0f, 0f);
+                        })
+                )
+                .Padding(6f)
+                .Radius(22f)
+                .BindStyle(el =>
+                {
+                    Theme t = theme.Get();
+                    el.Background(t.Surface)
+                      .Border(1f, t.BorderSubtle);
+                }),
+
+                Divider(),
+
+                Row(
+                    Column(
+                        Label("响应式微型计数器")
+                            .FontSize(14.5f)
+                            .FontWeight(FontWeight.SemiBold)
+                            .BindStyle(el => el.Color(theme.Get().Text)),
+                        Label("视图函数仅运行一次，点击仅重绘数字节点")
+                            .FontSize(12f)
+                            .BindStyle(el => el.Color(theme.Get().TextMuted))
+                    ).Gap(2f),
+                    Spacer(),
                     Label(() => counter.Get().ToString())
-                        .FontSize(34f)
+                        .FontSize(32f)
                         .FontWeight(FontWeight.Bold)
                         .NoWrap()
                         .BindStyle(el => el.Color(theme.Get().Accent)),
                     Button("−", () => counter.Update(c => c - 1)).MinWidth(44f),
                     PrimaryButton("+", () => counter.Update(c => c + 1)).MinWidth(44f)
-                ).Gap(12f).AlignItems(Align.Center),
-
-                Divider(),
-
-                Label("Monospace 等宽字体：Luno.Core | Luno.Reactive | Luno.Scene | Luno.Gpu | Luno.Raster | Luno.Vulkan | Luno.Text | Luno.Ui")
-                    .FontFamily("monospace")
-                    .FontSize(12.5f)
-                    .BindStyle(el => el.Color(theme.Get().Success))
+                ).Gap(12f).AlignItems(Align.Center)
             )
-        ).Gap(16f).FlexGrow(1f);
+        ).Gap(14f).FlexGrow(1f);
     }
 
     private static void ClickElement(UiTree tree, Element el)

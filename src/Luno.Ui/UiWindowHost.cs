@@ -2,6 +2,8 @@
 // Luno.Ui to any Luno.Platform window/surface without hardcoding Vulkan.
 
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Luno.Platform;
 using Luno.Raster;
 using Luno.Reactive;
@@ -51,6 +53,7 @@ public sealed class UiWindowHost : WindowHandler
 {
     private readonly Scene.Scene _scene = new();
     private readonly Func<ISurface, ISurfaceRenderer?>? _gpuFactory;
+    private readonly Action<Action>? _postToMain;
     private readonly string? _savePngPath;
 
     private IWindow? _window;
@@ -58,6 +61,7 @@ public sealed class UiWindowHost : WindowHandler
     private string _rendererName = "uninitialized";
     private bool _rendererInitTried;
     private bool _savedPng;
+    private int _wakeGeneration;
 
     public UiTree Tree { get; }
     public int FramesDrawn { get; private set; }
@@ -73,9 +77,11 @@ public sealed class UiWindowHost : WindowHandler
         Signal<Theme>? themeSignal = null,
         IClipboard? clipboard = null,
         Func<ISurface, ISurfaceRenderer?>? gpuRendererFactory = null,
+        Action<Action>? postToMain = null,
         string? savePngPath = null)
     {
         _gpuFactory = gpuRendererFactory;
+        _postToMain = postToMain;
         _savePngPath = savePngPath;
         Tree = new UiTree(buildView, textEngine, initialTheme, themeSignal, clipboard);
         Tree.DirtyChanged += OnTreeDirty;
@@ -103,6 +109,7 @@ public sealed class UiWindowHost : WindowHandler
 
     public override void Closed()
     {
+        Interlocked.Increment(ref _wakeGeneration);
         Tree.DirtyChanged -= OnTreeDirty;
         Tree.CursorChanged -= OnCursorChanged;
         Tree.TextInputChanged -= OnTextInputChanged;
@@ -140,6 +147,7 @@ public sealed class UiWindowHost : WindowHandler
         }
 
         EnsureRenderer(surface);
+        Tree.Tick();
         Tree.Paint(_scene, widthDip, heightDip, scale);
 
         if (_renderer!.Render(_scene))
@@ -147,6 +155,24 @@ public sealed class UiWindowHost : WindowHandler
             surface.MarkPresented();
             FramesDrawn++;
             FramePresented?.Invoke();
+        }
+
+        // Demand-driven animation scheduling: 0 idle frames when at rest!
+        if (Tree.HasActiveAnimations)
+        {
+            surface.RequestFrame();
+        }
+        else if (Tree.NextWakeDelaySeconds is { } delay && _postToMain is not null)
+        {
+            int gen = Interlocked.Increment(ref _wakeGeneration);
+            int delayMs = Math.Clamp((int)Math.Ceiling(delay * 1000.0), 10, 60_000);
+            _ = Task.Delay(delayMs).ContinueWith(_ =>
+            {
+                if (Volatile.Read(ref _wakeGeneration) == gen)
+                {
+                    _postToMain(() => _window?.Surface?.RequestFrame());
+                }
+            }, TaskScheduler.Default);
         }
 
         if (_savePngPath is not null && !_savedPng)

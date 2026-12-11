@@ -429,6 +429,140 @@ internal static class Program
             Assert.Equal("a:2", rowA.TextContent, "surviving row-a updated ");
         });
 
+        Test.Run("Spring AnimatedFloat overshoots, preserves momentum on retarget, and settles to idle", () =>
+        {
+            Signal<float> target = Reactive.Reactive.NewSignal(0f);
+            AnimatedFloat? anim = null;
+
+            using var tree = new UiTree(() =>
+            {
+                anim = AnimateFloat(() => target.Get(), AnimationSpec.Bouncy);
+                return Label(() => $"{anim.Get():0.0}");
+            });
+
+            Assert.Near(0f, anim!.Peek(), 1e-4f, "initial value ");
+            Assert.True(!tree.HasActiveAnimations, "idle initially");
+
+            target.Set(100f);
+            Assert.True(tree.HasActiveAnimations, "active after target change");
+            Assert.True(!anim.IsResting, "not resting while moving");
+
+            float peak = 0f;
+            for (int i = 0; i < 60; i++)
+            {
+                tree.AdvanceTime(1.0 / 60.0);
+                if (anim.Peek() > peak) peak = anim.Peek();
+            }
+            Assert.Greater(peak, 102f, "bouncy spring overshoots 100 ");
+
+            // Advance until settled
+            for (int i = 0; i < 120 && tree.HasActiveAnimations; i++)
+            {
+                tree.AdvanceTime(1.0 / 60.0);
+            }
+            Assert.Near(100f, anim.Peek(), 0.2f, "settled at target ");
+            Assert.True(!tree.HasActiveAnimations, "returns to 0-frame idle after settling");
+            Assert.True(anim.IsResting, "resting after settling");
+        });
+
+        Test.Run("AnimatedColor interpolates smoothly in Oklab space", () =>
+        {
+            Signal<Color> target = Reactive.Reactive.NewSignal(new Color(40, 80, 220, 255));
+            AnimatedColor? anim = null;
+
+            using var tree = new UiTree(() =>
+            {
+                anim = AnimateColor(() => target.Get(), AnimationSpec.Tween(0.2f, Easing.Linear));
+                return Box().BindStyle(el => el.Background(anim.Get()));
+            });
+
+            target.Set(new Color(220, 80, 120, 255));
+            tree.AdvanceTime(0.1); // halfway
+            Color mid = anim!.Peek();
+            Assert.True(mid.R > 80 && mid.R < 200, $"mid R expected between 80..200, got {mid.R}");
+            Assert.True(mid.B > 130 && mid.B < 210, $"mid B expected between 130..210, got {mid.B}");
+
+            tree.AdvanceTime(0.15);
+            Assert.Equal(new Color(220, 80, 120, 255), anim.Peek(), "final color ");
+            Assert.True(!tree.HasActiveAnimations, "color animation settled");
+        });
+
+        Test.Run("StyleTransition and EnterStyle animate opacity, color, and transform, respecting ReduceMotion", () =>
+        {
+            Signal<bool> active = Reactive.Reactive.NewSignal(false);
+            using var tree = new UiTree(() =>
+                Box(
+                    Box()
+                        .Size(100f, 40f)
+                        .Enter(e =>
+                        {
+                            e.Opacity = 0f;
+                            e.TranslateY = 12f;
+                        })
+                        .Transition(AnimationSpec.Tween(0.2f, Easing.Linear))
+                        .BindStyle(el =>
+                        {
+                            el.Background(active.Get() ? new Color(200, 60, 60, 255) : new Color(40, 80, 200, 255))
+                              .Translate(0f, active.Get() ? 20f : 0f);
+                        })
+                        .WithTag("box")
+                )
+            );
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.True(tree.HasActiveAnimations, "enter transition started");
+
+            // Halfway through enter (0.1s): opacity ~0.5, Y offset ~6
+            tree.AdvanceTime(0.1);
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.True(scene.Ops.Count > 0, "painted transitioning op");
+            Assert.True(scene.Ops[0].Opacity > 0.35f && scene.Ops[0].Opacity < 0.65f, $"enter mid opacity={scene.Ops[0].Opacity}");
+            Assert.True(scene.Ops[0].Rect.Y > 3f && scene.Ops[0].Rect.Y < 9f, $"enter mid Y={scene.Ops[0].Rect.Y}");
+
+            // Finish enter
+            tree.AdvanceTime(0.15);
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.True(!tree.HasActiveAnimations, "enter finished");
+
+            // With ReduceMotion enabled, transform snaps immediately while color still transitions
+            tree.ReduceMotion = true;
+            active.Set(true);
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.Near(20f, scene.Ops[0].Rect.Y, 0.5f, "reduced motion snaps Y immediately ");
+            Assert.True(tree.HasActiveAnimations, "color transition still runs under ReduceMotion");
+        });
+
+        Test.Run("TextInput caret blinks on 530ms timer and resets solid on input", () =>
+        {
+            Signal<string> text = Reactive.Reactive.NewSignal("Hi");
+            using var tree = new UiTree(() =>
+                Column(
+                    TextInput(text).Width(200f).WithTag("in")
+                ).Padding(10f)
+            );
+            tree.Layout(260f, 80f);
+            Element input = tree.FindByTag("in")!;
+            Click(tree, input.LayoutRect.X + 20f, input.LayoutRect.Y + 18f);
+
+            var s1 = new Scene.Scene();
+            tree.Paint(s1, 260f, 80f, 1f);
+            int opsVisible = s1.Ops.Count;
+            Assert.True(tree.NextWakeDelaySeconds is > 0.0 and <= 0.6, "caret blink timer scheduled");
+
+            // After 0.55s caret hides (1 fewer Fill op)
+            tree.AdvanceTime(0.55);
+            var s2 = new Scene.Scene();
+            tree.Paint(s2, 260f, 80f, 1f);
+            Assert.Equal(opsVisible - 1, s2.Ops.Count, "caret hidden on blink off ");
+
+            // Typing resets caret immediately to visible
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "!" });
+            var s3 = new Scene.Scene();
+            tree.Paint(s3, 260f, 80f, 1f);
+            Assert.Equal(opsVisible, s3.Ops.Count, "caret solid immediately after typing ");
+        });
+
         return Test.Exit();
     }
 

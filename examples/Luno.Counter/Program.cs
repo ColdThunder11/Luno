@@ -101,7 +101,9 @@ internal sealed class CounterApp(StringBuilder report, bool forceCpu, bool demoC
             buildView: () => BuildCounterView(theme, count, clicks, doubleStep, step, rendererLabel),
             textEngine: textEngine,
             themeSignal: theme,
+            clipboard: App.Clipboard,
             gpuRendererFactory: gpuFactory,
+            postToMain: App.Post,
             savePngPath: demoClicks ? null : savePng);
         _host = host;
 

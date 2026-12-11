@@ -40,6 +40,10 @@ public sealed class UiTree : IDisposable
     public Element Root { get; }
     public IClipboard Clipboard { get; set; }
     public Element? Focused => _focused;
+    public FrameClock Clock { get; } = new();
+    public bool ReduceMotion { get; set; }
+    public bool HasActiveAnimations => Clock.HasActiveAnimations;
+    public double? NextWakeDelaySeconds => Clock.NextWakeDelaySeconds;
 
     internal TextSystem TextSystem => _textSystem;
 
@@ -79,6 +83,7 @@ public sealed class UiTree : IDisposable
         _rootOwner = Reactive.Reactive.NewRoot();
         Theme = themeSignal ?? Reactive.Reactive.NewSignal(initialTheme ?? Luno.Ui.Theme.Dark);
         Clipboard = clipboard ?? new MemoryClipboard();
+        Clock.WakeRequested += NotifyDirty;
 
         Element root = null!;
         UiBuildScope.Run(this, () =>
@@ -222,6 +227,12 @@ public sealed class UiTree : IDisposable
         }
         SyncTextInputState();
     }
+
+    /// <summary>Advances active animations and due timers to current clock time.</summary>
+    public bool Tick() => Clock.Tick();
+
+    /// <summary>Advances the animation clock deterministically by <paramref name="deltaSeconds"/> (for tests).</summary>
+    public bool AdvanceTime(double deltaSeconds) => Clock.Advance(deltaSeconds);
 
     public void Paint(Scene.Scene scene, float widthDip, float heightDip, float scale)
     {
@@ -580,6 +591,8 @@ public sealed class UiTree : IDisposable
 
     public void Dispose()
     {
+        Clock.WakeRequested -= NotifyDirty;
+        Clock.Clear();
         Root.DetachFromTree();
         _rootOwner.Dispose();
         if (_ownsTextSystem)

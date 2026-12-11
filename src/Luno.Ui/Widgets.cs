@@ -16,6 +16,30 @@ public static class Views
     /// <summary>Gets the active <see cref="UiTree"/>'s theme signal inside a view builder or effect.</summary>
     public static Theme CurrentTheme => UiBuildScope.Current?.Theme.Get() ?? Theme.Dark;
 
+    /// <summary>Creates a reactive <see cref="AnimatedFloat"/> that smoothly tracks <paramref name="target"/> inside the active view scope.</summary>
+    public static AnimatedFloat AnimateFloat(Func<float> target, AnimationSpec? spec = null)
+    {
+        UiTree tree = UiBuildScope.Current
+            ?? throw new InvalidOperationException("Views.AnimateFloat must be called inside a UiTree view builder.");
+        float initial = Reactive.Reactive.Untrack(target);
+        var anim = new AnimatedFloat(tree, initial, spec);
+        Reactive.Reactive.OnCleanup(anim.Dispose);
+        Reactive.Reactive.NewEffect(() => anim.Set(target()));
+        return anim;
+    }
+
+    /// <summary>Creates a reactive <see cref="AnimatedColor"/> that smoothly interpolates <paramref name="target"/> in Oklab space.</summary>
+    public static AnimatedColor AnimateColor(Func<Color> target, AnimationSpec? spec = null)
+    {
+        UiTree tree = UiBuildScope.Current
+            ?? throw new InvalidOperationException("Views.AnimateColor must be called inside a UiTree view builder.");
+        Color initial = Reactive.Reactive.Untrack(target);
+        var anim = new AnimatedColor(tree, initial, spec);
+        Reactive.Reactive.OnCleanup(anim.Dispose);
+        Reactive.Reactive.NewEffect(() => anim.Set(target()));
+        return anim;
+    }
+
     public static Element Box(params Element[] children) =>
         new Element(ElementKind.Box).AddRange(children);
 
@@ -111,6 +135,7 @@ public static class Views
             .Radius(10f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
+            .Transition(AnimationSpec.Fast, TransitionProperties.Colors | TransitionProperties.Transform)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
@@ -120,7 +145,11 @@ public static class Views
                       .Border(0f, default)
                       .Color(t.AccentText)
                       .Hover(h => h.Background = t.AccentHover)
-                      .Pressed(p => p.Background = t.AccentPressed)
+                      .Pressed(p =>
+                      {
+                          p.Background = t.AccentPressed;
+                          p.Scale = 0.97f;
+                      })
                       .Focused(f =>
                       {
                           f.BorderWidth = 2f;
@@ -133,7 +162,11 @@ public static class Views
                       .Border(1f, t.Border)
                       .Color(t.Text)
                       .Hover(h => h.Background = t.SurfaceHover)
-                      .Pressed(p => p.Background = t.SurfacePressed)
+                      .Pressed(p =>
+                      {
+                          p.Background = t.SurfacePressed;
+                          p.Scale = 0.97f;
+                      })
                       .Focused(f =>
                       {
                           f.BorderWidth = 1.5f;
@@ -163,6 +196,7 @@ public static class Views
             .AlignItems(Align.Center)
             .Radius(6f)
             .FlexShrink(0f)
+            .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
@@ -208,28 +242,69 @@ public static class Views
             .OnClick(() => value.Update(v => !v));
     }
 
-    /// <summary>Pill toggle switch bound to a <see cref="Signal{T}"/> boolean.</summary>
+    /// <summary>Pill toggle switch bound to a <see cref="Signal{T}"/> boolean, with spring-animated thumb motion.</summary>
     public static Element Switch(Signal<bool> value, string? label = null)
     {
-        Element thumb = Box()
-            .Size(18f, 18f)
-            .Radius(9f)
-            .Background(new Color(255, 255, 255, 255))
-            .Shadow(0f, 1f, 3f, new Color(0, 0, 0, 80));
-
-        Element track = Row(thumb)
+        AnimatedFloat? pos = null;
+        Element track = Box()
             .Size(42f, 24f)
-            .Padding(3f)
             .Radius(12f)
             .FlexShrink(0f)
-            .BindStyle(el =>
+            .Transition(AnimationSpec.Fast, TransitionProperties.Colors);
+
+        track.RunInScope(scope =>
+        {
+            _ = scope;
+            if (track.Tree is { } tree)
             {
-                Theme t = ThemeOf(el);
-                bool on = value.Get();
-                el.Background(on ? t.Accent : t.SurfaceHover)
-                  .Border(on ? 0f : 1f, t.Border)
-                  .Justify(on ? Justify.End : Justify.Start);
+                pos = new AnimatedFloat(tree, value.Peek() ? 1f : 0f, AnimationSpec.Snappy);
+                Reactive.Reactive.OnCleanup(pos.Dispose);
+                Reactive.Reactive.NewEffect(() => pos.Set(value.Get() ? 1f : 0f));
+                Reactive.Reactive.NewEffect(() =>
+                {
+                    pos.Get();
+                    track.MarkPaintDirty();
+                });
+            }
+        });
+
+        track.BindStyle(el =>
+        {
+            Theme t = ThemeOf(el);
+            bool on = value.Get();
+            el.Background(on ? t.Accent : t.SurfaceHover)
+              .Border(on ? 0f : 1f, t.Border);
+        })
+        .OnCustomPaint((scene, el, scale, opacity) =>
+        {
+            float p = Math.Clamp(pos?.Peek() ?? (value.Peek() ? 1f : 0f), 0f, 1f);
+            Rect r = el.LayoutRect;
+            float thumbSize = 18f;
+            float travel = MathF.Max(0f, r.W - thumbSize - 6f);
+            float tx = r.X + 3f + travel * p;
+            float ty = r.Y + (r.H - thumbSize) * 0.5f;
+            var thumbRect = new Rect(tx * scale, ty * scale, thumbSize * scale, thumbSize * scale);
+            var thumbRadii = new System.Numerics.Vector4(thumbSize * 0.5f * scale);
+            scene.Ops.Add(new Luno.Scene.Op
+            {
+                Kind = Luno.Scene.OpKind.Shadow,
+                Rect = new Rect(thumbRect.X, thumbRect.Y + 1f * scale, thumbRect.W, thumbRect.H),
+                Radii = thumbRadii,
+                Blur = 3f * scale,
+                Color = new Color(0, 0, 0, 80),
+                Cast = thumbRect,
+                CastRadii = thumbRadii,
+                Opacity = opacity,
             });
+            scene.Ops.Add(new Luno.Scene.Op
+            {
+                Kind = Luno.Scene.OpKind.Fill,
+                Rect = thumbRect,
+                Radii = thumbRadii,
+                Color = new Color(255, 255, 255, 255),
+                Opacity = opacity,
+            });
+        });
 
         Element container = string.IsNullOrEmpty(label)
             ? Row(track)
@@ -243,6 +318,7 @@ public static class Views
             .FlexShrink(0f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
+            .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
@@ -361,22 +437,41 @@ public static class Views
         return host;
     }
 
-    /// <summary>Horizontal progress bar displaying a reactive fraction in [0, 1].</summary>
+    /// <summary>Horizontal progress bar displaying a spring-smoothed reactive fraction in [0, 1].</summary>
     public static Element ProgressBar(Func<float> fraction, float height = 8f)
     {
-        return Box()
+        AnimatedFloat? animated = null;
+        Element bar = Box()
             .Height(height)
-            .Radius(height * 0.5f)
+            .Radius(height * 0.5f);
+
+        bar.RunInScope(scope =>
+        {
+            _ = scope;
+            if (bar.Tree is { } tree)
+            {
+                float initial = Math.Clamp(Reactive.Reactive.Untrack(fraction), 0f, 1f);
+                animated = new AnimatedFloat(tree, initial, AnimationSpec.Smooth);
+                Reactive.Reactive.OnCleanup(animated.Dispose);
+                Reactive.Reactive.NewEffect(() => animated.Set(Math.Clamp(fraction(), 0f, 1f)));
+                Reactive.Reactive.NewEffect(() =>
+                {
+                    animated.Get();
+                    bar.MarkPaintDirty();
+                });
+            }
+        });
+
+        return bar
             .BindStyle(el =>
             {
-                _ = fraction();
                 _ = ThemeOf(el);
                 el.MarkPaintDirty();
             })
             .OnCustomPaint((scene, el, scale, opacity) =>
             {
                 Theme t = el.Tree?.Theme.Peek() ?? Theme.Dark;
-                float f = Math.Clamp(Reactive.Reactive.Untrack(fraction), 0f, 1f);
+                float f = Math.Clamp(animated?.Peek() ?? Reactive.Reactive.Untrack(fraction), 0f, 1f);
                 Rect r = el.LayoutRect;
                 var radii = new System.Numerics.Vector4(r.H * 0.5f * scale);
                 scene.Ops.Add(new Luno.Scene.Op
@@ -433,6 +528,7 @@ public static class Views
                 .FlexShrink(0f)
                 .Cursor(Cursor.Pointer)
                 .Focusable(true)
+                .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
                 .OnClick(() => activeIndex.Set(idx))
                 .BindStyle(el =>
                 {

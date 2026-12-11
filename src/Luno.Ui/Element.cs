@@ -63,6 +63,7 @@ public sealed class Element
 
     internal DirtyFlags Dirty = DirtyFlags.Layout | DirtyFlags.Paint;
     internal Owner? OwnedScope;
+    internal ElementTransitionState? TransitionState;
 
     // Cached text layout for Text elements (invalidated when text/style/width changes).
     internal TextLayout? CachedTextLayout;
@@ -88,6 +89,7 @@ public sealed class Element
     public Style? PressedStyle { get; private set; }
     public Style? FocusedStyle { get; private set; }
     public Style? DisabledStyle { get; private set; }
+    public Style? EnterStyle { get; private set; }
 
     /// <summary>Computed bounding box in window DIP coordinates after layout.</summary>
     public Rect LayoutRect { get; internal set; }
@@ -240,6 +242,7 @@ public sealed class Element
     {
         if (_tree is not null)
         {
+            TransitionState?.Detach(_tree);
             _tree.OnElementDetached(this);
         }
         _tree = null;
@@ -352,6 +355,22 @@ public sealed class Element
     }
     public Element ClearShadow() { Style.Shadow = null; MarkPaintDirty(); return this; }
     public Element Opacity(float opacity) { Style.Opacity = opacity; MarkPaintDirty(); return this; }
+    public Element Translate(float x, float y) { Style.TranslateX = x; Style.TranslateY = y; MarkPaintDirty(); return this; }
+    public Element Scale(float scale) { Style.Scale = scale; MarkPaintDirty(); return this; }
+    public Element Transition(StyleTransition transition) { Style.Transition = transition; MarkPaintDirty(); return this; }
+    public Element Transition(AnimationSpec spec, TransitionProperties properties = TransitionProperties.All)
+    {
+        Style.Transition = new StyleTransition(spec, properties);
+        MarkPaintDirty();
+        return this;
+    }
+    public Element Enter(Action<Style> configure)
+    {
+        EnterStyle ??= new Style();
+        configure(EnterStyle);
+        MarkPaintDirty();
+        return this;
+    }
     public Element Cursor(Cursor cursor) { Style.Cursor = cursor; return this; }
     public Element Focusable(bool focusable = true) { IsFocusable = focusable; IsInteractive = true; return this; }
     public Element Scrollable() { Style.Overflow = Luno.Ui.Overflow.Scroll; MarkLayoutDirty(); return this; }

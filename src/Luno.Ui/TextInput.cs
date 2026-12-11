@@ -26,6 +26,10 @@ internal sealed class TextInputController
     private int _compCaret;
     private float _scrollX;
 
+    private bool _caretVisible = true;
+    private int _blinkTimerId;
+    private const double BlinkIntervalSeconds = 0.53;
+
     private TextLayout? _layout;
     private string? _layoutText;
     private TextStyle _layoutStyle;
@@ -56,6 +60,7 @@ internal sealed class TextInputController
           .Height(38f)
           .Padding(8f, 12f)
           .Radius(10f)
+          .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
           .OnPointerDown(HandlePointerDown)
           .OnPointerMove(HandlePointerMove)
           .OnKeyDown(HandleKeyDown)
@@ -198,12 +203,55 @@ internal sealed class TextInputController
 
     private void HandleFocusChanged(bool focused)
     {
-        if (!focused && _composition.Length > 0)
+        if (focused)
         {
-            _composition = string.Empty;
-            _compCaret = 0;
+            ResetCaretBlink();
+        }
+        else
+        {
+            StopCaretBlink();
+            if (_composition.Length > 0)
+            {
+                _composition = string.Empty;
+                _compCaret = 0;
+            }
         }
         _el.MarkPaintDirty();
+    }
+
+    private void ResetCaretBlink()
+    {
+        _caretVisible = true;
+        if (_el.Tree is not { } tree) return;
+        tree.Clock.CancelTimer(_blinkTimerId);
+        _blinkTimerId = 0;
+        if (_el.IsFocused && !_el.IsDisabled)
+        {
+            _blinkTimerId = tree.Clock.ScheduleAfter(BlinkIntervalSeconds, OnBlinkTick);
+        }
+    }
+
+    private void StopCaretBlink()
+    {
+        if (_el.Tree is { } tree && _blinkTimerId != 0)
+        {
+            tree.Clock.CancelTimer(_blinkTimerId);
+        }
+        _blinkTimerId = 0;
+        _caretVisible = true;
+    }
+
+    private void OnBlinkTick()
+    {
+        _blinkTimerId = 0;
+        if (!_el.IsFocused || _el.IsDisabled || _el.Tree is not { } tree)
+        {
+            _caretVisible = true;
+            return;
+        }
+        _caretVisible = _composition.Length > 0 || !_caretVisible;
+        _el.MarkPaintDirty();
+        _blinkTimerId = tree.Clock.ScheduleAfter(BlinkIntervalSeconds, OnBlinkTick);
     }
 
     private void HandlePointerDown(PointerEvent e)
@@ -238,6 +286,7 @@ internal sealed class TextInputController
         }
 
         EnsureCaretVisible(tl, _caret);
+        ResetCaretBlink();
         _el.MarkPaintDirty();
     }
 
@@ -252,6 +301,7 @@ internal sealed class TextInputController
         float textY = innerY + MathF.Max(0f, (innerH - tl.Height) * 0.5f);
         _caret = tl.HitTest(e.X - innerX + _scrollX, e.Y - textY);
         EnsureCaretVisible(tl, _caret);
+        ResetCaretBlink();
         _el.MarkPaintDirty();
     }
 
@@ -260,6 +310,7 @@ internal sealed class TextInputController
         _composition = string.Empty;
         _compCaret = 0;
         InsertAtSelection(SanitizeSingleLine(text));
+        ResetCaretBlink();
     }
 
     private void HandleTextComposition(string text, int caret)
@@ -268,6 +319,7 @@ internal sealed class TextInputController
         _compCaret = Math.Clamp(caret, 0, text.Length);
         string display = BuildDisplayText(out _, out _, out int visualCaret);
         EnsureCaretVisible(EnsureLayout(display), visualCaret);
+        ResetCaretBlink();
         _el.MarkPaintDirty();
     }
 
@@ -277,6 +329,7 @@ internal sealed class TextInputController
         bool shift = (e.Mods & Modifiers.Shift) != 0;
         string raw = _value.Peek() ?? string.Empty;
         TextLayout? tl = EnsureLayout(_isPassword ? new string('•', raw.Length) : raw);
+        ResetCaretBlink();
 
         // If IME is actively composing, let Escape cancel; other editing keys clear composition if passed through.
         if (_composition.Length > 0)
@@ -543,8 +596,8 @@ internal sealed class TextInputController
                 ts.Paint(scene, tl, textX, textY, scale, ApplyOpacity(textColor, opacity));
             }
 
-            // 4. Caret beam
-            if (el.IsFocused && !el.IsDisabled)
+            // 4. Caret beam (blinks on 530ms timer when focused and idle)
+            if (el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))
             {
                 CaretInfo ci = tl.CaretAt(visualCaret);
                 float caretH = ci.Height > 0f ? ci.Height : MathF.Min(innerH, 18f);

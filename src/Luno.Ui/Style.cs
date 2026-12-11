@@ -109,6 +109,10 @@ public sealed class Style
     public BoxShadow? Shadow { get; set; }
     public float? Opacity { get; set; }
     public Cursor? Cursor { get; set; }
+    public float? TranslateX { get; set; }
+    public float? TranslateY { get; set; }
+    public float? Scale { get; set; }
+    public StyleTransition? Transition { get; set; }
 
     // Typography (inherited down the element tree when unset)
     public string? FontFamily { get; set; }
@@ -149,6 +153,10 @@ public sealed class Style
         Shadow = Shadow,
         Opacity = Opacity,
         Cursor = Cursor,
+        TranslateX = TranslateX,
+        TranslateY = TranslateY,
+        Scale = Scale,
+        Transition = Transition,
         FontFamily = FontFamily,
         FontSize = FontSize,
         FontWeight = FontWeight,
@@ -190,6 +198,10 @@ public sealed class Style
         if (overlay.Shadow is { } sh) Shadow = sh;
         if (overlay.Opacity is { } op) Opacity = op;
         if (overlay.Cursor is { } cur) Cursor = cur;
+        if (overlay.TranslateX is { } tx) TranslateX = tx;
+        if (overlay.TranslateY is { } ty) TranslateY = ty;
+        if (overlay.Scale is { } sc) Scale = sc;
+        if (overlay.Transition is { } tr) Transition = tr;
         if (overlay.FontFamily is not null) FontFamily = overlay.FontFamily;
         if (overlay.FontSize is { } fz) FontSize = fz;
         if (overlay.FontWeight is { } fw) FontWeight = fw;

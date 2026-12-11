@@ -231,9 +231,14 @@ M0 里没做、排到后面里程碑的：
   - `TextInput.cs`：单行文本与密码输入框，支持中文输入法行内组合下划线与候选窗定位、光标、鼠标单击/双击选词/三击全选/拖拽选区、方向键/`Home`/`End`/`Ctrl` 词跳转、`Ctrl+A/C/X/V` 剪贴板、占位符与超长自动水平滚动。
   - 核心控件补齐：`ScrollView`、`Switch`、`Slider`（拖拽 + 方向键）、`ProgressBar`、`Tabs` 与带键复用/自动销毁移除项副作用的 `Views.ForEach`。
 - **`examples/Luno.Example`**：完整多标签页桌面示例（任务清单 + 中文输入法文本框 + `ScrollView`/`ForEach`、控件与系统剪贴板页、Oklab 渐变/阴影/排版与深浅色主题切换页，默认 Vulkan，支持 `--cpu` 与 `--demo`）。
-- **测试扩展**：`Luno.Ui.Tests` 扩至 11 项（覆盖中文 IME 组合提交、选区与剪贴板、Tab 焦点、滚动命中、Slider/Tabs、`ForEach` 键复用与销毁）；`Luno.Windows.Tests` 扩至 10 项（新增 Win32 Unicode 剪贴板往返实测）。
+- **测试扩展**：`Luno.Ui.Tests` 扩至 15 项（覆盖中文 IME 组合提交、选区与剪贴板、Tab 焦点、滚动命中、Slider/Tabs、`ForEach` 键复用与销毁、弹簧动画超调/打断/静止归零、Oklab 颜色插值、`StyleTransition`/`EnterStyle`/`ReduceMotion` 与 530ms 光标闪烁）；`Luno.Windows.Tests` 扩至 10 项（新增 Win32 Unicode 剪贴板往返实测）。
+- **动画模块（`Luno.Ui/Animation`）**：
+  - `AnimationCurve.cs`：`Easing`（`Linear`/`EaseIn`/`EaseOut`/`EaseInOut`/三次贝塞尔）、`Spring`（`Snappy`/`Smooth`/`Bouncy`/`Gentle` 阻尼弹簧，打断保留速度）、`AnimationSpec` 与 Oklab 颜色插值（`ColorLerp.Oklab`）。
+  - `FrameClock.cs`：按需帧时钟与定时重绘调度器（动画运行期满帧驱动，光标闪烁走 530ms 单次唤醒，静止回 0 重绘；支持无头单测手动 `AdvanceTime`）。
+  - `AnimatedValue.cs`：响应式 `AnimatedFloat` / `AnimatedColor`（`Views.AnimateFloat` / `Views.AnimateColor`）。
+  - `Transition.cs`：声明式 `StyleTransition` 与 `EnterStyle`（背景/边框/文字色、透明度、圆角、`Translate`/`Scale` 过渡，尊重 `ReduceMotion`），已接入 `Button`/`PrimaryButton`（按压缩放）、`Checkbox`、`Switch`（弹簧滑块）、`ProgressBar`（弹簧进度）、`Tabs`、`TextInput`（530ms 光标闪烁）以及 `Luno.Example` 弹簧演示页。
 
 验证结果（RTX 5070 Ti）：
 
-- 全部 8 套测试 **189 项全过**（`tools/verify/test.ps1`，0 警告 0 错误）。
-- `Luno.Example` NativeAOT（`win-x64`，单文件 **2.43 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo`（含中文 IME 组合提交与三标签页 + 深浅色主题切换，按需仅绘 5 帧），经 `tools/verify/shot.ps1` 实时 Vulkan 窗口截图与三页 PNG 目视核对通过。
+- 全部 8 套测试 **193 项全过**（`tools/verify/test.ps1`，0 警告 0 错误）。
+- `Luno.Example` NativeAOT（`win-x64`，单文件 **2.46 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo`（含中文 IME 组合提交、三标签页与弹簧动画演示、深浅色主题切换），经 `tools/verify/shot.ps1` 实时 Vulkan 窗口截图与三页 PNG 目视核对通过。

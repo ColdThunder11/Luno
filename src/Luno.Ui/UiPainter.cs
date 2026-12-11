@@ -25,10 +25,10 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         scene.Scale = scale;
         scene.Background = clearColor;
 
-        PaintElement(scene, root, scale, parentOpacity: 1f, rootText);
+        PaintElement(scene, root, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText);
     }
 
-    private void PaintElement(Scene.Scene scene, Element el, float scale, float parentOpacity, InheritedText inherited)
+    private void PaintElement(Scene.Scene scene, Element el, float scale, float parentOpacity, float offsetX, float offsetY, InheritedText inherited)
     {
         el.Dirty &= ~(DirtyFlags.Paint | DirtyFlags.SubtreePaint);
         if (!el.IsVisible) return;
@@ -43,19 +43,77 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                     ? el.HoverStyle
                     : null;
 
-        float localOpacity = stateOverlay?.Opacity ?? focusOverlay?.Opacity ?? baseStyle.Opacity ?? (el.IsDisabled ? 0.52f : 1f);
-        float opacity = Math.Clamp(parentOpacity * localOpacity, 0f, 1f);
-        if (opacity <= 0.001f) return;
-
+        float targetOpacity = stateOverlay?.Opacity ?? focusOverlay?.Opacity ?? baseStyle.Opacity ?? (el.IsDisabled ? 0.52f : 1f);
         InheritedText textProps = inherited.Resolve(baseStyle);
         if (focusOverlay is not null) textProps = textProps.Resolve(focusOverlay);
         if (stateOverlay is not null) textProps = textProps.Resolve(stateOverlay);
 
-        Rect dipRect = el.LayoutRect;
-        if (dipRect.W <= 0f || dipRect.H <= 0f) return;
+        Color targetBg = stateOverlay?.Background ?? focusOverlay?.Background ?? baseStyle.Background ?? default;
+        Color targetBorderColor = stateOverlay?.BorderColor ?? focusOverlay?.BorderColor ?? baseStyle.BorderColor ?? default;
+        CornerRadius baseRadius = stateOverlay?.Radius ?? focusOverlay?.Radius ?? baseStyle.Radius ?? CornerRadius.Zero;
+        float targetTx = stateOverlay?.TranslateX ?? focusOverlay?.TranslateX ?? baseStyle.TranslateX ?? 0f;
+        float targetTy = stateOverlay?.TranslateY ?? focusOverlay?.TranslateY ?? baseStyle.TranslateY ?? 0f;
+        float targetScale = stateOverlay?.Scale ?? focusOverlay?.Scale ?? baseStyle.Scale ?? 1f;
+
+        var visuals = new ResolvedVisuals
+        {
+            Background = targetBg,
+            BorderColor = targetBorderColor,
+            TextColor = textProps.Color,
+            Opacity = targetOpacity,
+            Radius = baseRadius.TopLeft,
+            TranslateX = targetTx,
+            TranslateY = targetTy,
+            Scale = targetScale,
+        };
+
+        if (baseStyle.Transition is { } transition)
+        {
+            ResolvedVisuals? enter = null;
+            if (el.TransitionState is null && el.EnterStyle is { } es)
+            {
+                enter = new ResolvedVisuals
+                {
+                    Background = es.Background ?? visuals.Background,
+                    BorderColor = es.BorderColor ?? visuals.BorderColor,
+                    TextColor = es.TextColor ?? visuals.TextColor,
+                    Opacity = es.Opacity ?? visuals.Opacity,
+                    Radius = es.Radius?.TopLeft ?? visuals.Radius,
+                    TranslateX = es.TranslateX ?? visuals.TranslateX,
+                    TranslateY = es.TranslateY ?? visuals.TranslateY,
+                    Scale = es.Scale ?? visuals.Scale,
+                };
+            }
+            el.TransitionState ??= new ElementTransitionState(el);
+            visuals = el.TransitionState.Resolve(in visuals, in transition, enter, el.Tree);
+        }
+
+        float opacity = Math.Clamp(parentOpacity * visuals.Opacity, 0f, 1f);
+        if (opacity <= 0.001f) return;
+
+        textProps = textProps with { Color = visuals.TextColor };
+
+        Rect layoutRect = el.LayoutRect;
+        if (layoutRect.W <= 0f || layoutRect.H <= 0f) return;
+
+        float totalOffX = offsetX + visuals.TranslateX;
+        float totalOffY = offsetY + visuals.TranslateY;
+        var dipRect = new Rect(layoutRect.X + totalOffX, layoutRect.Y + totalOffY, layoutRect.W, layoutRect.H);
+        if (MathF.Abs(visuals.Scale - 1f) > 1e-4f)
+        {
+            float scaledW = dipRect.W * visuals.Scale;
+            float scaledH = dipRect.H * visuals.Scale;
+            dipRect = new Rect(
+                dipRect.X + (dipRect.W - scaledW) * 0.5f,
+                dipRect.Y + (dipRect.H - scaledH) * 0.5f,
+                scaledW,
+                scaledH);
+        }
 
         var pxRect = new Rect(dipRect.X * scale, dipRect.Y * scale, dipRect.W * scale, dipRect.H * scale);
-        CornerRadius radius = stateOverlay?.Radius ?? focusOverlay?.Radius ?? baseStyle.Radius ?? CornerRadius.Zero;
+        CornerRadius radius = MathF.Abs(visuals.Radius - baseRadius.TopLeft) > 0.05f
+            ? CornerRadius.All(visuals.Radius, baseRadius.Continuous)
+            : baseRadius;
         Vector4 radiiPx = radius.ToVector4(scale);
 
         // 1. Box shadow (outer)
@@ -83,10 +141,10 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
 
         // 2. Background fill and/or border
-        Color bg = stateOverlay?.Background ?? focusOverlay?.Background ?? baseStyle.Background ?? default;
+        Color bg = visuals.Background;
         GradientFill? grad = stateOverlay?.Gradient ?? focusOverlay?.Gradient ?? baseStyle.Gradient;
         float borderW = stateOverlay?.BorderWidth ?? focusOverlay?.BorderWidth ?? baseStyle.BorderWidth ?? 0f;
-        Color borderColor = stateOverlay?.BorderColor ?? focusOverlay?.BorderColor ?? baseStyle.BorderColor ?? default;
+        Color borderColor = visuals.BorderColor;
 
         bool hasFill = grad.HasValue || bg.A > 0;
         bool hasBorder = borderW > 0f && borderColor.A > 0;
@@ -175,7 +233,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         {
             for (int i = 0; i < el.Children.Count; i++)
             {
-                PaintElement(scene, el.Children[i], scale, opacity, textProps);
+                PaintElement(scene, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps);
             }
         }
 
