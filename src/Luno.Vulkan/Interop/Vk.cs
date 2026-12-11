@@ -254,6 +254,15 @@ internal static class Vk
     /// <summary>VkSampleCountFlagBits.</summary>
     public const uint SampleCount1 = 1;
 
+    /// <summary>VkImageType / VkImageViewType / VkImageTiling / VkImageAspectFlagBits.</summary>
+    public const uint ImageType2D = 1;
+    public const uint ImageViewType2D = 1;
+    public const uint ImageTilingOptimal = 0;
+    public const uint ImageAspectColor = 1;
+
+    /// <summary>VkFenceCreateFlagBits.</summary>
+    public const uint FenceCreateSignaled = 1;
+
     /// <summary>VkPresentModeKHR values.</summary>
     internal static class PresentMode
     {

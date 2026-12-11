@@ -33,7 +33,7 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 | `Luno.Windows` | Win32 窗口、输入、输入法，以及 DirectWrite 引擎 | `internal/windows`、`dwrite_windows.go` |
 | `Luno.Ui` | 元素树、样式、布局、控件 | `ui` |
 | `Luno` | 应用入口 | 根包 |
-| `tools/Luno.ShaderBuild` | 开发期调用 Vulkan SDK 的 `glslc` 将 GLSL 4.50 编译成 SPIR-V；产物字节码提交入库，保证无 SDK 环境可正常构建与 NativeAOT 发布 | `vulkan/gen.go` |
+| `tools/Luno.ShaderBuild` | 开发期调用 Vulkan SDK 的 `glslangValidator` 将 GLSL 4.50 编译成 SPIR-V（`fragmentDual` 用 Myers 词级差分压缩）；产物 `.spv`/`.delta` 提交入库并嵌入程序集，保证无 SDK 环境可正常构建与 NativeAOT 发布 | `vulkan/gen.go` |
 | `tools/verify` | 核对工具：批量跑测试（`test.ps1`）；截取窗口画面（`shot.ps1`）；让 C 编译器打印 Vulkan 结构体布局（`vklayout.c`） | 无 |
 
 依赖方向自上而下：`Luno.Ui` 只引用接口和算法库，不引用任何平台实现；
@@ -86,7 +86,7 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | 里程碑 | 内容 | 验收 | 状态 |
 |---|---|---|---|
 | M0 | 解决方案骨架、Win32 窗口、Vulkan 绑定 | NativeAOT 发布出的 exe 能开窗口并初始化 Vulkan | 完成 |
-| M1 | Vulkan 交换链上屏、Resize 同步、单张持久后备图、`Luno.ShaderBuild` 工具链与最小着色器管线 | Vulkan 交换链持续动画流畅，调整大小无闪烁无错误，NativeAOT 可运行 | 未开始 |
+| M1 | Vulkan 交换链上屏、Resize 同步、单张持久后备图、`Luno.ShaderBuild` 工具链与正式 `shader.glsl` 着色器管线 | Vulkan 交换链持续动画流畅，调整大小无闪烁无错误，NativeAOT 可运行 | 完成 |
 | M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 进行中（`Luno.Scene` 已完成） |
 | M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 未开始 |
 | M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 进行中（`Luno.Reactive` 已完成） |
@@ -150,4 +150,20 @@ M0 里没做、排到后面里程碑的：
 - `Luno.Reactive` 已完成，77 项测试全过。
 - `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
 - 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
-- 下一步严格聚焦 M1：搭建 `tools/Luno.ShaderBuild` 与 Windows Vulkan 交换链 + 单张持久后备图上屏链路。
+- 下一步严格聚焦 M2：实现 `Luno.Gpu`（实例与批次构建）、`Luno.Raster`（CPU 渲染器），并将 `Luno.Vulkan` 接入统一 `Scene` 渲染与逐像素对比测试。
+
+### M1
+
+交付：
+
+- `tools/Luno.ShaderBuild`：调用本机 `glslangValidator` 将 `shader.glsl` / `effect.glsl` 编译为 7 个 SPIR-V 模块（含 `fragmentDual` Myers 差分，80 KB → 2 KB），嵌入 `Luno.Vulkan` 并写入 SHA-256 校验码。
+- `Luno.Vulkan/Memory/DeviceAllocator.cs`：参照 MyGo 思路实现的 16 MiB 显存块 + first-fit 合并空闲链表分配器、`GpuImage` 布局屏障与帧环 `HostBuffer`。
+- `Luno.Vulkan/Swapchain/Win32Swapchain.cs`：Windows `VK_KHR_win32_surface` + 交换链（按交换链图索引管理呈现信号量、处理 `OUT_OF_DATE`/`SUBOPTIMAL`/最小化 0×0），搭配**单张持久离屏后备图像**拷贝上屏。
+- `Luno.Vulkan/VulkanSurfaceRenderer.cs` & `GpuInstance.cs`：基于 Dynamic Rendering 与正式 `shader.glsl` 的 224 字节实例化渲染管线（支持连续圆角、Oklab 线性渐变、边框、外阴影）。
+- `examples/Luno.Spike`：默认经 Vulkan 交换链渲染动画圆角卡片、阴影与边框（保留 `--cpu` 回退与 `--resize-test` 缩放测试）。
+- `tests/Luno.Vulkan.Tests`：新增 `M1Tests`（`GpuInstance` 布局、嵌入式 SPIR-V 与 SHA-256、Myers 差分、`MemoryBlock` 空闲合并），共 18 项测试全过。
+
+验证结果（RTX 5070 Ti，144 Hz）：
+
+- 全量 4 套测试 152 项全过（`tools/verify/test.ps1`）。
+- `Luno.Spike` 在 JIT 与 NativeAOT（`win-x64`）下均通过 `--resize-test` 缩放与连续动画验证（锁定 144 FPS），并通过 `tools/verify/shot.ps1` 截图目视核对。

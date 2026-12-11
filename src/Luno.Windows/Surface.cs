@@ -81,7 +81,7 @@ internal sealed unsafe class Surface : ISurface
     internal nint BackgroundBrush => _bgBrush;
 
     /// <summary>Tells that the content's first frame reached the surface.</summary>
-    internal void FirstFrame() => _drawn = true;
+    public void MarkPresented() => _drawn = true;
 
     /// <summary>Makes the surface fill the client area of its window.</summary>
     internal void Fit()
@@ -153,6 +153,7 @@ internal sealed unsafe class Surface : ISurface
             return;
         }
         _pixels = true;
+        _drawn = true;
         if (!_window.IsVisible)
         {
             // GDI draws nothing in a hidden window: the frame is painted as it shows (ShowDrawn).

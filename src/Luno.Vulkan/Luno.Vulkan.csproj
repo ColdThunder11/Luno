@@ -8,5 +8,17 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders\shader.glsl" LogicalName="Luno.Vulkan.Shaders.shader.glsl" />
+    <EmbeddedResource Include="Shaders\effect.glsl" LogicalName="Luno.Vulkan.Shaders.effect.glsl" />
+    <EmbeddedResource Include="Shaders\Compiled\vertex.spv" LogicalName="Luno.Vulkan.Shaders.vertex.spv" />
+    <EmbeddedResource Include="Shaders\Compiled\fragment.spv" LogicalName="Luno.Vulkan.Shaders.fragment.spv" />
+    <EmbeddedResource Include="Shaders\Compiled\fragment_dual.delta" LogicalName="Luno.Vulkan.Shaders.fragment_dual.delta" />
+    <EmbeddedResource Include="Shaders\Compiled\pass_vertex.spv" LogicalName="Luno.Vulkan.Shaders.pass_vertex.spv" />
+    <EmbeddedResource Include="Shaders\Compiled\down.spv" LogicalName="Luno.Vulkan.Shaders.down.spv" />
+    <EmbeddedResource Include="Shaders\Compiled\blur.spv" LogicalName="Luno.Vulkan.Shaders.blur.spv" />
+    <EmbeddedResource Include="Shaders\Compiled\effect_stub.spv" LogicalName="Luno.Vulkan.Shaders.effect_stub.spv" />
   </ItemGroup>
 </Project>

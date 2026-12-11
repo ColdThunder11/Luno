@@ -51,4 +51,8 @@ public interface ISurface : IDisposable
     /// <summary>Shows a frame drawn in memory: premultiplied BGRA rows of stride bytes,
     /// width × height device pixels. It is called while handling a Frame event.</summary>
     void PresentPixels(ReadOnlySpan<byte> pixels, int stride, int width, int height);
+
+    /// <summary>Notifies the surface that a GPU renderer has presented a frame,
+    /// allowing an initially cloaked window to reveal immediately without flashing.</summary>
+    void MarkPresented();
 }

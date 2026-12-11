@@ -23,6 +23,9 @@ internal static unsafe partial class Native
 
     [LibraryImport("vulkan-1.dll")]
     internal static partial void* vkGetInstanceProcAddr(nint instance, byte* name);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial nint GetModuleHandleW(char* moduleName);
 }
 
 /// <summary>Holds vulkan-1.dll and its global functions.</summary>
