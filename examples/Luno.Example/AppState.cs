@@ -23,6 +23,7 @@ internal sealed class AppState
     public Signal<string> RendererName { get; }
     public Signal<bool> DialogOpen { get; } = State(false);
     public Signal<bool> TaskbarProgressOn { get; } = State(false);
+    public Signal<bool> TrayVisible { get; } = State(true);
 
     // Tab 0: Todo list
     public Signal<List<TodoItem>> Todos { get; } = State(new List<TodoItem>
@@ -114,8 +115,18 @@ internal sealed class AppState
     {
         _badgeNum = (_badgeNum + 1) % 5;
         string label = _badgeNum == 0 ? string.Empty : _badgeNum == 4 ? "99+" : _badgeNum.ToString();
+        App.Tray?.SetBadge(label);
         App.Icon.SetBadge(label);
-        ClipStatus.Value = label.Length == 0 ? "已清除任务栏/Dock 角标" : $"已设置任务栏/Dock 角标：{label}";
+        ClipStatus.Value = label.Length == 0 ? "已清除托盘/状态栏角标" : $"已设置托盘/状态栏角标：{label}";
+    }
+
+    public void ToggleTrayVisible()
+    {
+        if (App.Tray is not { } tray) return;
+        bool next = !TrayVisible.Peek();
+        tray.Visible = next;
+        TrayVisible.Value = next;
+        ClipStatus.Value = next ? "已显示 Windows 托盘 / macOS 顶部状态栏图标" : "已隐藏 Windows 托盘 / macOS 顶部状态栏图标";
     }
 
     public void ToggleTaskbarProgress()

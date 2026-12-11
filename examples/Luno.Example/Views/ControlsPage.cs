@@ -52,8 +52,10 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
                     Button("应用内 Toast", () => window.Toast("这是一条应用内自动消失的 Toast 通知")),
                     Button("系统原生通知", SendNativeNotification)
                         .WithTooltip("发送 Windows Action Center / macOS 通知中心原生横幅"),
-                    Button("任务栏/Dock 角标", state.CycleAppBadge)
-                        .WithTooltip("循环设置 Windows 任务栏叠加角标 / macOS Dock 角标"),
+                    Button("托盘/状态栏角标", state.CycleAppBadge)
+                        .WithTooltip("循环设置 Windows 右下角托盘图标 / macOS 顶部状态栏角标"),
+                    Button(() => state.TrayVisible.Value ? "隐藏托盘图标" : "显示托盘图标", state.ToggleTrayVisible)
+                        .WithTooltip("动态显示或隐藏 Windows 托盘 / macOS 顶部状态栏图标"),
                     Button("任务栏/Dock 进度", state.ToggleTaskbarProgress)
                         .WithTooltip("按当前滑块百分比切换 Windows 任务栏 / macOS Dock 进度条"),
                     Button("打开文件...", PickFile)

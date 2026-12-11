@@ -48,6 +48,20 @@ internal static class Program
                     report.AppendLine($"backend: {App.Backend.Name}");
                     report.AppendLine($"runtime: {RuntimeInformation.FrameworkDescription}, {(RuntimeFeature.IsDynamicCodeSupported ? "JIT" : "NativeAOT")}");
                 })
+                .Tray(t => t
+                    .Tooltip("Luno Example · 后台托盘/状态栏图标")
+                    .Icon(state.BadgeImage)
+                    .OnClick(() =>
+                    {
+                        mainWin?.Native.Show();
+                        mainWin?.Toast("已通过托盘/状态栏图标唤起主窗口", ToastKind.Info);
+                    })
+                    .Menu(
+                        new TrayMenuItem("显示主窗口", () => mainWin?.Native.Show()),
+                        new TrayMenuItem("切换深色 / 浅色主题", () => mainWin?.ToggleTheme()),
+                        new TrayMenuItem("发送原生系统通知", () => App.Notify("Luno 托盘通知", "来自 Windows 托盘 / macOS 顶部状态栏菜单！")),
+                        TrayMenuItem.Separator,
+                        new TrayMenuItem("退出 Luno Example", App.Quit)))
                 .Window("Luno Example · 纯 C# 桌面 UI 框架完整示例", 840, 620, w => w
                     .Center()
                     .Theme(Theme.Dark)

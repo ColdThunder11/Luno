@@ -14,10 +14,49 @@ public interface IFileDialogs
     string? SaveFile(IWindow? owner = null, string title = "Save", string defaultFileName = "", string filter = "All Files (*.*)|*.*");
 }
 
-/// <summary>A desktop notification area (system tray) icon.</summary>
+/// <summary>An item in a native OS system tray (Windows) / menu bar (macOS) popup menu.</summary>
+public sealed record TrayMenuItem(
+    string Label,
+    Action? OnClick = null,
+    bool IsSeparator = false,
+    bool Enabled = true,
+    bool Checked = false)
+{
+    public static TrayMenuItem Separator { get; } = new(string.Empty, null, IsSeparator: true);
+}
+
+/// <summary>
+/// Unified background-resident status icon:
+/// Windows system tray (notification area, <c>Shell_NotifyIconW</c>) and
+/// macOS top menu bar (<c>NSStatusBar</c> / <c>NSStatusItem</c>).
+/// </summary>
 public interface ITrayIcon : IDisposable
 {
-    string Tooltip { set; }
+    /// <summary>Shows or hides the tray / menu-bar icon without destroying its state.</summary>
+    bool Visible { get; set; }
+
+    /// <summary>Hover tooltip displayed on Windows system tray and macOS menu bar.</summary>
+    string Tooltip { get; set; }
+
+    /// <summary>Optional short text displayed next to the icon on macOS menu bar (and combined into tooltip on Windows).</summary>
+    string Title { get; set; }
+
+    /// <summary>Raised on the main thread when the user left-clicks the tray / menu-bar icon.</summary>
+    event Action? Clicked;
+
+    /// <summary>Raised on the main thread when the user right-clicks the tray / menu-bar icon.</summary>
+    event Action? RightClicked;
+
+    /// <summary>Sets the icon image from straight RGBA8888 pixels (width × height × 4). Pass empty span to restore default.</summary>
+    void SetIcon(ReadOnlySpan<byte> rgbaPixels, int width, int height, bool templateOnMacOS = false);
+
+    /// <summary>Sets a short badge indicator (e.g. "3", "99+", "•") on the tray icon (Windows) or menu bar (macOS). Null/empty clears it.</summary>
+    void SetBadge(string? label);
+
+    /// <summary>Sets the native OS popup menu for the Windows tray icon and macOS menu-bar icon.</summary>
+    void SetMenu(params TrayMenuItem[] items);
+
+    /// <summary>Displays a balloon / system notification from this tray icon.</summary>
     void ShowBalloon(string title, string text);
 }
 

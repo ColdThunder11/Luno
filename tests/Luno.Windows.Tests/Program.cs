@@ -271,11 +271,16 @@ internal static class Program
             Assert.Equal(Niif.Warning | Niif.NoSound, Win32NotificationCenter.MapInfoFlags(NotificationIcon.Warning, silent: true), "warning + silent flags ");
             Assert.Equal(Niif.Error, Win32NotificationCenter.MapInfoFlags(NotificationIcon.Error, silent: false), "error flags ");
 
-            // Verify badge rendering and native 32-bit alpha HICON creation/destruction on Windows.
+            // Verify badge rendering, tray badge compositing, and native 32-bit alpha HICON creation/destruction on Windows.
             byte[] badge = Win32AppIcon.RenderBadgeRgba("3", 24);
             Assert.Equal(24 * 24 * 4, badge.Length, "badge RGBA byte length ");
             Assert.True(badge.Any(b => b == 235), "badge red circle rendered");
-            nint hIcon = Win32AppIcon.CreateAlphaIconFromRgba(badge, 24, 24, 24);
+            byte[] baseIcon = new byte[16 * 16 * 4];
+            for (int i = 0; i < baseIcon.Length; i += 4) { baseIcon[i] = 64; baseIcon[i + 1] = 132; baseIcon[i + 2] = 255; baseIcon[i + 3] = 255; }
+            byte[] composited = Win32TrayIcon.CompositeIconWithBadge(baseIcon, 16, 16, "5", 32);
+            Assert.Equal(32 * 32 * 4, composited.Length, "composited tray icon RGBA length ");
+            Assert.True(composited.Any(b => b == 235), "composited tray icon includes red badge");
+            nint hIcon = Win32AppIcon.CreateAlphaIconFromRgba(composited, 32, 32, 32);
             Assert.True(hIcon != 0, "native 32-bit alpha HICON created");
             Assert.True(Win32.DestroyIcon(hIcon) != 0, "HICON destroyed cleanly");
         });

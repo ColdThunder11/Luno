@@ -110,6 +110,21 @@ internal static unsafe partial class Win32
     internal static partial int SetForegroundWindow(nint hwnd);
 
     [LibraryImport("user32.dll")]
+    internal static partial int GetCursorPos(POINT* point);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint CreatePopupMenu();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int AppendMenuW(nint hMenu, uint uFlags, nuint uIDNewItem, char* lpNewItem);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint TrackPopupMenuEx(nint hMenu, uint uFlags, int x, int y, nint hwnd, void* lptpm);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int DestroyMenu(nint hMenu);
+
+    [LibraryImport("user32.dll")]
     internal static partial int InvalidateRect(nint hwnd, RECT* rect, int erase);
 
     [LibraryImport("user32.dll")]

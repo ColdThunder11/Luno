@@ -99,6 +99,10 @@ internal static class Program
             using var macBackend = new MacOSBackend();
             Assert.True(macBackend.AppIcon is not null, "macOS AppIcon (Dock) available");
             Assert.True(macBackend.Notifications is not null, "macOS Notifications available");
+            Assert.Equal("", MacOSTrayIcon.FormatMenuBarTitle("", "", hasImage: true, "Luno"), "icon-only menu bar title ");
+            Assert.Equal(" 3", MacOSTrayIcon.FormatMenuBarTitle("", "3", hasImage: true, "Luno"), "icon + badge menu bar title ");
+            Assert.Equal(" Luno (99+)", MacOSTrayIcon.FormatMenuBarTitle("Luno", "99+", hasImage: true, "Tip"), "icon + title + badge ");
+            Assert.Equal("Lu", MacOSTrayIcon.FormatMenuBarTitle("", "", hasImage: false, "Luno"), "fallback 2-char title ");
         });
 
         if (OperatingSystem.IsMacOS())

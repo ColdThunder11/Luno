@@ -78,6 +78,14 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
 
     internal void RemoveTrayIcon(uint id) => _trayIcons.Remove(id);
 
+    internal void ReapplyTrayIcons()
+    {
+        foreach (Win32TrayIcon tray in _trayIcons.Values)
+        {
+            tray.ReapplyAfterExplorerRestart();
+        }
+    }
+
     public void Init(AppHandler handler, AppOptions options)
     {
         _handler = handler;

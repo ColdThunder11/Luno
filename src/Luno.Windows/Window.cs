@@ -427,6 +427,7 @@ internal sealed unsafe class Window : IWindow
         if (message != 0 && message == _backend.TaskbarButtonCreatedMsg)
         {
             _backend.ActiveAppIcon?.ApplyToWindow(Hwnd);
+            _backend.ReapplyTrayIcons();
             result = 0;
             return true;
         }

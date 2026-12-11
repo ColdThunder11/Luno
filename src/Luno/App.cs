@@ -34,8 +34,11 @@ public static class App
     /// <summary>Native OS system notification center.</summary>
     public static INotificationCenter Notifications => Backend.Notifications;
 
-    /// <summary>Unified Windows taskbar icon / macOS Dock icon controller (custom icon, badge, progress, attention).</summary>
+    /// <summary>Unified Windows taskbar button / macOS Dock icon controller.</summary>
     public static IAppIcon Icon => Backend.AppIcon;
+
+    /// <summary>Primary background-resident system tray icon (Windows) / top menu-bar icon (macOS), when configured via <see cref="AppBuilder.Tray"/>.</summary>
+    public static ITrayIcon? Tray { get; internal set; }
 
     /// <summary>Convenience helper that sends a native OS system notification.</summary>
     public static bool Notify(string title, string body, NotificationIcon icon = NotificationIcon.Info, bool silent = false, string? id = null) =>

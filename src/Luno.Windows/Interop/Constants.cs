@@ -9,6 +9,7 @@ namespace Luno.Windows.Interop;
 /// <summary>Window messages.</summary>
 internal static class Msg
 {
+    public const uint Null = 0x0000;
     public const uint Destroy = 0x0002;
     public const uint Move = 0x0003;
     public const uint Size = 0x0005;
@@ -44,8 +45,10 @@ internal static class Msg
     public const uint MouseMove = 0x0200;
     public const uint LButtonDown = 0x0201;
     public const uint LButtonUp = 0x0202;
+    public const uint LButtonDblClk = 0x0203;
     public const uint RButtonDown = 0x0204;
     public const uint RButtonUp = 0x0205;
+    public const uint ContextMenu = 0x007B;
     public const uint MButtonDown = 0x0207;
     public const uint MButtonUp = 0x0208;
     public const uint MouseWheel = 0x020A;
@@ -132,6 +135,21 @@ internal static class Flashw
     public const uint All = Caption | Tray;
     public const uint Timer = 0x00000004;
     public const uint TimerNoFg = 0x0000000C;
+}
+
+internal static class Mf
+{
+    public const uint String = 0x00000000;
+    public const uint Grayed = 0x00000001;
+    public const uint Checked = 0x00000008;
+    public const uint Separator = 0x00000800;
+}
+
+internal static class Tpm
+{
+    public const uint RightButton = 0x0002;
+    public const uint Nonotify = 0x0080;
+    public const uint ReturnCmd = 0x0100;
 }
 
 internal static class Tbpf

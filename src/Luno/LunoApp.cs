@@ -209,11 +209,49 @@ public sealed class WindowBuilder
     }
 }
 
+/// <summary>Fluent builder configuring a background-resident tray icon (Windows system tray / macOS top menu bar).</summary>
+public sealed class TrayBuilder
+{
+    private string _tooltip = string.Empty;
+    private string _title = string.Empty;
+    private string? _badge;
+    private Scene.Image? _icon;
+    private bool _templateOnMacOS;
+    private Action? _onClick;
+    private Action? _onRightClick;
+    private TrayMenuItem[] _menu = [];
+    private Action<ITrayIcon>? _onCreated;
+
+    public TrayBuilder Tooltip(string tooltip) { _tooltip = tooltip; return this; }
+    public TrayBuilder Title(string title) { _title = title; return this; }
+    public TrayBuilder Badge(string? label) { _badge = label; return this; }
+    public TrayBuilder Icon(Scene.Image image, bool templateOnMacOS = false) { _icon = image; _templateOnMacOS = templateOnMacOS; return this; }
+    public TrayBuilder OnClick(Action handler) { _onClick += handler; return this; }
+    public TrayBuilder OnRightClick(Action handler) { _onRightClick += handler; return this; }
+    public TrayBuilder Menu(params TrayMenuItem[] items) { _menu = items; return this; }
+    public TrayBuilder OnCreated(Action<ITrayIcon> handler) { _onCreated += handler; return this; }
+
+    internal ITrayIcon Create()
+    {
+        ITrayIcon tray = App.CreateTrayIcon(_tooltip, _onClick, _onRightClick);
+        if (!string.IsNullOrEmpty(_title)) tray.Title = _title;
+        if (_icon is { Pix: { Length: > 0 } pix } img)
+        {
+            tray.SetIcon(pix, img.W, img.H, _templateOnMacOS);
+        }
+        if (!string.IsNullOrEmpty(_badge)) tray.SetBadge(_badge);
+        if (_menu.Length > 0) tray.SetMenu(_menu);
+        _onCreated?.Invoke(tray);
+        return tray;
+    }
+}
+
 /// <summary>Fluent builder configuring a Luno desktop application.</summary>
 public sealed class AppBuilder
 {
     private readonly AppOptions _options = new();
     private readonly List<WindowBuilder> _windows = [];
+    private readonly List<TrayBuilder> _trays = [];
     private Action? _onReady;
 
     public AppBuilder Name(string name) { _options.Name = name; return this; }
@@ -221,6 +259,14 @@ public sealed class AppBuilder
     public AppBuilder OnReady(Action handler)
     {
         _onReady += handler;
+        return this;
+    }
+
+    public AppBuilder Tray(Action<TrayBuilder> configure)
+    {
+        var tb = new TrayBuilder();
+        configure(tb);
+        _trays.Add(tb);
         return this;
     }
 
@@ -244,6 +290,11 @@ public sealed class AppBuilder
     internal void Start()
     {
         _onReady?.Invoke();
+        foreach (TrayBuilder tb in _trays)
+        {
+            ITrayIcon tray = tb.Create();
+            App.Tray ??= tray;
+        }
         foreach (WindowBuilder wb in _windows)
         {
             wb.CreateAndShow();
