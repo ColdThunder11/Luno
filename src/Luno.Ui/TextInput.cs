@@ -76,6 +76,7 @@ internal sealed class TextInputController
             string cur = value.Get() ?? string.Empty;
             if (_caret > cur.Length) _caret = cur.Length;
             if (_anchor > cur.Length) _anchor = cur.Length;
+            if (cur.Length == 0) _scrollX = 0f;
             Theme t = e.Tree?.Theme.Get() ?? Theme.Dark;
             e.Background(t.Surface)
              .Border(1.5f, t.Border)
@@ -325,7 +326,8 @@ internal sealed class TextInputController
 
     private void HandleKeyDown(KeyEvent e)
     {
-        bool ctrl = (e.Mods & Modifiers.Ctrl) != 0;
+        bool cmd = OperatingSystem.IsMacOS() ? (e.Mods & Modifiers.Super) != 0 : (e.Mods & Modifiers.Ctrl) != 0;
+        bool wordMod = OperatingSystem.IsMacOS() ? (e.Mods & Modifiers.Alt) != 0 : (e.Mods & Modifiers.Ctrl) != 0;
         bool shift = (e.Mods & Modifiers.Shift) != 0;
         string raw = _value.Peek() ?? string.Empty;
         TextLayout? tl = EnsureLayout(_isPassword ? new string('•', raw.Length) : raw);
@@ -354,7 +356,7 @@ internal sealed class TextInputController
                 else
                 {
                     _caret = tl is not null
-                        ? (ctrl ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret))
+                        ? (wordMod ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret))
                         : Math.Max(0, _caret - 1);
                     if (!shift) _anchor = _caret;
                 }
@@ -371,7 +373,7 @@ internal sealed class TextInputController
                 else
                 {
                     _caret = tl is not null
-                        ? (ctrl ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret))
+                        ? (wordMod ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret))
                         : Math.Min(raw.Length, _caret + 1);
                     if (!shift) _anchor = _caret;
                 }
@@ -380,6 +382,7 @@ internal sealed class TextInputController
                 e.Handled = true;
                 return;
 
+            case Key.Up:
             case Key.Home:
                 _caret = 0;
                 if (!shift) _anchor = 0;
@@ -388,6 +391,7 @@ internal sealed class TextInputController
                 e.Handled = true;
                 return;
 
+            case Key.Down:
             case Key.End:
                 _caret = raw.Length;
                 if (!shift) _anchor = _caret;
@@ -404,7 +408,7 @@ internal sealed class TextInputController
                 else if (_caret > 0)
                 {
                     int target = tl is not null
-                        ? (ctrl ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret))
+                        ? (wordMod ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret))
                         : _caret - 1;
                     ReplaceRange(target, _caret, string.Empty);
                 }
@@ -419,14 +423,14 @@ internal sealed class TextInputController
                 else if (_caret < raw.Length)
                 {
                     int target = tl is not null
-                        ? (ctrl ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret))
+                        ? (wordMod ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret))
                         : _caret + 1;
                     ReplaceRange(_caret, target, string.Empty);
                 }
                 e.Handled = true;
                 return;
 
-            case Key.A when ctrl:
+            case Key.A when cmd:
                 _anchor = 0;
                 _caret = raw.Length;
                 EnsureCaretVisible(tl, _caret);
@@ -434,7 +438,7 @@ internal sealed class TextInputController
                 e.Handled = true;
                 return;
 
-            case Key.C when ctrl:
+            case Key.C when cmd:
                 if (!_isPassword && HasSelection && _el.Tree is { } treeC)
                 {
                     (int s0, int s1) = Selection;
@@ -443,7 +447,7 @@ internal sealed class TextInputController
                 e.Handled = true;
                 return;
 
-            case Key.X when ctrl:
+            case Key.X when cmd:
                 if (!_isPassword && HasSelection && _el.Tree is { } treeX)
                 {
                     (int s0, int s1) = Selection;
@@ -453,7 +457,7 @@ internal sealed class TextInputController
                 e.Handled = true;
                 return;
 
-            case Key.V when ctrl:
+            case Key.V when cmd:
                 if (_el.Tree is { } treeV)
                 {
                     string pasted = SanitizeSingleLine(treeV.Clipboard.ReadText());

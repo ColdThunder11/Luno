@@ -46,7 +46,7 @@ internal sealed class TextAreaController
           .Cursor(Cursor.Text)
           .Overflow(Overflow.Hidden)
           .MinHeight(96f)
-          .Padding(10f, 12f)
+          .Padding(new Edges(10f, 16f, 10f, 12f))
           .Radius(10f)
           .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
           .OnPointerDown(HandlePointerDown)
@@ -96,6 +96,7 @@ internal sealed class TextAreaController
             string cur = value.Get() ?? string.Empty;
             if (_caret > cur.Length) _caret = cur.Length;
             if (_anchor > cur.Length) _anchor = cur.Length;
+            if (cur.Length == 0) _scrollY = 0f;
             Theme t = e.Tree?.Theme.Get() ?? Theme.Dark;
             e.Background(t.Surface)
              .Border(1.5f, t.Border)
@@ -294,7 +295,8 @@ internal sealed class TextAreaController
 
     private void HandleKeyDown(KeyEvent e)
     {
-        bool ctrl = (e.Mods & Modifiers.Ctrl) != 0;
+        bool cmd = OperatingSystem.IsMacOS() ? (e.Mods & Modifiers.Super) != 0 : (e.Mods & Modifiers.Ctrl) != 0;
+        bool wordMod = OperatingSystem.IsMacOS() ? (e.Mods & Modifiers.Alt) != 0 : (e.Mods & Modifiers.Ctrl) != 0;
         bool shift = (e.Mods & Modifiers.Shift) != 0;
         string raw = _value.Peek() ?? string.Empty;
         TextLayout? tl = EnsureLayout(raw);
@@ -325,7 +327,7 @@ internal sealed class TextAreaController
                 if (!shift && HasSelection) _caret = _anchor = Selection.Start;
                 else
                 {
-                    _caret = tl is not null ? (ctrl ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret)) : Math.Max(0, _caret - 1);
+                    _caret = tl is not null ? (wordMod ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret)) : Math.Max(0, _caret - 1);
                     if (!shift) _anchor = _caret;
                 }
                 EnsureCaretVisible(tl, _caret);
@@ -338,7 +340,7 @@ internal sealed class TextAreaController
                 if (!shift && HasSelection) _caret = _anchor = Selection.End;
                 else
                 {
-                    _caret = tl is not null ? (ctrl ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret)) : Math.Min(raw.Length, _caret + 1);
+                    _caret = tl is not null ? (wordMod ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret)) : Math.Min(raw.Length, _caret + 1);
                     if (!shift) _anchor = _caret;
                 }
                 EnsureCaretVisible(tl, _caret);
@@ -362,9 +364,25 @@ internal sealed class TextAreaController
                 e.Handled = true;
                 return;
 
+            case Key.PageUp:
+            case Key.PageDown:
+                if (tl is not null && tl.Lines.Length > 0)
+                {
+                    (_, _, _, float innerH) = InnerBox();
+                    CaretInfo ci = tl.CaretAt(_caret);
+                    if (_preferredX < 0f) _preferredX = ci.X;
+                    float targetY = ci.Y + (e.Key == Key.PageUp ? -innerH : innerH);
+                    _caret = tl.HitTest(_preferredX, Math.Clamp(targetY, 0f, MathF.Max(0f, tl.Height - 1f)));
+                    if (!shift) _anchor = _caret;
+                    EnsureCaretVisible(tl, _caret);
+                    _el.MarkPaintDirty();
+                }
+                e.Handled = true;
+                return;
+
             case Key.Home:
                 _preferredX = -1f;
-                if (tl is not null && !ctrl)
+                if (tl is not null && !cmd)
                 {
                     CaretInfo ci = tl.CaretAt(_caret);
                     _caret = tl.Lines[ci.LineIndex].Start;
@@ -378,7 +396,7 @@ internal sealed class TextAreaController
 
             case Key.End:
                 _preferredX = -1f;
-                if (tl is not null && !ctrl)
+                if (tl is not null && !cmd)
                 {
                     CaretInfo ci = tl.CaretAt(_caret);
                     _caret = tl.Lines[ci.LineIndex].End;
@@ -395,7 +413,7 @@ internal sealed class TextAreaController
                 if (HasSelection) ReplaceSelection(string.Empty);
                 else if (_caret > 0)
                 {
-                    int target = tl is not null ? (ctrl ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret)) : _caret - 1;
+                    int target = tl is not null ? (wordMod ? tl.MovePrevWord(_caret) : tl.MovePrevCluster(_caret)) : _caret - 1;
                     ReplaceRange(target, _caret, string.Empty);
                 }
                 e.Handled = true;
@@ -406,20 +424,20 @@ internal sealed class TextAreaController
                 if (HasSelection) ReplaceSelection(string.Empty);
                 else if (_caret < raw.Length)
                 {
-                    int target = tl is not null ? (ctrl ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret)) : _caret + 1;
+                    int target = tl is not null ? (wordMod ? tl.MoveNextWord(_caret) : tl.MoveNextCluster(_caret)) : _caret + 1;
                     ReplaceRange(_caret, target, string.Empty);
                 }
                 e.Handled = true;
                 return;
 
-            case Key.A when ctrl:
+            case Key.A when cmd:
                 _anchor = 0;
                 _caret = raw.Length;
                 _el.MarkPaintDirty();
                 e.Handled = true;
                 return;
 
-            case Key.C when ctrl:
+            case Key.C when cmd:
                 if (HasSelection && _el.Tree is { } treeC)
                 {
                     (int s0, int s1) = Selection;
@@ -428,7 +446,7 @@ internal sealed class TextAreaController
                 e.Handled = true;
                 return;
 
-            case Key.X when ctrl:
+            case Key.X when cmd:
                 if (HasSelection && _el.Tree is { } treeX)
                 {
                     (int s0, int s1) = Selection;
@@ -438,7 +456,7 @@ internal sealed class TextAreaController
                 e.Handled = true;
                 return;
 
-            case Key.V when ctrl:
+            case Key.V when cmd:
                 if (_el.Tree is { } treeV)
                 {
                     string pasted = treeV.Clipboard.ReadText().Replace("\r\n", "\n").Replace('\r', '\n');

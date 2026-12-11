@@ -925,6 +925,77 @@ internal static class Program
             }
         });
 
+        Test.Run("UI intuition: modal Tab focus trap, zero Tab jitter, drag-off capture, Tooltip unmount cleanup, SelectableText auto-size", () =>
+        {
+            // 1. Modal Dialog traps Tab focus inside OverlayRoot (never escapes to background button)
+            Signal<bool> open = Reactive.Reactive.NewSignal(true);
+            using (var tree = new UiTree(() =>
+                Column(
+                    Button("Background", () => { }).WithTag("bg-btn"),
+                    Dialog(open, "Modal", () => Button("Inside", () => { }).WithTag("in-btn"))
+                ).Size(500f, 400f)))
+            {
+                tree.Layout(500f, 400f);
+                Element bg = tree.FindByTag("bg-btn")!;
+                for (int i = 0; i < 6; i++)
+                {
+                    tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Tab });
+                    Assert.True(tree.Focused != bg, "Tab must stay trapped inside modal OverlayRoot");
+                }
+            }
+
+            // 2. Tabs switching has zero horizontal layout jitter
+            Signal<int> tab = Reactive.Reactive.NewSignal(0);
+            using (var tree = new UiTree(() => Tabs(tab, "Alpha", "Beta", "Gamma").WithTag("tabs")))
+            {
+                tree.Layout(400f, 80f);
+                Element tabs = tree.FindByTag("tabs")!;
+                float betaX0 = tabs.Children[1].LayoutRect.X;
+                tab.Set(1);
+                tree.Layout(400f, 80f);
+                float betaX1 = tabs.Children[1].LayoutRect.X;
+                Assert.Near(betaX0, betaX1, 0.01f, "tab switch must not shift adjacent tabs ");
+            }
+
+            // 3. Dragging off a button never hovers sibling buttons or triggers click
+            int b1Clicks = 0;
+            using (var tree = new UiTree(() =>
+                Row(
+                    Button("One", () => b1Clicks++).WithTag("b1"),
+                    Button("Two", () => { }).WithTag("b2")
+                ).Gap(12f).Padding(10f)))
+            {
+                tree.Layout(300f, 80f);
+                Element b1 = tree.FindByTag("b1")!;
+                Element b2 = tree.FindByTag("b2")!;
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = b1.LayoutRect.X + 10f, Y = b1.LayoutRect.Y + 10f, Button = 0 });
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = b2.LayoutRect.X + 10f, Y = b2.LayoutRect.Y + 10f });
+                Assert.True(!b2.IsHovered, "dragging b1 must not hover sibling b2");
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = b2.LayoutRect.X + 10f, Y = b2.LayoutRect.Y + 10f, Button = 0 });
+                Assert.Equal(0, b1Clicks, "releasing off b1 must not fire click ");
+            }
+
+            // 4. Tooltip removes itself when host unmounts, and SelectableText auto-sizes
+            Signal<bool> visible = Reactive.Reactive.NewSignal(true);
+            using (var tree = new UiTree(() =>
+                Column(
+                    Show(() => visible.Get(), () => Button("HoverMe", () => { }).WithTooltip("Tip", delaySeconds: 0.1).WithTag("tip-host")),
+                    SelectableText("Auto Sized Selectable").WithTag("auto-st")
+                ).Padding(10f).Gap(8f)))
+            {
+                tree.Layout(300f, 120f);
+                Element st = tree.FindByTag("auto-st")!;
+                Assert.Greater(st.LayoutRect.W, 60f, "SelectableText auto-sized width ");
+
+                Element host = tree.FindByTag("tip-host")!;
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = host.LayoutRect.X + 10f, Y = host.LayoutRect.Y + 10f });
+                tree.AdvanceTime(0.15);
+                Assert.Equal(1, tree.OverlayRoot.Children.Count, "tooltip mounted ");
+                visible.Set(false);
+                Assert.Equal(0, tree.OverlayRoot.Children.Count, "tooltip cleaned up when host unmounted ");
+            }
+        });
+
         return Test.Exit();
     }
 

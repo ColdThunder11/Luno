@@ -28,12 +28,15 @@ public static class Overlays
     private static readonly Dictionary<UiTree, Element> ToastStacks = [];
 
     /// <summary>Opens a floating context menu at (<paramref name="xDip"/>, <paramref name="yDip"/>) inside <paramref name="tree"/>.</summary>
-    public static void ShowContextMenu(UiTree tree, float xDip, float yDip, params MenuItem[] items)
+    public static void ShowContextMenu(UiTree tree, float xDip, float yDip, params MenuItem[] items) =>
+        ShowContextMenu(tree, xDip, yDip, minWidth: 196f, highlightedIndex: -1, items);
+
+    internal static void ShowContextMenu(UiTree tree, float xDip, float yDip, float minWidth, int highlightedIndex, params MenuItem[] items)
     {
         DismissContextMenu(tree);
         if (items.Length == 0) return;
 
-        float menuW = 196f;
+        float menuW = MathF.Max(150f, minWidth);
         float estH = 12f;
         foreach (MenuItem it in items) estH += it.IsSeparator ? 9f : 32f;
 
@@ -75,16 +78,18 @@ public static class Overlays
                   .Shadow(0f, 10f, 28f, t.Shadow);
             });
 
-        foreach (MenuItem item in items)
+        for (int i = 0; i < items.Length; i++)
         {
+            MenuItem item = items[i];
             if (item.IsSeparator)
             {
                 panel.Add(Views.Divider().Margin(4f, 6f));
                 continue;
             }
             MenuItem captured = item;
+            bool isSelected = i == highlightedIndex;
             Element row = Views.Row(
-                    Views.Label(captured.Label).FontSize(13.5f).NoWrap())
+                    Views.Label(captured.Label).FontSize(13.5f).FontWeight(isSelected ? FontWeight.SemiBold : FontWeight.Regular).NoWrap())
                 .Padding(6f, 10f)
                 .Radius(7f)
                 .Cursor(Cursor.Pointer)
@@ -93,7 +98,8 @@ public static class Overlays
                 .BindStyle(el =>
                 {
                     Theme t = tree.Theme.Get();
-                    el.Color(t.Text)
+                    el.Background(isSelected ? new Color(t.Accent.R, t.Accent.G, t.Accent.B, 34) : default)
+                      .Color(isSelected ? t.Accent : t.Text)
                       .Hover(h => h.Background = t.SurfaceHover)
                       .Pressed(p => p.Background = t.SurfacePressed);
                 })
@@ -171,30 +177,36 @@ public static class Overlays
     {
         int timerId = 0;
         Element? tip = null;
+        UiTree? activeTree = null;
 
         void Hide()
         {
-            if (target.Tree is { } t && timerId != 0)
+            UiTree? tr = activeTree ?? target.Tree;
+            if (tr is not null && timerId != 0)
             {
-                t.Clock.CancelTimer(timerId);
+                tr.Clock.CancelTimer(timerId);
             }
             timerId = 0;
-            if (tip is not null && target.Tree is { } tr)
+            if (tip is not null && tr is not null)
             {
                 tr.OverlayRoot.Remove(tip);
                 tip = null;
             }
+            activeTree = null;
         }
 
         Action? prevEnter = target.PointerEnterHandler;
         Action? prevLeave = target.PointerLeaveHandler;
         Action<PointerEvent>? prevDown = target.PointerDownHandler;
 
+        target.RunInScope(_ => Reactive.Reactive.OnCleanup(Hide));
+
         target.OnPointerEnter(() =>
         {
             prevEnter?.Invoke();
             if (target.Tree is not { } tree) return;
             Hide();
+            activeTree = tree;
             timerId = tree.Clock.ScheduleAfter(delaySeconds, () =>
             {
                 timerId = 0;
@@ -258,18 +270,21 @@ public static class Overlays
         var anchor = new Element(ElementKind.Box).Visible(false);
         Element? activeOverlay = null;
         Owner? overlayOwner = null;
+        UiTree? mountedTree = null;
 
         anchor.RunInScope(scope =>
         {
             Reactive.Reactive.OnCleanup(() =>
             {
-                if (activeOverlay is not null && anchor.Tree is { } tr)
+                UiTree? tr = mountedTree ?? anchor.Tree;
+                if (activeOverlay is not null && tr is not null)
                 {
                     tr.OverlayRoot.Remove(activeOverlay);
                 }
                 overlayOwner?.Dispose();
                 activeOverlay = null;
                 overlayOwner = null;
+                mountedTree = null;
             });
 
             Reactive.Reactive.NewEffect(() =>
@@ -277,6 +292,7 @@ public static class Overlays
                 bool isOpen = open.Get();
                 UiTree? tree = anchor.Tree;
                 if (tree is null) return;
+                mountedTree = tree;
 
                 if (!isOpen)
                 {
@@ -410,7 +426,7 @@ public static class Overlays
                 menuItems[i] = new MenuItem(prefix + options[i], () => selectedIndex.Set(idx));
             }
             Rect r = trigger.LayoutRect;
-            ShowContextMenu(tree, r.X, r.Y + r.H + 4f, menuItems);
+            ShowContextMenu(tree, r.X, r.Y + r.H + 4f, minWidth: MathF.Max(160f, r.W), highlightedIndex: current, menuItems);
         });
 
         return trigger;

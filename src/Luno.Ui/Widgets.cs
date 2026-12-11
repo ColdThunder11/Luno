@@ -204,7 +204,7 @@ public static class Views
                 if (on)
                 {
                     el.Background(t.Accent)
-                      .Border(0f, default)
+                      .Border(1.5f, default)
                       .Color(t.AccentText);
                 }
                 else
@@ -215,12 +215,11 @@ public static class Views
                 }
             });
 
-        Element text = Text(label)
-            .FontSize(14f)
-            .NoWrap()
-            .BindStyle(el => el.Color(ThemeOf(el).Text));
+        Element container = string.IsNullOrEmpty(label)
+            ? Row(box)
+            : Row(box, Text(label).FontSize(14f).NoWrap().BindStyle(el => el.Color(ThemeOf(el).Text)));
 
-        return Row(box, text)
+        return container
             .Gap(8f)
             .Padding(4f, 6f)
             .Radius(8f)
@@ -273,7 +272,7 @@ public static class Views
             Theme t = ThemeOf(el);
             bool on = value.Get();
             el.Background(on ? t.Accent : t.SurfaceHover)
-              .Border(on ? 0f : 1f, t.Border);
+              .Border(1f, on ? default : t.Border);
         })
         .OnCustomPaint((scene, el, scale, opacity) =>
         {
@@ -589,7 +588,7 @@ public static class Views
                     else
                     {
                         el.Background(default)
-                          .Border(0f, default)
+                          .Border(1f, default)
                           .Color(t.TextMuted)
                           .Hover(h => h.Background = t.SurfaceHover);
                     }

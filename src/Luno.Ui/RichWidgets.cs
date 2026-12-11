@@ -44,6 +44,13 @@ internal static class RichWidgets
               string s = getter() ?? string.Empty;
               if (anchor > s.Length) anchor = s.Length;
               if (caret > s.Length) caret = s.Length;
+              if (e.Tree?.TextSystem is { } ts && e.Style.Width is null)
+              {
+                  var st = new TextStyle(e.Style.FontFamily ?? "system-ui", e.Style.FontSize ?? 14f, e.Style.FontWeight ?? FontWeight.Regular, e.Style.Italic ?? false, e.Style.LineHeight ?? 20f);
+                  TextLayout measured = ts.Layout(s, in st, maxWidth: 0f);
+                  e.MinWidth(MathF.Ceiling(measured.Width + 2f));
+                  e.MinHeight(MathF.Max(20f, MathF.Ceiling(measured.Height)));
+              }
               e.MarkPaintDirty();
           })
           .OnPointerDown(pe =>
@@ -66,16 +73,16 @@ internal static class RichWidgets
           })
           .OnKeyDown(ke =>
           {
-              bool ctrl = (ke.Mods & Modifiers.Ctrl) != 0;
+              bool cmd = OperatingSystem.IsMacOS() ? (ke.Mods & Modifiers.Super) != 0 : (ke.Mods & Modifiers.Ctrl) != 0;
               string s = getter() ?? string.Empty;
-              if (ctrl && ke.Key == Key.A)
+              if (cmd && ke.Key == Key.A)
               {
                   anchor = 0;
                   caret = s.Length;
                   el.MarkPaintDirty();
                   ke.Handled = true;
               }
-              else if (ctrl && ke.Key == Key.C && anchor != caret && el.Tree is { } tree)
+              else if (cmd && ke.Key == Key.C && anchor != caret && el.Tree is { } tree)
               {
                   int a = Math.Min(anchor, caret), b = Math.Max(anchor, caret);
                   tree.Clipboard.WriteText(s[a..b]);
@@ -190,12 +197,14 @@ internal static class RichWidgets
                 int last = Math.Min(list.Count - 1, (int)MathF.Ceiling((sy + vh) / rowHeight) + overscan);
                 bool listChanged = !ReferenceEquals(list, lastItems);
 
+                float rowRight = totalH > vh + 1f ? 14f : 0f;
+
                 if (!listChanged && first == lastStart && last == lastEnd)
                 {
                     // Only reposition mounted rows smoothly for scroll offset!
                     foreach (var kv in mounted)
                     {
-                        kv.Value.Node.Absolute(left: 0f, top: kv.Key * rowHeight - sy, right: 0f);
+                        kv.Value.Node.Absolute(left: 0f, top: kv.Key * rowHeight - sy, right: rowRight);
                     }
                     return;
                 }
@@ -226,7 +235,7 @@ internal static class RichWidgets
                 {
                     if (mounted.TryGetValue(i, out var existing))
                     {
-                        existing.Node.Absolute(left: 0f, top: i * rowHeight - sy, right: 0f);
+                        existing.Node.Absolute(left: 0f, top: i * rowHeight - sy, right: rowRight);
                         continue;
                     }
 
@@ -242,7 +251,7 @@ internal static class RichWidgets
                     {
                         rowOwner.Run(() => rowNode = rowBuilder(list[i], i));
                     }
-                    rowNode.Height(rowHeight).Absolute(left: 0f, top: i * rowHeight - sy, right: 0f);
+                    rowNode.Height(rowHeight).Absolute(left: 0f, top: i * rowHeight - sy, right: rowRight);
                     mounted[i] = (rowNode, rowOwner);
                     content.Add(rowNode);
                 }

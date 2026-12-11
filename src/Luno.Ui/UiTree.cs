@@ -104,10 +104,10 @@ public sealed class UiTree : IDisposable
             });
         });
 
-        Root = root ?? throw new InvalidOperationException("View builder must return a non-null root Element.");
-        Root.AttachToTree(this);
         OverlayRoot = new Element(ElementKind.Box);
         OverlayRoot.AttachToTree(this);
+        Root = root ?? throw new InvalidOperationException("View builder must return a non-null root Element.");
+        Root.AttachToTree(this);
 
         // Repaint whenever the theme signal switches.
         _rootOwner.Run(() =>
@@ -184,7 +184,15 @@ public sealed class UiTree : IDisposable
     public void FocusNext(bool reverse = false)
     {
         var list = new List<Element>();
-        CollectFocusable(Root, list);
+        // Trap Tab focus inside OverlayRoot whenever a focusable modal/popup overlay is active!
+        if (OverlayRoot.Children.Count > 0)
+        {
+            CollectFocusable(OverlayRoot, list);
+        }
+        if (list.Count == 0)
+        {
+            CollectFocusable(Root, list);
+        }
         if (list.Count == 0)
         {
             Focus(null);
@@ -285,6 +293,10 @@ public sealed class UiTree : IDisposable
                 {
                     var pe = MakePointerEvent(dragTarget, e);
                     dragTarget.PointerMoveHandler?.Invoke(pe);
+                    // While dragging/capturing a control, never hover unrelated sibling controls.
+                    bool stillOver = ContainsPoint(dragTarget.LayoutRect, _pointerX, _pointerY);
+                    SetHovered(stillOver ? dragTarget : null);
+                    return true;
                 }
                 UpdateScrollbarHover(_pointerX, _pointerY);
                 UpdateHover(_pointerX, _pointerY);

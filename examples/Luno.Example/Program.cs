@@ -206,9 +206,10 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         hostRef = host;
         _host = host;
 
-        // Right-click ContextMenu anywhere on the surface!
+        // Right-click ContextMenu anywhere on the surface (suppressed while modal Dialog is open).
         host.Tree.SecondaryClick += (_, x, y) =>
         {
+            if (dialogOpen.Peek()) return;
             Overlays.ShowContextMenu(host.Tree, x, y,
                 new MenuItem("切换深色 / 浅色主题", () => theme.Update(t => t.IsDark ? Theme.Light : Theme.Dark)),
                 new MenuItem("打开毛玻璃弹窗 (Dialog)", () => dialogOpen.Set(true)),
@@ -584,7 +585,6 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                         .BindStyle(el => el.Color(theme.Get().Text)),
                     Spacer(),
                     SelectableText("可拖拽选区并 Ctrl+C 复制的只读文本")
-                        .Width(250f)
                         .FontSize(12.5f)
                         .BindStyle(el => el.Color(theme.Get().Accent))
                 ).Gap(10f),
