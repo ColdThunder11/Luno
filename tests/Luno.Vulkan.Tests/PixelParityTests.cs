@@ -8,6 +8,8 @@ using Luno.Core;
 using Luno.Raster;
 using Luno.Scene;
 using Luno.Testing;
+using Luno.Text;
+using Luno.Windows.Text;
 
 namespace Luno.Vulkan.Tests;
 
@@ -23,6 +25,10 @@ internal static class PixelParityTests
         VerifyParity(gpu, cpu, "outer & inset shadows", BuildShadowsScene());
         VerifyParity(gpu, cpu, "images & mask/color glyphs", BuildImagesAndGlyphsScene());
         VerifyParity(gpu, cpu, "nested clips, transforms & hole", BuildClipsAndTransformsScene());
+        if (OperatingSystem.IsWindows())
+        {
+            VerifyMixedTextParity(gpu, cpu);
+        }
     }
 
     private static void VerifyParity(VulkanOffscreenRenderer gpu, RasterRenderer cpu, string name, Scene.Scene scene)
@@ -314,5 +320,51 @@ internal static class PixelParityTests
         });
         s.Ops.Add(new Op { Kind = OpKind.PopClip });
         return s;
+    }
+
+    private static void VerifyMixedTextParity(VulkanOffscreenRenderer gpu, RasterRenderer cpu)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var dw = new DirectWriteEngine();
+        using var ts = new TextSystem(dw);
+
+        var s = new Scene.Scene
+        {
+            Width = 420,
+            Height = 200,
+            Scale = 1f,
+            Clear = new Color(18, 22, 32, 255),
+        };
+        s.Ops.Add(new Op
+        {
+            Kind = OpKind.Fill,
+            Rect = new Rect(16, 16, 388, 168),
+            Radii = new Vector4(16),
+            Continuous = true,
+            Color = new Color(28, 34, 48, 255),
+            Border = new Vector4(1),
+            BorderColor = new Color(255, 255, 255, 36),
+        });
+
+        var titleStyle = new TextStyle("system-ui", 22f, FontWeight.SemiBold);
+        TextLayout title = ts.Layout("Luno 桌面 UI 框架", in titleStyle, maxWidth: 356f);
+        ts.Paint(s, title, 32f, 30f, scale: 1f, new Color(245, 248, 255, 255));
+
+        string body = "DirectWrite 中英文混排测试 · 2026 — Vulkan 与 CPU (Luno.Raster) 逐像素一致渲染！";
+        var bodyStyle = new TextStyle("system-ui", 14f, FontWeight.Regular, LineHeight: 22f);
+        var spans = new[]
+        {
+            new TextSpan(End: 11, Weight: FontWeight.Bold, Color: new Color(120, 190, 255, 255)),
+            new TextSpan(End: body.Length, Color: new Color(205, 215, 232, 255)),
+        };
+        TextLayout bodyLayout = ts.Layout(body, in bodyStyle, maxWidth: 356f, spans: spans);
+        ts.Paint(s, bodyLayout, 32f, 68f, scale: 1f, new Color(205, 215, 232, 255));
+
+        var monoStyle = new TextStyle("monospace", 13f, FontWeight.Regular);
+        TextLayout code = ts.Layout("scale=1.0x | glyphs=" + s.Glyphs.Count, in monoStyle, maxWidth: 356f);
+        ts.Paint(s, code, 32f, 140f, scale: 1f, new Color(130, 225, 175, 255));
+
+        Assert.Greater(s.Glyphs.Count, 30, "mixed text glyph count ");
+        VerifyParity(gpu, cpu, "DirectWrite mixed CJK + English text", s);
     }
 }

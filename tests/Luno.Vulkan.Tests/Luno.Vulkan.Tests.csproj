@@ -7,7 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Luno.Raster\Luno.Raster.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Text\Luno.Text.csproj" />
     <ProjectReference Include="..\..\src\Luno.Vulkan\Luno.Vulkan.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Windows\Luno.Windows.csproj" />
     <ProjectReference Include="..\Luno.Testing\Luno.Testing.csproj" />
   </ItemGroup>
 </Project>

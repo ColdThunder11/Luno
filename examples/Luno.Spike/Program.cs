@@ -1,7 +1,7 @@
-// M2 verification spike: builds a single unified Scene (continuous rounded cards,
-// Oklab linear & multi-stop radial gradients, crisp borders, soft shadows, and an
-// embedded procedural bitmap) and renders it via Vulkan swapchain OR CPU RasterRenderer
-// (--cpu), optionally saving the CPU frame to PNG (--save-png <path>).
+// M3 verification spike: builds a single unified Scene (continuous rounded cards,
+// Oklab linear gradients, crisp borders, soft shadows, an embedded procedural bitmap,
+// and mixed Chinese + English DirectWrite typography) and renders it via Vulkan
+// swapchain OR CPU RasterRenderer (--cpu), optionally saving the CPU frame to PNG.
 //
 //   Luno.Spike [--exit-after <ms>] [--log <path>] [--cpu] [--resize-test] [--save-png <path>]
 
@@ -14,8 +14,10 @@ using Luno.Core;
 using Luno.Platform;
 using Luno.Raster;
 using Luno.Scene;
+using Luno.Text;
 using Luno.Vulkan;
 using Luno.Vulkan.Interop;
+using Luno.Windows.Text;
 
 namespace Luno.Spike;
 
@@ -131,6 +133,7 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
     private readonly Scene.Scene _scene = new();
     private readonly RasterRenderer _raster = new();
     private readonly Image _badgeImage = MakeBadgeImage();
+    private readonly TextSystem _text = new(OperatingSystem.IsWindows() ? new DirectWriteEngine() : new StubTextEngine());
 
     private IWindow? _window;
     private VulkanSurfaceRenderer? _vulkan;
@@ -138,6 +141,14 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
     private bool _vulkanInitTried;
     private bool _reported;
     private bool _savedPng;
+
+    private float _cachedLayoutWidth;
+    private TextLayout? _titleLayout;
+    private TextLayout? _subtitleLayout;
+    private TextLayout? _bodyLayout;
+    private TextLayout? _pillLayout;
+    private string _cachedStatusText = string.Empty;
+    private TextLayout? _statusLayout;
 
     internal void Show(IWindow window)
     {
@@ -161,6 +172,7 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
     {
         _vulkan?.Dispose();
         _vulkan = null;
+        _text.Dispose();
         report.AppendLine("window closed");
     }
 
@@ -189,7 +201,8 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
         }
 
         EnsureRenderer(surface);
-        BuildScene(width, height, (float)_clock.Elapsed.TotalSeconds);
+        float scale = size.Scale > 0 ? (float)size.Scale : 1f;
+        BuildScene(width, height, scale, (float)_clock.Elapsed.TotalSeconds);
 
         if (_vulkan is not null)
         {
@@ -253,22 +266,23 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
         }
     }
 
-    private void BuildScene(int width, int height, float t)
+    private void BuildScene(int width, int height, float scale, float t)
     {
         _scene.Reset(width, height, new Color(18, 22, 32, 255));
+        _scene.Scale = scale;
 
-        float margin = MathF.Min(width, height) * 0.08f;
+        float margin = MathF.Min(width, height) * 0.07f;
         var card = new Rect(margin, margin, width - 2 * margin, height - 2 * margin);
-        var cardRadii = new Vector4(28f);
+        var cardRadii = new Vector4(28f * scale);
 
         // Soft drop shadow under main card.
         _scene.Ops.Add(new Op
         {
             Kind = OpKind.Shadow,
-            Rect = new Rect(card.X, card.Y + 12f, card.W, card.H),
+            Rect = new Rect(card.X, card.Y + 10f * scale, card.W, card.H),
             Radii = cardRadii,
-            Blur = 36f,
-            Color = new Color(0, 0, 0, 140),
+            Blur = 32f * scale,
+            Color = new Color(0, 0, 0, 145),
             Cast = card,
             CastRadii = cardRadii,
             Continuous = true,
@@ -282,51 +296,78 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
             Radii = cardRadii,
             Continuous = true,
             Paint = Paint.Oklab,
-            Color = new Color(38, 66, 138, 255),
-            Color2 = new Color(142, 54, 128, 255),
+            Color = new Color(36, 62, 134, 255),
+            Color2 = new Color(138, 52, 126, 255),
             Gradient = new Vector4(card.X, card.Y, card.X + card.W, card.Y + card.H),
         });
 
-        // Inner panel with crisp antialiased border.
-        float panelW = card.W * 0.82f;
-        float panelH = card.H * 0.56f;
-        var panel = new Rect(card.X + (card.W - panelW) * 0.5f, card.Y + (card.H - panelH) * 0.5f, panelW, panelH);
-        _scene.Ops.Add(new Op
-        {
-            Kind = OpKind.Fill,
-            Rect = panel,
-            Radii = new Vector4(18f),
-            Continuous = true,
-            Color = new Color(20, 26, 40, 165),
-            Border = new Vector4(2f),
-            BorderColor = new Color(255, 255, 255, 70),
-        });
-
         // Embedded procedural bitmap clipped to a circle on the top-right of the card.
-        float badgeSize = MathF.Min(44f, card.H * 0.14f);
+        float badgeSize = MathF.Min(42f * scale, card.H * 0.14f);
         _scene.Ops.Add(new Op
         {
             Kind = OpKind.Image,
-            Rect = new Rect(card.X + card.W - badgeSize - 18f, card.Y + 18f, badgeSize, badgeSize),
+            Rect = new Rect(card.X + card.W - badgeSize - 22f * scale, card.Y + 20f * scale, badgeSize, badgeSize),
             Radii = new Vector4(badgeSize * 0.5f),
             Image = _badgeImage,
             Src = new Rect(0, 0, _badgeImage.W, _badgeImage.H),
         });
 
-        // Gliding golden pill with soft glow shadow.
-        float pillW = MathF.Min(120f, panel.W * 0.35f);
-        float pillH = MathF.Min(54f, panel.H * 0.45f);
-        float travel = MathF.Max(panel.W - pillW - 32f, 0f);
+        // Card header text (mixed Chinese + English).
+        float padDip = 26f;
+        float cardXDip = card.X / scale;
+        float cardYDip = card.Y / scale;
+        float cardWDip = card.W / scale;
+        float headerMaxW = MathF.Max(120f, cardWDip - padDip * 2f - badgeSize / scale - 16f);
+
+        // Inner panel positioned below header.
+        float panelPadX = 24f * scale;
+        float panelTop = card.Y + 86f * scale;
+        float panelH = MathF.Max(120f * scale, card.Y + card.H - panelTop - 24f * scale);
+        var panel = new Rect(card.X + panelPadX, panelTop, card.W - panelPadX * 2f, panelH);
+        _scene.Ops.Add(new Op
+        {
+            Kind = OpKind.Fill,
+            Rect = panel,
+            Radii = new Vector4(18f * scale),
+            Continuous = true,
+            Color = new Color(18, 24, 38, 185),
+            Border = new Vector4(MathF.Max(1f, 1.5f * scale)),
+            BorderColor = new Color(255, 255, 255, 64),
+        });
+
+        float panelInnerWDip = MathF.Max(100f, panel.W / scale - 40f);
+        EnsureTextLayouts(headerMaxW, panelInnerWDip);
+
+        _text.Paint(_scene, _titleLayout!, cardXDip + padDip, cardYDip + 18f, scale, new Color(250, 252, 255, 255));
+        _text.Paint(_scene, _subtitleLayout!, cardXDip + padDip, cardYDip + 52f, scale, new Color(215, 226, 248, 235));
+
+        float panelXDip = panel.X / scale;
+        float panelYDip = panel.Y / scale;
+        _text.Paint(_scene, _bodyLayout!, panelXDip + 20f, panelYDip + 18f, scale, new Color(214, 224, 240, 255));
+
+        string status = $"{app.RendererMode}  |  {width}x{height}px ({scale:0.##}x)  |  glyphs {_scene.Glyphs.Count}";
+        if (status != _cachedStatusText)
+        {
+            _cachedStatusText = status;
+            var mono = new TextStyle("monospace", 12.5f, FontWeight.Regular);
+            _statusLayout = _text.Layout(status, in mono, maxWidth: panelInnerWDip, maxLines: 1, ellipsis: true);
+        }
+        _text.Paint(_scene, _statusLayout!, panelXDip + 20f, panelYDip + 78f, scale, new Color(132, 230, 184, 255));
+
+        // Gliding golden pill with centered label near the bottom of the inner panel.
+        float pillW = MathF.Min(132f * scale, panel.W * 0.36f);
+        float pillH = MathF.Min(42f * scale, panel.H * 0.30f);
+        float travel = MathF.Max(panel.W - pillW - 40f * scale, 0f);
         float phase = 0.5f - 0.5f * MathF.Cos(t * 2.4f);
-        var pill = new Rect(panel.X + 16f + phase * travel, panel.Y + (panel.H - pillH) * 0.5f, pillW, pillH);
+        var pill = new Rect(panel.X + 20f * scale + phase * travel, panel.Y + panel.H - pillH - 18f * scale, pillW, pillH);
         var pillRadii = new Vector4(pillH * 0.5f);
 
         _scene.Ops.Add(new Op
         {
             Kind = OpKind.Shadow,
-            Rect = new Rect(pill.X, pill.Y + 6f, pill.W, pill.H),
+            Rect = new Rect(pill.X, pill.Y + 5f * scale, pill.W, pill.H),
             Radii = pillRadii,
-            Blur = 20f,
+            Blur = 18f * scale,
             Color = new Color(255, 180, 64, 120),
             Cast = pill,
             CastRadii = pillRadii,
@@ -337,9 +378,47 @@ internal sealed class SpikeWindow(StringBuilder report, SpikeApp app, bool force
             Rect = pill,
             Radii = pillRadii,
             Color = new Color(255, 196, 72, 255),
-            Border = new Vector4(2f),
-            BorderColor = new Color(255, 240, 190, 220),
+            Border = new Vector4(MathF.Max(1f, 1.5f * scale)),
+            BorderColor = new Color(255, 242, 196, 230),
         });
+
+        float pillLabelX = (pill.X + (pill.W - _pillLayout!.Width * scale) * 0.5f) / scale;
+        float pillLabelY = (pill.Y + (pill.H - _pillLayout.Height * scale) * 0.5f) / scale;
+        _text.Paint(_scene, _pillLayout, pillLabelX, pillLabelY, scale, new Color(28, 22, 14, 255));
+    }
+
+    private void EnsureTextLayouts(float headerMaxW, float panelInnerWDip)
+    {
+        if (_titleLayout is not null && MathF.Abs(_cachedLayoutWidth - panelInnerWDip) < 1f)
+        {
+            return;
+        }
+        _cachedLayoutWidth = panelInnerWDip;
+
+        var titleStyle = new TextStyle("system-ui", 24f, FontWeight.SemiBold);
+        _titleLayout = _text.Layout("Luno 桌面 UI 框架", in titleStyle, maxWidth: headerMaxW, maxLines: 1, ellipsis: true);
+
+        string subtitle = "DirectWrite 中英文混排 · Vulkan & CPU 逐像素一致";
+        var subStyle = new TextStyle("system-ui", 13.5f, FontWeight.Regular);
+        var subSpans = new[]
+        {
+            new TextSpan(End: 11, Weight: FontWeight.SemiBold, Color: new Color(255, 220, 128, 255)),
+            new TextSpan(End: subtitle.Length, Color: new Color(224, 234, 252, 240)),
+        };
+        _subtitleLayout = _text.Layout(subtitle, in subStyle, maxWidth: headerMaxW, maxLines: 1, ellipsis: true, spans: subSpans);
+
+        const string bodyLead = "纯 C# .NET 10 NativeAOT";
+        string body = bodyLead + " 零第三方绑定库：手写 Win32 / Vulkan / DirectWrite COM 引擎，支持字体回退、自动换行与光标命中测试。";
+        var bodyStyle = new TextStyle("system-ui", 14f, FontWeight.Regular, LineHeight: 22f);
+        var bodySpans = new[]
+        {
+            new TextSpan(End: bodyLead.Length, Weight: FontWeight.SemiBold, Color: new Color(138, 200, 255, 255)),
+            new TextSpan(End: body.Length, Color: new Color(214, 224, 240, 255)),
+        };
+        _bodyLayout = _text.Layout(body, in bodyStyle, maxWidth: panelInnerWDip, spans: bodySpans);
+
+        var pillStyle = new TextStyle("system-ui", 14f, FontWeight.Bold);
+        _pillLayout = _text.Layout("Luno M3", in pillStyle);
     }
 
     private static Image MakeBadgeImage()

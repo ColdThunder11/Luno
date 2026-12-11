@@ -88,7 +88,7 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | M0 | 解决方案骨架、Win32 窗口、Vulkan 绑定 | NativeAOT 发布出的 exe 能开窗口并初始化 Vulkan | 完成 |
 | M1 | Vulkan 交换链上屏、Resize 同步、单张持久后备图、`Luno.ShaderBuild` 工具链与正式 `shader.glsl` 着色器管线 | Vulkan 交换链持续动画流畅，调整大小无闪烁无错误，NativeAOT 可运行 | 完成 |
 | M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 完成 |
-| M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 未开始 |
+| M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 完成 |
 | M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 进行中（`Luno.Reactive` 已完成） |
 | M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 未开始 |
 | M6 | WebAssembly：浏览器平台层、WebGL2 后端、Canvas 2D 文本引擎 | 同一个示例应用能在浏览器里跑 | 未开始 |
@@ -150,7 +150,7 @@ M0 里没做、排到后面里程碑的：
 - `Luno.Reactive` 已完成，77 项测试全过。
 - `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
 - 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
-- 下一步严格聚焦 M3：实现 `Luno.Text`（平台无关排版、光标、选择）与 `Luno.Windows` 的 DirectWrite 手写 COM 绑定。
+- M1–M3 已全部按里程碑收尾；下一步进入 M4：在现有 `Luno.Reactive` + `Luno.Scene` + `Luno.Text` 基础上实现 `Luno.Ui`（元素树、布局、事件与基础控件）。
 
 ### M1
 
@@ -183,3 +183,19 @@ M0 里没做、排到后面里程碑的：
 - 全部 6 套测试 167 项全过（`tools/verify/test.ps1`）。
 - 5 类全特性场景 CPU vs Vulkan 逐像素对比全部远优于容差：填充/边框/渐变/阴影/图片/字形最大差值 1–2/255（超 2/255 为 0 像素），旋转变换+嵌套裁剪+Hole 最大差值 13/255（仅 2/49152 像素超 2/255）。
 - `Luno.Spike` 的 NativeAOT（`win-x64`）已覆盖 `Luno.Scene` + `Luno.Gpu` + `Luno.Raster` + `Luno.Vulkan`，实机运行 Vulkan 缩放与 CPU `--save-png` 均通过。
+
+### M3
+
+交付：
+
+- `Luno.Text`（平台无关文本层）：`Types.cs`（`TextStyle`/`TextSpan`/`Font`/`ShapedRun`/`GlyphBitmap`）、`ITextEngine`（6 方法引擎接口）、`StubTextEngine`（可测单测桩）、`TextLayout`（`CaretAt`、`HitTest`、`SelectionRects`、簇与词级光标移动）以及 `TextSystem`（多段落换行、对齐、`MaxLines`+省略号、`MaskAtlas`/`ColorAtlas` 字形图集缓存与世代失效、`Paint` 写入 `Scene`）。
+- `Luno.Windows/Text`（手写 DirectWrite COM 引擎，零第三方依赖）：`DirectWriteInterop.cs`（`dwrite.dll` System32 固定加载、COM vtable 辅助与 64 位结构体）与 `DirectWriteEngine.cs`（`IDWriteFactory`/`Factory2`/`Factory3`、系统字体集合与泛型字体族映射、`IDWriteTextLayout`、基于 `[UnmanagedCallersOnly(Stdcall)]` 的静态原生 `IDWriteTextRenderer` 回调、`IDWriteGlyphRunAnalysis` 灰度/ClearType 栅格化、COLR/CPAL 彩色 emoji 拆层以及 `IDWriteRenderingParams` → `Scene.TextParams`）。
+- `Luno.Core/SystemDlls.cs`：`Pin(Assembly)` 改为按程序集幂等，允许同一程序集内多个原生互操作类安全共享系统 DLL 固定解析器。
+- `examples/Luno.Spike`：卡片中新增中英文混排标题、多样式 Span、自动换行正文、等宽状态栏与居中胶囊标签，Vulkan 与 CPU（`--cpu`）共用同一套排版与绘制。
+- 测试：新增 `tests/Luno.Text.Tests`（5 项）、扩展 `tests/Luno.Windows.Tests`（+5 项 DirectWrite 字体解析/中英文混排换行/光标命中选区/字形栅格化与彩色 emoji）并在 `tests/Luno.Vulkan.Tests/PixelParityTests` 新增 DirectWrite 中英文混排 CPU vs Vulkan 逐像素对比。
+
+验证结果（RTX 5070 Ti）：
+
+- 全部 7 套测试 177 项全过（`tools/verify/test.ps1`，0 警告 0 错误）。
+- DirectWrite 中英文混排 CPU vs Vulkan 逐像素对比：`maxDiff = 1/255`，超 2/255 像素 `0/84000`。
+- `Luno.Spike` 的 NativeAOT（`win-x64`，2.19 MB 单 exe，0 AOT/裁剪警告）在 Vulkan（`--resize-test`，144 Hz 缩放）与 CPU（`--cpu --save-png`）下均实机运行并通过截图目视核对。

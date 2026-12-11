@@ -21,6 +21,7 @@
     <Project Path="tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj" />
     <Project Path="tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj" />
     <Project Path="tests/Luno.Testing/Luno.Testing.csproj" />
+    <Project Path="tests/Luno.Text.Tests/Luno.Text.Tests.csproj" />
     <Project Path="tests/Luno.Vulkan.Tests/Luno.Vulkan.Tests.csproj" />
     <Project Path="tests/Luno.Windows.Tests/Luno.Windows.Tests.csproj" />
   </Folder>

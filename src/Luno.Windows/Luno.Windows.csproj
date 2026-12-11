@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
     <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
+    <ProjectReference Include="../Luno.Text/Luno.Text.csproj" />
   </ItemGroup>
 </Project>

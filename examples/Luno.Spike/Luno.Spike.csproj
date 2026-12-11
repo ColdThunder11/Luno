@@ -10,6 +10,7 @@
     <ProjectReference Include="..\..\src\Luno\Luno.csproj" />
     <ProjectReference Include="..\..\src\Luno.Raster\Luno.Raster.csproj" />
     <ProjectReference Include="..\..\src\Luno.Scene\Luno.Scene.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Text\Luno.Text.csproj" />
     <ProjectReference Include="..\..\src\Luno.Vulkan\Luno.Vulkan.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,91 @@
+// Unit tests for platform-independent Luno.Text: multi-paragraph layout, wrapping,
+// alignment, ellipsis truncation, caret/hit-test/selection, word navigation, and atlas painting.
+
+using Luno.Core;
+using Luno.Scene;
+using Luno.Testing;
+using Luno.Text;
+
+namespace Luno.Text.Tests;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        Test.Run("Multi-paragraph layout and alignment", () =>
+        {
+            using var sys = new TextSystem(new StubTextEngine());
+            var style = new TextStyle("system-ui", Size: 16f);
+            TextLayout layout = sys.Layout("Hello\r\n世界\n", style, maxWidth: 200f, align: TextAlign.Center);
+
+            Assert.Equal(3, layout.Lines.Length, "3 lines including trailing empty ");
+            Assert.Equal(0, layout.Lines[0].Start, "line 0 start ");
+            Assert.Equal(5, layout.Lines[0].End, "line 0 end ");
+            Assert.Equal(7, layout.Lines[1].Start, "line 1 start after CRLF ");
+            Assert.Equal(9, layout.Lines[1].End, "line 1 end ");
+            Assert.Equal(10, layout.Lines[2].Start, "line 2 start ");
+            Assert.True(layout.Lines[0].OffsetX > 0f, "centered line 0 has positive OffsetX");
+            Assert.True(layout.Height > 0f, "layout height positive");
+        });
+
+        Test.Run("Wrapping and max-lines ellipsis truncation", () =>
+        {
+            using var sys = new TextSystem(new StubTextEngine());
+            var style = new TextStyle("system-ui", Size: 16f);
+            TextLayout layout = sys.Layout("Alpha Beta Gamma Delta Epsilon", style, maxWidth: 100f, maxLines: 2, ellipsis: true);
+
+            Assert.Equal(2, layout.Lines.Length, "clamped to 2 lines ");
+            Assert.True(layout.IsTruncated, "marked truncated");
+            Assert.True(layout.Lines[1].Runs.Length > 0, "ellipsis run appended");
+        });
+
+        Test.Run("Caret, hit testing, and selection rectangles", () =>
+        {
+            using var sys = new TextSystem(new StubTextEngine());
+            var style = new TextStyle("system-ui", Size: 20f);
+            TextLayout layout = sys.Layout("Hi 世界", style);
+
+            CaretInfo c0 = layout.CaretAt(0);
+            CaretInfo c3 = layout.CaretAt(3);
+            CaretInfo cEnd = layout.CaretAt(5);
+            Assert.Equal(0f, c0.X, "caret at 0 ");
+            Assert.Greater(c3.X, c0.X, "caret advances ");
+            Assert.Greater(cEnd.X, c3.X, "caret advances across CJK ");
+
+            Assert.Equal(0, layout.HitTest(-10f, 5f), "hit left of line ");
+            Assert.Equal(5, layout.HitTest(1000f, 5f), "hit right of line ");
+            Assert.Equal(3, layout.HitTest(c3.X + 0.5f, 5f), "hit at index 3 ");
+
+            Rect[] sel = layout.SelectionRects(1, 4);
+            Assert.Equal(1, sel.Length, "single-line selection rect ");
+            Assert.Greater(sel[0].W, 0f, "selection width ");
+        });
+
+        Test.Run("Cluster and word navigation", () =>
+        {
+            using var sys = new TextSystem(new StubTextEngine());
+            TextLayout layout = sys.Layout("hello world", new TextStyle(Size: 14f));
+
+            Assert.Equal(5, layout.MoveNextWord(0), "next word from 0 ");
+            Assert.Equal(11, layout.MoveNextWord(5), "next word from 5 ");
+            Assert.Equal(6, layout.MovePrevWord(11), "prev word from 11 ");
+            Assert.Equal(0, layout.MovePrevWord(6), "prev word from 6 ");
+        });
+
+        Test.Run("Paint populates Scene glyphs and MaskAtlas", () =>
+        {
+            using var sys = new TextSystem(new StubTextEngine());
+            TextLayout layout = sys.Layout("Luno 中文", new TextStyle(Size: 16f));
+            var scene = new Scene.Scene { Width = 200, Height = 60 };
+
+            sys.Paint(scene, layout, xDip: 10f, yDip: 10f, scale: 1f, color: new Color(255, 255, 255, 255));
+
+            Assert.Equal(1, scene.Ops.Count, "single OpKind.Glyphs op ");
+            Assert.Equal(OpKind.Glyphs, scene.Ops[0].Kind, "op kind ");
+            Assert.Equal(6, scene.Glyphs.Count, "6 non-space glyphs (L,u,n,o,中,文) ");
+            Assert.True(ReferenceEquals(scene.MaskAtlas, sys.MaskAtlas), "scene wired to MaskAtlas");
+        });
+
+        return Test.Exit();
+    }
+}

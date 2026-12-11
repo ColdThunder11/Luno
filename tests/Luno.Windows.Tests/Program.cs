@@ -1,8 +1,14 @@
-// Unit tests for Luno.Windows (pure logic that does not require a display).
+// Unit and integration tests for Luno.Windows (DPI and DirectWrite text engine).
 
+using System;
+using System.Linq;
 using System.Runtime.Versioning;
+using Luno.Core;
+using Luno.Scene;
 using Luno.Testing;
+using Luno.Text;
 using Luno.Windows;
+using Luno.Windows.Text;
 
 [assembly: SupportedOSPlatform("windows")]
 
@@ -42,6 +48,143 @@ internal static class Program
         {
             int dpi = Dpi.Of(0);
             Assert.Greater(dpi, 0, "system dpi ");
+        });
+
+        Test.Run("DirectWrite resolves system-ui and monospace fonts", () =>
+        {
+            using var dw = new DirectWriteEngine();
+            var uiStyle = new TextStyle("system-ui", 16f, FontWeight.Regular);
+            var boldStyle = new TextStyle("system-ui", 16f, FontWeight.Bold);
+            var monoStyle = new TextStyle("monospace", 14f, FontWeight.Regular);
+
+            Font ui = dw.ResolveFont(in uiStyle);
+            Font bold = dw.ResolveFont(in boldStyle);
+            Font mono = dw.ResolveFont(in monoStyle);
+
+            Assert.Greater(ui.Ascent, 5f, "ui ascent ");
+            Assert.Greater(ui.Descent, 1f, "ui descent ");
+            Assert.Greater(ui.DefaultLineHeight, 14f, "ui lineHeight ");
+            Assert.NotEqual(ui.NativeHandle, bold.NativeHandle, "regular vs bold handle ");
+            Assert.NotEqual(ui.NativeHandle, mono.NativeHandle, "ui vs mono handle ");
+
+            (TextParams tp, _) = dw.GetTextParams();
+            Assert.True(tp.GammaRatios.LengthSquared() > 0f, "text gamma ratios non-zero");
+        });
+
+        Test.Run("DirectWrite shapes and wraps mixed Chinese and English text", () =>
+        {
+            using var dw = new DirectWriteEngine();
+            using var ts = new TextSystem(dw);
+
+            string sample = "Luno 桌面 UI 框架 — DirectWrite 中英文混排测试 2026";
+            var style = new TextStyle("system-ui", 18f);
+            TextLayout single = ts.Layout(sample, in style, maxWidth: 0f);
+            Assert.Equal(1, single.Lines.Length, "unwrapped line count ");
+            Assert.Greater(single.Width, 200f, "unwrapped width ");
+            Assert.Greater(single.Height, 16f, "unwrapped height ");
+
+            // Verify multiple glyph runs (Latin + CJK fallback) and non-overlapping positive X progression.
+            var glyphs = single.Lines[0].Runs.SelectMany(r => r.Glyphs).ToArray();
+            Assert.Greater(glyphs.Length, 20, "glyph count ");
+            float prevX = -1f;
+            for (int i = 0; i < glyphs.Length; i++)
+            {
+                Assert.True(glyphs[i].X >= prevX - 0.5f, $"monotonic glyph X at {i}: {glyphs[i].X} vs {prevX}");
+                prevX = glyphs[i].X;
+            }
+
+            // Now wrap to a narrow width and ensure multi-line output with bounded line widths.
+            TextLayout wrapped = ts.Layout(sample, in style, maxWidth: 180f);
+            Assert.Greater(wrapped.Lines.Length, 1, "wrapped line count ");
+            Assert.Greater(wrapped.Height, single.Height * 1.5f, "wrapped height ");
+            for (int i = 0; i < wrapped.Lines.Length; i++)
+            {
+                Assert.True(wrapped.Lines[i].Width <= 200f, $"line {i} width {wrapped.Lines[i].Width} exceeded limit");
+                Assert.True(wrapped.Lines[i].Runs.Length > 0, $"line {i} should have runs");
+            }
+        });
+
+        Test.Run("DirectWrite caret, hit-test, and selection on mixed CJK + English", () =>
+        {
+            using var dw = new DirectWriteEngine();
+            using var ts = new TextSystem(dw);
+
+            string sample = "Hi 世界!";
+            var style = new TextStyle("system-ui", 20f);
+            TextLayout layout = ts.Layout(sample, in style, maxWidth: 0f);
+
+            CaretInfo c0 = layout.CaretAt(0);
+            CaretInfo cEnd = layout.CaretAt(sample.Length);
+            Assert.Near(0f, c0.X, 1e-3f, "caret 0 ");
+            Assert.Greater(cEnd.X, 40f, "caret end ");
+
+            float prevX = -1f;
+            for (int i = 0; i <= sample.Length; i++)
+            {
+                CaretInfo ci = layout.CaretAt(i);
+                Assert.True(ci.X >= prevX - 0.01f, $"caret[{i}].X={ci.X} >= prev {prevX}");
+                prevX = ci.X;
+            }
+
+            // Hit-test middle of '世' (index 3) and end of string.
+            CaretInfo c3 = layout.CaretAt(3);
+            CaretInfo c4 = layout.CaretAt(4);
+            int hitMid = layout.HitTest((c3.X + c4.X) * 0.5f, c3.Y + c3.Height * 0.5f);
+            Assert.True(hitMid == 3 || hitMid == 4, $"hit mid CJK was {hitMid}");
+            Assert.Equal(sample.Length, layout.HitTest(cEnd.X + 50f, cEnd.Y + 5f), "hit past end ");
+
+            Rect[] sel = layout.SelectionRects(3, 5); // "世界"
+            Assert.Equal(1, sel.Length, "selection rect count ");
+            Assert.Greater(sel[0].W, 20f, "CJK selection width ");
+        });
+
+        Test.Run("DirectWrite rasterizes Latin + CJK glyphs and paints Scene", () =>
+        {
+            using var dw = new DirectWriteEngine();
+            using var ts = new TextSystem(dw);
+            var scene = new Scene.Scene();
+
+            string text = "Luno 桌面文本引擎";
+            var style = new TextStyle("system-ui", 22f);
+            var white = new Color(255, 255, 255, 255);
+            var spans = new[]
+            {
+                new TextSpan(End: 5, Weight: FontWeight.Bold, Color: white),
+                new TextSpan(End: text.Length, Color: new Color(230, 242, 255, 255)),
+            };
+            TextLayout layout = ts.Layout(text, in style, maxWidth: 400f, spans: spans);
+            ts.Paint(scene, layout, 16f, 20f, scale: 1f, white);
+
+            Assert.Greater(scene.Ops.Count, 0, "painted ops ");
+            Assert.Greater(scene.Glyphs.Count, 5, "painted glyphs ");
+            Assert.True(scene.MaskAtlas is not null && scene.MaskAtlas.Pix.Any(b => b > 0), "mask atlas has non-zero alpha");
+            Assert.True(scene.Text.GammaRatios.LengthSquared() > 0f, "scene text params propagated");
+        });
+
+        Test.Run("DirectWrite handles color emoji and subpixel analysis", () =>
+        {
+            using var dw = new DirectWriteEngine();
+            using var ts = new TextSystem(dw);
+            var scene = new Scene.Scene();
+
+            var style = new TextStyle("Segoe UI", 24f);
+            TextLayout layout = ts.Layout("Hello 🚀 世界", in style, maxWidth: 0f);
+            ts.Paint(scene, layout, 10f, 10f, scale: 1f, new Color(255, 255, 255, 255));
+
+            Assert.Greater(scene.Glyphs.Count, 5, "emoji + text glyphs ");
+            Assert.True(scene.MaskAtlas is not null && scene.MaskAtlas.Pix.Any(b => b > 0), "mask atlas non-empty");
+            bool hasColorRun = layout.Lines.SelectMany(l => l.Runs).Any(r => r.Font.IsColor);
+            if (hasColorRun)
+                Assert.True(scene.ColorAtlas is not null && scene.ColorAtlas.Pix.Any(b => b > 0), "color atlas non-empty for color emoji");
+
+            // Verify subpixel rasterization path executes cleanly.
+            var subStyle = new TextStyle("system-ui", 16f);
+            ShapedLine[] lines = dw.ShapeParagraph("Ag", in subStyle, ReadOnlySpan<TextSpan>.Empty, 0f);
+            ShapedGlyph g0 = lines[0].Runs[0].Glyphs[0];
+            GlyphBitmap sub = dw.RasterizeGlyph(g0.Font, g0.GlyphId, 1f, 0f, subpixel: true);
+            Assert.Greater(sub.Width, 0, "subpixel glyph width ");
+            Assert.Greater(sub.Height, 0, "subpixel glyph height ");
+            Assert.True(sub.Pixels.Any(b => b > 0), "subpixel coverage non-empty");
         });
 
         return Test.Exit();

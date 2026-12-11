@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -11,15 +12,20 @@ namespace Luno.Core;
 /// </summary>
 public static class SystemDlls
 {
+    private static readonly ConcurrentDictionary<Assembly, byte> Pinned = new();
+
     /// <summary>Makes every library the assembly imports by name load from the
-    /// system directory, whatever directory the app runs from.</summary>
+    /// system directory, whatever directory the app runs from. Idempotent per assembly.</summary>
     public static void Pin(Assembly assembly)
     {
         if (!OperatingSystem.IsWindows())
         {
             return;
         }
-        NativeLibrary.SetDllImportResolver(assembly, static (name, _, _) =>
-            NativeLibrary.Load(Path.Combine(Environment.SystemDirectory, name)));
+        if (Pinned.TryAdd(assembly, 0))
+        {
+            NativeLibrary.SetDllImportResolver(assembly, static (name, _, _) =>
+                NativeLibrary.Load(Path.Combine(Environment.SystemDirectory, name)));
+        }
     }
 }
