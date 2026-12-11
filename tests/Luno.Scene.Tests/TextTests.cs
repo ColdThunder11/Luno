@@ -19,7 +19,7 @@ internal static class TextTests
         Vector4 got = GammaRatios(1.8f);
         for (int i = 0; i < 4; i++)
         {
-            Assert.Near(Vec.At(want, i), Vec.At(got, i), 1e-6f, $"GammaRatios(1.8) channel {i}");
+            Assert.Near(want[i], got[i], 1e-6f, $"GammaRatios(1.8) channel {i}");
         }
         Assert.True(GammaRatios(1.84f) == got, "GammaRatios(1.84) rounds elsewhere");
         Assert.True(GammaRatios(1) == Vector4.Zero, "GammaRatios(1) is not zero");

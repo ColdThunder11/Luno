@@ -116,11 +116,11 @@ internal static class TransformTests
         Rect card = new Rect(10, 20, 100, 50);
         // A card scaled around its corner, as an animation shrinks it.
         Affine m = Translation(10, 20).Mul(Scaling(0.75f, 0.75f)).Mul(Translation(-10, -20));
-        Op o = MovedClipOp(new Op { Kind = Kind.OpPushClip, Rect = card, Radii = T.R4(12), Continuous = true, Transform = m });
+        Op o = MovedClipOp(new Op { Kind = OpKind.PushClip, Rect = card, Radii = T.R4(12), Continuous = true, Transform = m });
         Assert.True(!o.Transform.Set && o.Rect == m.Bounds(card) && o.Rect == new Rect(10, 20, 75, 37.5f) &&
             o.Radii == T.R4(9) && o.Continuous, $"a rounded clip scaled uniformly: {o.Transform.Set}");
         // A square one scaled along one axis only, as an overscroll stretches.
-        o = MovedClipOp(new Op { Kind = Kind.OpPushClip, Rect = card, Transform = Translation(3, 4).Mul(Scaling(1, 1.25f)) });
+        o = MovedClipOp(new Op { Kind = OpKind.PushClip, Rect = card, Transform = Translation(3, 4).Mul(Scaling(1, 1.25f)) });
         Assert.True(!o.Transform.Set && o.Rect == new Rect(13, 29, 100, 62.5f), $"a square clip stretched: {o.Rect}");
         (string name, Op op)[] cases =
         [
@@ -129,24 +129,24 @@ internal static class TransformTests
             ("turned", new Op { Rect = card, Transform = Rotation(180) }),
             ("skewed", new Op { Rect = card, Transform = Matrix(1, 0, 0.2f, 1, 0, 0) }),
             ("in perspective", new Op { Rect = card, Transform = Projective(0.5f, 0, 0, 0.5f, 0, 0, 0.001f, 0) }),
-            ("masked by a gradient", new Op { Rect = card, Transform = Scaling(2, 2), Paint = Paint.PaintRadial }),
+            ("masked by a gradient", new Op { Rect = card, Transform = Scaling(2, 2), Paint = Paint.Radial }),
             ("masked by an image", new Op { Rect = card, Transform = Scaling(2, 2), Image = new Image() }),
         ];
         foreach ((string name, Op opIn) in cases)
         {
             Op op = opIn;
-            op.Kind = Kind.OpPushClip;
+            op.Kind = OpKind.PushClip;
             Op moved = MovedClipOp(op);
             Assert.True(moved.Rect == op.Rect && moved.Radii == op.Radii && moved.Transform == op.Transform,
                 $"{name}: moved {moved.Rect.X}, want the clip as it was");
         }
         // A clip folded reshapes none around it; one not folded does.
         var s = new Scene();
-        Assert.False(Reshaped(s, new Op { Kind = Kind.OpPushClip, Rect = card, Radii = T.R4(12), Transform = m }),
+        Assert.False(Reshaped(s, new Op { Kind = OpKind.PushClip, Rect = card, Radii = T.R4(12), Transform = m }),
             "a clip scaled uniformly reshapes those around it");
-        Assert.True(Reshaped(s, new Op { Kind = Kind.OpPushClip, Rect = card, Radii = T.R4(12), Transform = Scaling(1, 2) }),
+        Assert.True(Reshaped(s, new Op { Kind = OpKind.PushClip, Rect = card, Radii = T.R4(12), Transform = Scaling(1, 2) }),
             "a rounded clip stretched reshapes none around it");
-        Assert.True(Reshaped(s, new Op { Kind = Kind.OpFill, Rect = card, Transform = m }),
+        Assert.True(Reshaped(s, new Op { Kind = OpKind.Fill, Rect = card, Transform = m }),
             "a fill scaled reshapes none around it");
     }
 
@@ -226,15 +226,15 @@ internal static class TransformTests
         ]);
         (string name, Op op, bool want)[] cases =
         [
-            ("fill moved", new Op { Kind = Kind.OpFill, Transform = Translation(0, -1.27f) }, false),
-            ("fill turned", new Op { Kind = Kind.OpFill, Transform = Rotation(3) }, true),
-            ("fill scaled", new Op { Kind = Kind.OpFill, Transform = Matrix(2, 0, 0, 2, 0, 0) }, true),
-            ("glyphs moved", new Op { Kind = Kind.OpGlyphs, Start = 0, End = 1, Transform = Translation(0, -2.54f) }, false),
-            ("glyph moved", new Op { Kind = Kind.OpGlyphs, Start = 2, End = 3 }, false),
-            ("glyph turned", new Op { Kind = Kind.OpGlyphs, Start = 0, End = 2, Transform = Translation(0, -2.54f) }, true),
-            ("effect moved", new Op { Kind = Kind.OpEffect, Start = 0, Transform = Translation(0.5f, 0) }, false),
-            ("effect's glyph moved", new Op { Kind = Kind.OpEffect, Start = 2, Transform = Translation(0.5f, 0) }, false),
-            ("effect's glyph turned", new Op { Kind = Kind.OpEffect, Start = 1, Transform = Translation(0.5f, 0) }, true),
+            ("fill moved", new Op { Kind = OpKind.Fill, Transform = Translation(0, -1.27f) }, false),
+            ("fill turned", new Op { Kind = OpKind.Fill, Transform = Rotation(3) }, true),
+            ("fill scaled", new Op { Kind = OpKind.Fill, Transform = Matrix(2, 0, 0, 2, 0, 0) }, true),
+            ("glyphs moved", new Op { Kind = OpKind.Glyphs, Start = 0, End = 1, Transform = Translation(0, -2.54f) }, false),
+            ("glyph moved", new Op { Kind = OpKind.Glyphs, Start = 2, End = 3 }, false),
+            ("glyph turned", new Op { Kind = OpKind.Glyphs, Start = 0, End = 2, Transform = Translation(0, -2.54f) }, true),
+            ("effect moved", new Op { Kind = OpKind.Effect, Start = 0, Transform = Translation(0.5f, 0) }, false),
+            ("effect's glyph moved", new Op { Kind = OpKind.Effect, Start = 2, Transform = Translation(0.5f, 0) }, false),
+            ("effect's glyph turned", new Op { Kind = OpKind.Effect, Start = 1, Transform = Translation(0.5f, 0) }, true),
         ];
         foreach ((string name, Op op, bool want) in cases)
         {
@@ -275,33 +275,33 @@ internal static class TransformTests
         };
 
         // A plain clip.
-        Op op = new Op { Kind = Kind.OpPushClip, Rect = new Rect(1, 2, 10, 10) };
+        Op op = new Op { Kind = OpKind.PushClip, Rect = new Rect(1, 2, 10, 10) };
         ClipShape c = ClipShapeOf(op, stops);
-        Assert.True(c.Rect == op.Rect && c.Paint == Paint.PaintSolid && !c.Masks() && c.Stops.Count == 0,
+        Assert.True(c.Rect == op.Rect && c.Paint == Paint.Solid && !c.Masks() && c.Stops.Count == 0,
             "ClipShapeOf of a plain clip");
 
         // A transform that only moves the clip moves its rectangle.
-        op = new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 10, 10), Transform = Translation(5, 7) };
+        op = new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 10, 10), Transform = Translation(5, 7) };
         c = ClipShapeOf(op, stops);
         Assert.True(c.Rect == new Rect(5, 7, 10, 10) && !c.Transform.Set, "ClipShapeOf of a moved clip");
         // One that scales it is folded into its rectangle (MovedClipOp).
-        op = new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 10, 10), Transform = Scaling(2, 2) };
+        op = new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 10, 10), Transform = Scaling(2, 2) };
         c = ClipShapeOf(op, stops);
         Assert.True(c.Rect == new Rect(0, 0, 20, 20) && !c.Transform.Set, "ClipShapeOf of a scaled clip");
         // Unless a gradient masks it: that stays with the clip.
-        op = new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 10, 10), Transform = Scaling(2, 2), Paint = Paint.PaintLinear };
+        op = new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 10, 10), Transform = Scaling(2, 2), Paint = Paint.Linear };
         c = ClipShapeOf(op, stops);
         Assert.True(c.Rect == op.Rect && c.Transform.Set, "ClipShapeOf of a scaled gradient clip");
 
         // A gradient of stops takes its part of the scene's stops.
         op = new Op
         {
-            Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 10, 10),
-            Paint = Paint.PaintLinearStops, Color = new Color(1, 2, 3, 255), Color2 = new Color(4, 5, 6, 255),
+            Kind = OpKind.PushClip, Rect = new Rect(0, 0, 10, 10),
+            Paint = Paint.LinearStops, Color = new Color(1, 2, 3, 255), Color2 = new Color(4, 5, 6, 255),
             Stops = new IntPoint(1, 3),
         };
         c = ClipShapeOf(op, stops);
-        Assert.True(c.Paint == Paint.PaintLinearStops && c.Color == op.Color && c.Color2 == op.Color2 &&
+        Assert.True(c.Paint == Paint.LinearStops && c.Color == op.Color && c.Color2 == op.Color2 &&
             c.Stops.Count == 2 && c.Stops[0].At == 0.5f && c.Stops[1].At == 0.9f,
             "ClipShapeOf of a gradient");
         // A range past the stops, or backwards, masks nothing.
@@ -314,7 +314,7 @@ internal static class TransformTests
 
         // An image masks the clip as it was.
         Image img = new Image();
-        op = new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 10, 10), Image = img, Src = new Rect(1, 2, 3, 4) };
+        op = new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 10, 10), Image = img, Src = new Rect(1, 2, 3, 4) };
         c = ClipShapeOf(op, new List<Stop>());
         Assert.True(ReferenceEquals(c.Mask, img) && c.MaskSrc == op.Src && c.Masks(), "ClipShapeOf of a masked clip");
     }
@@ -329,12 +329,12 @@ internal static class TransformTests
         {
             Rect = new Rect(1, 2, 3, 4), Radii = new Vector4(1, 2, 3, 4),
             Transform = Translation(5, 6), Continuous = true,
-            Paint = Paint.PaintLinearStops, Gradient = new Vector4(1, 2, 3, 4),
+            Paint = Paint.LinearStops, Gradient = new Vector4(1, 2, 3, 4),
             Color = new Color(1, 2, 3, 255), Color2 = new Color(4, 5, 6, 255),
-            Stops = new StopSlice(new List<Stop> { new(new Color(7, 8, 9, 255), 0.5f) }, 0, 1),
+            Stops = new ListSlice<Stop>(new List<Stop> { new(new Color(7, 8, 9, 255), 0.5f) }, 0, 1),
         };
         ClipShape same = baseClip;
-        same.Stops = new StopSlice(new List<Stop>(baseClip.Stops.List!), baseClip.Stops.Start, baseClip.Stops.Count);
+        same.Stops = new ListSlice<Stop>(new List<Stop>(baseClip.Stops.List!), baseClip.Stops.Start, baseClip.Stops.Count);
         Assert.True(baseClip.Same(in same), "the same clip is not the same");
         // Each field apart makes it another. Go mutates &c through a pointer;
         // the port's mutators return the changed copy.
@@ -344,17 +344,17 @@ internal static class TransformTests
             ("radii", static (ClipShape c) => { c.Radii.X++; return c; }),
             ("transform", static (ClipShape c) => { c.Transform = Scaling(2, 2); return c; }),
             ("continuous", static (ClipShape c) => { c.Continuous = false; return c; }),
-            ("paint", static (ClipShape c) => { c.Paint = Paint.PaintSolid; return c; }),
+            ("paint", static (ClipShape c) => { c.Paint = Paint.Solid; return c; }),
             ("gradient", static (ClipShape c) => { c.Gradient.X++; return c; }),
             ("color", static (ClipShape c) => { c.Color.R++; return c; }),
             ("color2", static (ClipShape c) => { c.Color2.R++; return c; }),
-            ("stops", static (ClipShape c) => { c.Stops = new StopSlice([new Stop(new Color(7, 8, 9, 255), 0.6f)], 0, 1); return c; }),
+            ("stops", static (ClipShape c) => { c.Stops = new ListSlice<Stop>([new Stop(new Color(7, 8, 9, 255), 0.6f)], 0, 1); return c; }),
             ("mask", static (ClipShape c) => { c.Mask = new Image(); return c; }),
         ];
         foreach ((string name, Func<ClipShape, ClipShape> mutate) in mutations)
         {
             ClipShape c = baseClip;
-            c.Stops = new StopSlice(new List<Stop>(baseClip.Stops.List!), baseClip.Stops.Start, baseClip.Stops.Count);
+            c.Stops = new ListSlice<Stop>(new List<Stop>(baseClip.Stops.List!), baseClip.Stops.Start, baseClip.Stops.Count);
             c = mutate(c);
             Assert.False(baseClip.Same(in c), $"a clip with another {name} is the same");
         }

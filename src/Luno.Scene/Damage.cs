@@ -339,7 +339,7 @@ public partial class Differ
             for (int i = 0; i < s.Ops.Count; i++)
             {
                 Op op = s.Ops[i];
-                if (op.Kind != Kind.OpEffect || op.Start >= s.Effects.Count || NextRects[i].Empty())
+                if (op.Kind != OpKind.Effect || op.Start >= s.Effects.Count || NextRects[i].Empty())
                 {
                     continue;
                 }
@@ -389,14 +389,14 @@ public partial class Differ
         // Glyphs and effects are compared by what Start and End point at.
         int sa = a.Start, sb = b.Start;
         int gaStart = 0, gaCount = 0, gbStart = 0, gbCount = 0;
-        if (a.Kind == Kind.OpGlyphs && b.Kind == Kind.OpGlyphs)
+        if (a.Kind == OpKind.Glyphs && b.Kind == OpKind.Glyphs)
         {
             gaStart = a.Start;
             gaCount = a.End - a.Start;
             gbStart = b.Start;
             gbCount = b.End - b.Start;
         }
-        else if (a.Kind == Kind.OpEffect && b.Kind == Kind.OpEffect && sa < Effects.Count && sb < s.Effects.Count)
+        else if (a.Kind == OpKind.Effect && b.Kind == OpKind.Effect && sa < Effects.Count && sb < s.Effects.Count)
         {
             // A shader's effect filling mask glyphs.
             IntPoint x = Effects[sa].Glyphs, y = s.Effects[sb].Glyphs;
@@ -409,7 +409,7 @@ public partial class Differ
         a.End = 0;
         b.Start = 0;
         b.End = 0;
-        if (a.Kind == Kind.OpPushClip && Encloses[i] != Encloses2[j])
+        if (a.Kind == OpKind.PushClip && Encloses[i] != Encloses2[j])
         {
             return false;
         }
@@ -435,14 +435,14 @@ public partial class Differ
         }
         switch (b.Kind)
         {
-            case Kind.OpImage or Kind.OpPushClip:
+            case OpKind.Image or OpKind.PushClip:
                 // A clip's image masks it.
                 if (b.Image != null && b.Image.Version() != Versions[i])
                 {
                     return false;
                 }
                 break;
-            case Kind.OpEffect:
+            case OpKind.Effect:
                 if (sa >= Effects.Count || sb >= s.Effects.Count ||
                     !CollectionsMarshal.AsSpan(Effects)[sa].Same(in CollectionsMarshal.AsSpan(s.Effects)[sb]))
                 {
@@ -599,10 +599,10 @@ public partial class Differ
             bool corners = false;
             switch (op.Kind)
             {
-                case Kind.OpFill or Kind.OpImage or Kind.OpEffect or Kind.OpHole:
+                case OpKind.Fill or OpKind.Image or OpKind.Effect or OpKind.Hole:
                     b = Outset(op.Transform.Bounds(op.Rect), ReachOf(op.Transform));
                     break;
-                case Kind.OpShadow:
+                case OpKind.Shadow:
                     if (op.Inset)
                     {
                         b = Outset(op.Transform.Bounds(op.Cast), ReachOf(op.Transform));
@@ -614,7 +614,7 @@ public partial class Differ
                         b = Outset(op.Transform.Bounds(box), ReachOf(op.Transform));
                     }
                     break;
-                case Kind.OpGlyphs:
+                case OpKind.Glyphs:
                 {
                     if (KeptMode && From[i] >= 0)
                     {
@@ -659,7 +659,7 @@ public partial class Differ
                     }
                     break;
                 }
-                case Kind.OpPushClip:
+                case OpKind.PushClip:
                 {
                     // A clip that changes changes everything it cuts.
                     b = Outset(op.Transform.Bounds(op.Rect), ReachOf(op.Transform));
@@ -669,7 +669,7 @@ public partial class Differ
                     corners = Corners.Push(in op) >= 0;
                     break;
                 }
-                case Kind.OpPopClip:
+                case OpKind.PopClip:
                     if (Clips.Count > 0)
                     {
                         clip = Clips[Clips.Count - 1];
@@ -690,11 +690,11 @@ public partial class Differ
             // into its rounded corners, or those of a clip it is in
             // (ClipCorners).
             int j = Pushes.Count - 1;
-            if (op.Kind == Kind.OpPushClip)
+            if (op.Kind == OpKind.PushClip)
             {
                 j--;
             }
-            if (j >= 0 && !Encloses2[Pushes[j]] && (corners || (op.Kind != Kind.OpPopClip && Scene.Reshaped(s, in op))))
+            if (j >= 0 && !Encloses2[Pushes[j]] && (corners || (op.Kind != OpKind.PopClip && Scene.Reshaped(s, in op))))
             {
                 for (; j >= 0 && !Encloses2[Pushes[j]]; j--)
                 {
@@ -799,7 +799,7 @@ public partial class Differ
         ref Op op = ref CollectionsMarshal.AsSpan(s.Ops)[j];
         switch (op.Kind)
         {
-            case Kind.OpPushClip:
+            case OpKind.PushClip:
                 if (Encloses[i] != Encloses2[j])
                 {
                     return false;
@@ -809,20 +809,20 @@ public partial class Differ
                     return false;
                 }
                 break;
-            case Kind.OpImage:
+            case OpKind.Image:
                 if (op.Image != null && op.Image.Version() != Versions[i])
                 {
                     return false;
                 }
                 break;
-            case Kind.OpGlyphs:
+            case OpKind.Glyphs:
                 if ((maskRects?.Count ?? 0) + (colorRects?.Count ?? 0) > 0 &&
                     !GlyphsUntouched(CollectionsMarshal.AsSpan(s.Glyphs), op.Start, op.End, maskRects, colorRects))
                 {
                     return false;
                 }
                 break;
-            case Kind.OpEffect:
+            case OpKind.Effect:
                 if ((maskRects?.Count ?? 0) + (colorRects?.Count ?? 0) > 0 && op.Start < s.Effects.Count)
                 {
                     IntPoint g = s.Effects[op.Start].Glyphs;
@@ -941,14 +941,14 @@ public partial class Differ
         {
             ref EffectOp fx = ref CollectionsMarshal.AsSpan(Effects)[i];
             int n = fx.Uniforms.Count, w = fx.WideUniforms.Count, q = fx.Instances.Count;
-            fx.Uniforms = new UintSlice(Words, at, n);
+            fx.Uniforms = new ListSlice<uint>(Words, at, n);
             if (fx.WideUniforms.List != null)
             {
-                fx.WideUniforms = new UintSlice(Words, at + n, w);
+                fx.WideUniforms = new ListSlice<uint>(Words, at + n, w);
             }
             if (fx.Instances.List != null)
             {
-                fx.Instances = new UintSlice(Words, at + n + w, q);
+                fx.Instances = new ListSlice<uint>(Words, at + n + w, q);
             }
             at += n + w + q;
         }
@@ -959,7 +959,7 @@ public partial class Differ
         ColorMark.Set(s.ColorAtlas);
     }
 
-    void PushWords(UintSlice src)
+    void PushWords(ListSlice<uint> src)
     {
         for (int i = 0; i < src.Count; i++)
         {

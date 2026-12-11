@@ -50,7 +50,7 @@ internal static class EffectTests
     {
         // No words or fewer than the head: no quads.
         Assert.Equal(0, new EffectOp().InstanceCount(), "InstanceCount of nothing");
-        Assert.Equal(0, new EffectOp { InstanceWords = EffectOp.InstanceHead - 1, Instances = new UintSlice(new List<uint>(new uint[100]), 0, 100) }.InstanceCount(),
+        Assert.Equal(0, new EffectOp { InstanceWords = EffectOp.InstanceHead - 1, Instances = new ListSlice<uint>(new List<uint>(new uint[100]), 0, 100) }.InstanceCount(),
             "InstanceCount under the head");
 
         var words = new List<uint>
@@ -58,11 +58,11 @@ internal static class EffectTests
             T.Bits(1), T.Bits(2), T.Bits(3), T.Bits(4), T.Bits(5), T.Bits(6), 100, 200,
             T.Bits(7), T.Bits(8), T.Bits(9), T.Bits(10), T.Bits(11), T.Bits(12), 300, 301,
         };
-        var op = new EffectOp { InstanceWords = 8, Instances = new UintSlice(words, 0, words.Count) };
+        var op = new EffectOp { InstanceWords = 8, Instances = new ListSlice<uint>(words, 0, words.Count) };
         Assert.Equal(2, op.InstanceCount(), "InstanceCount");
         (Rect r, Vector2 size) = op.InstanceRect(0);
         Assert.True(r == new Rect(1, 2, 3, 4) && size == new Vector2(5, 6), $"InstanceRect(0) = {r}, {size}");
-        UintSlice d = op.InstanceData(0);
+        ListSlice<uint> d = op.InstanceData(0);
         Assert.True(d.Count == 2 && d[0] == 100 && d[1] == 200, $"InstanceData(0) = {d.Count} words");
         (r, size) = op.InstanceRect(1);
         Assert.True(r == new Rect(7, 8, 9, 10) && size == new Vector2(11, 12), $"InstanceRect(1) = {r}, {size}");
@@ -237,15 +237,15 @@ internal static class EffectTests
         var a = new EffectOp
         {
             Effect = fx, Blur = 2, Params = new Vector4[] { new(1, 2, 3, 4), default, default, default, default },
-            Uniforms = new UintSlice(new List<uint> { 1, 2 }, 0, 2),
-            WideUniforms = new UintSlice(new List<uint> { 3, 4 }, 0, 2),
+            Uniforms = new ListSlice<uint>(new List<uint> { 1, 2 }, 0, 2),
+            WideUniforms = new ListSlice<uint>(new List<uint> { 3, 4 }, 0, 2),
             InstanceWords = 6,
         };
         var b = new EffectOp
         {
             Effect = fx, Blur = 2, Params = new Vector4[] { new(1, 2, 3, 4), default, default, default, default },
-            Uniforms = new UintSlice(new List<uint> { 1, 2 }, 0, 2),
-            WideUniforms = new UintSlice(new List<uint> { 3, 4 }, 0, 2),
+            Uniforms = new ListSlice<uint>(new List<uint> { 1, 2 }, 0, 2),
+            WideUniforms = new ListSlice<uint>(new List<uint> { 3, 4 }, 0, 2),
             InstanceWords = 6,
         };
         Assert.True(a.Same(in b), "the same effect op is not the same");
@@ -256,11 +256,11 @@ internal static class EffectTests
             ("effect", static (EffectOp o) => { o.Effect = new Effect { Name = "other" }; return o; }),
             ("blur", static (EffectOp o) => { o.Blur = 3; return o; }),
             ("params", static (EffectOp o) => { o.Params[0].X = 9; return o; }),
-            ("uniforms", static (EffectOp o) => { o.Uniforms = new UintSlice(new List<uint> { 1, 3 }, 0, 2); return o; }),
+            ("uniforms", static (EffectOp o) => { o.Uniforms = new ListSlice<uint>(new List<uint> { 1, 3 }, 0, 2); return o; }),
             ("wideUniforms", static (EffectOp o) => { o.WideUniforms = default; return o; }),
             ("masked", static (EffectOp o) => { o.Glyphs = new IntPoint(0, 1); return o; }),
             ("origin", static (EffectOp o) => { o.Origin.X = 1; return o; }),
-            ("instances", static (EffectOp o) => { o.Instances = new UintSlice(new List<uint> { 1 }, 0, 1); return o; }),
+            ("instances", static (EffectOp o) => { o.Instances = new ListSlice<uint>(new List<uint> { 1 }, 0, 1); return o; }),
             ("images", static (EffectOp o) => { o.Images[0] = new Image(); return o; }),
         ];
         foreach ((string name, Func<EffectOp, EffectOp> mutate) in mutations)
@@ -269,8 +269,8 @@ internal static class EffectTests
             // Go copies Params by value; the array is cloned, as the structs'
             // word lists are, so the mutations touch c alone.
             c.Params = (Vector4[])b.Params.Clone();
-            c.Uniforms = new UintSlice(new List<uint>(b.Uniforms.List!), b.Uniforms.Start, b.Uniforms.Count);
-            c.WideUniforms = new UintSlice(new List<uint>(b.WideUniforms.List!), b.WideUniforms.Start, b.WideUniforms.Count);
+            c.Uniforms = new ListSlice<uint>(new List<uint>(b.Uniforms.List!), b.Uniforms.Start, b.Uniforms.Count);
+            c.WideUniforms = new ListSlice<uint>(new List<uint>(b.WideUniforms.List!), b.WideUniforms.Start, b.WideUniforms.Count);
             c = mutate(c);
             Assert.False(a.Same(in c), $"an op with another {name} is the same");
         }

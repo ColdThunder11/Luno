@@ -44,20 +44,20 @@ public struct WideColors : IEquatable<WideColors>
 [Flags]
 public enum WideSet : byte
 {
-    WideColor = 1 << 0,
-    WideColor2 = 1 << 1,
-    WideBorder = 1 << 2,
+    Color = 1 << 0,
+    Color2 = 1 << 1,
+    Border = 1 << 2,
 }
 
 /// <summary>Kind is the kind of an Op.</summary>
-public enum Kind : byte
+public enum OpKind : byte
 {
     /// <summary>
     /// OpFill paints a rounded rectangle with Color, or the Paint of Color
     /// and Color2, and, where Border is positive, a border of BorderColor
     /// inside its edges, dashed or not.
     /// </summary>
-    OpFill = 0,
+    Fill = 0,
     /// <summary>
     /// OpShadow paints the blurred shadow of a rounded rectangle: Rect and
     /// Radii are the shadow's box, already offset and spread, Blur its blur
@@ -67,13 +67,13 @@ public enum Kind : byte
     /// the hole it leaves, blurred, does not cover it, as CSS's box-shadow:
     /// inset does; Rect may then be empty, which leaves no hole.
     /// </summary>
-    OpShadow = 1,
+    Shadow = 1,
     /// <summary>
     /// OpGlyphs paints Glyphs[Start] to Glyphs[End]. With a gradient Paint,
     /// its mask glyphs take the gradient from Color to Color2, times
     /// Opacity, instead of their own colors.
     /// </summary>
-    OpGlyphs = 2,
+    Glyphs = 2,
     /// <summary>
     /// OpImage paints Src of Image into Rect, clipped to Radii, with
     /// Opacity, in shades of gray if Grayscale, tinted by Color unless it
@@ -81,7 +81,7 @@ public enum Kind : byte
     /// Src.W or Src.H flips the image along that axis, Src.X or Src.Y then
     /// being its right or bottom edge; nothing outside Src shows.
     /// </summary>
-    OpImage = 3,
+    Image = 3,
     /// <summary>
     /// OpPushClip clips the following ops to Rect with Radii, intersected
     /// with the clip in effect, until the matching OpPopClip. Unless
@@ -91,16 +91,16 @@ public enum Kind : byte
     /// drawn over Rect, as OpImage draws it: a coverage mask, as a path's
     /// (ClipShape.Masks).
     /// </summary>
-    OpPushClip = 4,
+    PushClip = 4,
     /// <summary>OpPopClip restores the clip in effect before the matching OpPushClip.</summary>
-    OpPopClip = 5,
+    PopClip = 5,
     /// <summary>
     /// OpEffect paints the rounded rectangle Rect with Radii with an effect,
     /// Scene.Effects[Start]: shaders of a package outside the renderers (see
     /// Effect), with Opacity; or, for a shader's effect, mask glyphs, which
     /// Rect then holds (EffectOp.Glyphs).
     /// </summary>
-    OpEffect = 6,
+    Effect = 6,
     /// <summary>
     /// OpHole makes the rounded rectangle Rect with Radii transparent,
     /// within the clip: what the ops before it painted there is gone, and
@@ -109,7 +109,7 @@ public enum Kind : byte
     /// full Opacity, what the ops before it painted fades by Opacity
     /// instead, so what shows through blends over it.
     /// </summary>
-    OpHole = 7,
+    Hole = 7,
 }
 
 /// <summary>
@@ -117,7 +117,7 @@ public enum Kind : byte
 /// </summary>
 public partial struct Op : IEquatable<Op>
 {
-    public Kind Kind;
+    public OpKind Kind;
     public Rect Rect;
 
     /// <summary>
@@ -232,50 +232,50 @@ public partial struct Op : IEquatable<Op>
 /// </summary>
 public enum Paint : byte
 {
-    PaintSolid = 0,
+    Solid = 0,
     /// <summary>
     /// PaintLinear is a linear gradient from Color at (Gradient[0],
     /// Gradient[1]) to Color2 at (Gradient[2], Gradient[3]), mixed in sRGB;
     /// PaintOklab mixes them in Oklab. Both mix premultiplied colors, as
     /// CSS does.
     /// </summary>
-    PaintLinear = 1,
-    PaintOklab = 2,
+    Linear = 1,
+    Oklab = 2,
     /// <summary>
     /// PaintStripes draws stripes of Color over Color2: Gradient holds the
     /// unit vector across the stripes, their width and their period, from
     /// the top-left corner of Rect.
     /// </summary>
-    PaintStripes = 3,
+    Stripes = 3,
     /// <summary>
     /// PaintLinearStops is a linear gradient of the op's Stops, from
     /// (Gradient[0], Gradient[1]) at 0 to (Gradient[2], Gradient[3]) at 1,
     /// mixed in sRGB; PaintLinearStopsOklab mixes them in Oklab.
     /// </summary>
-    PaintLinearStops = 4,
-    PaintLinearStopsOklab = 5,
+    LinearStops = 4,
+    LinearStopsOklab = 5,
     /// <summary>
     /// PaintConic is a conic gradient of the op's Stops around
     /// (Gradient[0], Gradient[1]), from 0 at the angle Gradient[2], in
     /// radians clockwise from upwards, to 1 a turn later, mixed in sRGB, as
     /// CSS's conic-gradient() is; PaintConicOklab mixes them in Oklab.
     /// </summary>
-    PaintConic = 6,
-    PaintConicOklab = 7,
+    Conic = 6,
+    ConicOklab = 7,
     /// <summary>
     /// PaintRadial is a radial gradient of the op's Stops from (Gradient[0],
     /// Gradient[1]) at 0 to a circle of radius Gradient[2] around it at 1,
     /// mixed in sRGB, as CSS's radial-gradient() is; PaintRadialOklab mixes
     /// them in Oklab.
     /// </summary>
-    PaintRadial = 8,
-    PaintRadialOklab = 9,
+    Radial = 8,
+    RadialOklab = 9,
 }
 
 /// <summary>HasStops reports whether paint takes its colors from the op's Stops.</summary>
 public static class PaintExtensions
 {
-    public static bool HasStops(this Paint p) => p >= Paint.PaintLinearStops && p <= Paint.PaintRadialOklab;
+    public static bool HasStops(this Paint p) => p >= Paint.LinearStops && p <= Paint.RadialOklab;
 }
 
 /// <summary>
@@ -625,9 +625,9 @@ public partial class Scene
         Vector3 outA = default;
         for (int i = 0; i < 3; i++)
         {
-            float ai = Vec.At(a, i), ci = Vec.At(c, i), gi = Vec.At(g, i);
+            float ai = a[i], ci = c[i];
             float v = ai * (k + 1) / (ai * k + 1);
-            Vec.At(ref outA, i) = MathF.Min(MathF.Max(v + v * (1 - v) * ((g.X * ci + g.Y) * v + (g.Z * ci + g.W)), 0f), 1f);
+            outA[i] = MathF.Min(MathF.Max(v + v * (1 - v) * ((g.X * ci + g.Y) * v + (g.Z * ci + g.W)), 0f), 1f);
         }
         return outA;
     }
@@ -767,7 +767,7 @@ public partial class Scene
     {
         foreach (Op op in Ops)
         {
-            if (op.Kind == Kind.OpImage && op.Image != null && op.Image.Scene != null)
+            if (op.Kind == OpKind.Image && op.Image != null && op.Image.Scene != null)
             {
                 VisitCanvas(seen, fn, op.Image);
             }
@@ -901,7 +901,7 @@ public class Image
     /// interface its owner implements, so that renderers link no code of
     /// it.
     /// </summary>
-    public GPUSource? GPU;
+    public IGpuSource? GPU;
 
     /// <summary>
     /// Surface, unless nil, is a frame of video that renderers sample where
@@ -974,21 +974,21 @@ public class Image
 }
 
 /// <summary>
-/// GPUSource gives renderers a texture showing an image that something
+/// IGpuSource gives renderers a texture showing an image that something
 /// draws on the GPU (Image.GPU).
 /// </summary>
-public interface GPUSource
+public interface IGpuSource
 {
     /// <summary>
     /// GPUTexture returns a new texture of device, of the API api, that
     /// shows the image's pixels now, which the renderer owns, or 0 where it
     /// has none for api: the renderer then draws the image's pixels.
     /// </summary>
-    nint GPUTexture(GPUAPI api, nint device);
+    nint GPUTexture(GpuApi api, nint device);
 }
 
-/// <summary>GPUAPI names the API of a GPU renderer, for a GPUSource.</summary>
-public enum GPUAPI : byte
+/// <summary>GpuApi names the API of a GPU renderer, for a IGpuSource.</summary>
+public enum GpuApi : byte
 {
     /// <summary>Vulkan: device is a VkDevice, the texture a VkImageView.</summary>
     Vulkan = 1,

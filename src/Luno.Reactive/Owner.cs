@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using static Luno.Reactive.Reactive;
 
 namespace Luno.Reactive;
@@ -201,7 +202,7 @@ public sealed class Owner
             Rt.Untracked = prevUntracked;
             Rt.Owned = prevOwned;
         }
-        if (first != null) throw first;
+        if (first != null) ExceptionDispatchInfo.Throw(first);
     }
 }
 

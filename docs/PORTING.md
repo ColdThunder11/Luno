@@ -44,8 +44,11 @@ Luno 的大部分算法库移植自 MyGo（`D:\Code\mygo`，MIT 许可）。移�
 
 ## 通用规则
 
-- 一个 Go 文件对应一个同名 C# 文件：`signal.go` → `Signal.cs`，放在项目根目录。
-- Go 的导出标识符保留原名；未导出的标识符变成 `internal`，名字改帕斯卡命名。
+- **只移植算法、数据结构设计与边界语义，用自然的 C# 组织文件和类型**，不强求一比一照搬 Go 的文件名、包级函数或标识符前缀：
+  - 接口以 `I` 开头（如 `IReader<T>`、`IGpuSource`）。
+  - 枚举不带类型名重复前缀（如 `OpKind.Fill`、`Paint.Solid`，而非 `Kind.OpFill`、`Paint.PaintSolid`）。
+  - 优先用泛型消除重复包装（如用 `ListSlice<T>` 替代手写多个类型专用切片），用栈上结构体 / `Span<T>` / `[InlineArray]` 避免热路径堆分配。
+  - 重新抛出异常保留原始堆栈（`ExceptionDispatchInfo.Throw` 或 `throw;`）。
 - 文件头加一行出处，保留 MIT 许可要求的署名：
 
   ```csharp

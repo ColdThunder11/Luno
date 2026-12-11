@@ -24,7 +24,7 @@ public struct ClipShape : IEquatable<ClipShape>
     public Vector4 Gradient;
     public Color Color;
     public Color Color2;
-    public StopSlice Stops;
+    public ListSlice<Stop> Stops;
 
     /// <summary>
     /// Mask, unless nil, is an image whose alpha in MaskSrc, drawn over
@@ -39,7 +39,7 @@ public struct ClipShape : IEquatable<ClipShape>
     /// then lets through less than all of what it holds inside its rounded
     /// rectangle.
     /// </summary>
-    public bool Masks() => Paint != Paint.PaintSolid || Mask != null;
+    public bool Masks() => Paint != Paint.Solid || Mask != null;
 
     /// <summary>
     /// Same reports whether the clips are the same, their stops compared by
@@ -49,7 +49,7 @@ public struct ClipShape : IEquatable<ClipShape>
         Rect == o.Rect && Radii == o.Radii && Transform == o.Transform && Continuous == o.Continuous &&
         Paint == o.Paint && Gradient == o.Gradient && Color == o.Color && Color2 == o.Color2 &&
         ReferenceEquals(Mask, o.Mask) && MaskSrc == o.MaskSrc && MaskVersion == o.MaskVersion &&
-        Stops.EqualContent(o.Stops);
+        Stops.SequenceEqual(o.Stops);
 
     public bool Equals(ClipShape o) => Same(in o);
     public override bool Equals(object? o) => o is ClipShape c && Same(in c);
@@ -132,7 +132,7 @@ public partial class Scene
         Op o = op;
         Affine m = o.Transform;
         if (ScalesAlongAxes(m) && (m.A == m.D || o.Radii == default) &&
-            o.Paint == Paint.PaintSolid && o.Image == null)
+            o.Paint == Paint.Solid && o.Image == null)
         {
             o.Rect = m.Bounds(o.Rect);
             o.Radii *= m.A;
@@ -174,7 +174,7 @@ public partial class Scene
     {
         if (op.Transform.Set && !op.Transform.Moves())
         {
-            if (op.Kind == Kind.OpPushClip)
+            if (op.Kind == OpKind.PushClip)
             {
                 Op o = MovedClipOp(in op);
                 return o.Transform.Set;
@@ -184,11 +184,11 @@ public partial class Scene
         int start = -1, end = -1;
         switch (op.Kind)
         {
-            case Kind.OpGlyphs:
+            case OpKind.Glyphs:
                 start = op.Start;
                 end = op.End;
                 break;
-            case Kind.OpEffect:
+            case OpKind.Effect:
                 // A shader's effect masked by glyphs draws them with their own
                 // transforms too (EffectOp.Glyphs).
                 if (op.Start >= 0 && op.Start < s.Effects.Count)
@@ -224,7 +224,7 @@ public partial class Scene
         c.Radii = o.Radii;
         c.Transform = o.Transform;
         c.Continuous = o.Continuous;
-        if (o.Paint != Paint.PaintSolid)
+        if (o.Paint != Paint.Solid)
         {
             c.Paint = o.Paint;
             c.Gradient = o.Gradient;
@@ -236,7 +236,7 @@ public partial class Scene
                 if (a >= 0 && b <= stops.Count && a < b)
                 {
                     int end = Math.Min(b, a + MaxStops);
-                    c.Stops = new StopSlice(stops, a, end - a);
+                    c.Stops = new ListSlice<Stop>(stops, a, end - a);
                 }
                 else
                 {
@@ -268,10 +268,10 @@ public partial struct Op
     {
         switch (Paint)
         {
-            case Paint.PaintLinear or Paint.PaintOklab or Paint.PaintLinearStops or Paint.PaintLinearStopsOklab:
+            case Paint.Linear or Paint.Oklab or Paint.LinearStops or Paint.LinearStopsOklab:
                 Gradient = new Vector4(Gradient.X + x, Gradient.Y + y, Gradient.Z + x, Gradient.W + y);
                 break;
-            case Paint.PaintConic or Paint.PaintConicOklab or Paint.PaintRadial or Paint.PaintRadialOklab:
+            case Paint.Conic or Paint.ConicOklab or Paint.Radial or Paint.RadialOklab:
                 Gradient.X += x;
                 Gradient.Y += y;
                 break;
@@ -346,8 +346,7 @@ public partial struct Affine : IEquatable<Affine>
                 A * n.C + C * n.D, B * n.C + D * n.D,
                 A * n.X + C * n.Y + X, B * n.X + D * n.Y + Y);
         }
-        double[,] a = Matrix(), b = n.Matrix();
-        var p = new double[3, 3];
+        Mat3 a = Matrix(), b = n.Matrix(), p = default;
         for (int i = 0; i < 3; i++)
         {
             for (int j = 0; j < 3; j++)
@@ -355,7 +354,7 @@ public partial struct Affine : IEquatable<Affine>
                 p[i, j] = a[i, 0] * b[0, j] + a[i, 1] * b[1, j] + a[i, 2] * b[2, j];
             }
         }
-        (Affine r, bool ok) = FromMatrix(p);
+        (Affine r, bool ok) = FromMatrix(in p);
         if (!ok)
         {
             return Singular;
@@ -442,13 +441,11 @@ public partial struct Affine : IEquatable<Affine>
             }
             return (n, true);
         }
-        double[,] q = Matrix();
-        double[,] adj =
-        {
-            { Cof(q, 1, 2, 1, 2), -Cof(q, 0, 2, 1, 2), Cof(q, 0, 1, 1, 2) },
-            { -Cof(q, 1, 2, 0, 2), Cof(q, 0, 2, 0, 2), -Cof(q, 0, 1, 0, 2) },
-            { Cof(q, 1, 2, 0, 1), -Cof(q, 0, 2, 0, 1), Cof(q, 0, 1, 0, 1) },
-        };
+        Mat3 q = Matrix();
+        Mat3 adj = default;
+        adj[0, 0] = Cof(in q, 1, 2, 1, 2); adj[0, 1] = -Cof(in q, 0, 2, 1, 2); adj[0, 2] = Cof(in q, 0, 1, 1, 2);
+        adj[1, 0] = -Cof(in q, 1, 2, 0, 2); adj[1, 1] = Cof(in q, 0, 2, 0, 2); adj[1, 2] = -Cof(in q, 0, 1, 0, 2);
+        adj[2, 0] = Cof(in q, 1, 2, 0, 1); adj[2, 1] = -Cof(in q, 0, 2, 0, 1); adj[2, 2] = Cof(in q, 0, 1, 0, 1);
         double det2 = q[0, 0] * adj[0, 0] + q[0, 1] * adj[1, 0] + q[0, 2] * adj[2, 0];
         if (double.Abs(det2) < 1e-12 || double.IsNaN(det2) || double.IsInfinity(det2))
         {
@@ -467,7 +464,7 @@ public partial struct Affine : IEquatable<Affine>
                 }
             }
         }
-        return FromMatrix(adj);
+        return FromMatrix(in adj);
     }
 
     public readonly Rect Bounds(Rect r)
@@ -540,19 +537,19 @@ public partial struct Affine : IEquatable<Affine>
     /// </summary>
     internal readonly bool Moves() => A == 1 && B == 0 && C == 0 && D == 1 && G == 0 && H == 0;
 
-    /// <summary>matrix returns m's matrix, by rows.</summary>
-    internal readonly double[,] Matrix()
+    /// <summary>matrix returns m's matrix, by rows, without heap allocation.</summary>
+    internal readonly Mat3 Matrix()
     {
+        Mat3 m = default;
         if (!Set)
         {
-            return new double[3, 3] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+            m[0, 0] = 1; m[1, 1] = 1; m[2, 2] = 1;
+            return m;
         }
-        return new double[3, 3]
-        {
-            { A, C, X },
-            { B, D, Y },
-            { G, H, Constant() },
-        };
+        m[0, 0] = A; m[0, 1] = C; m[0, 2] = X;
+        m[1, 0] = B; m[1, 1] = D; m[1, 2] = Y;
+        m[2, 0] = G; m[2, 1] = H; m[2, 2] = Constant();
+        return m;
     }
 
     /// <summary>
@@ -565,7 +562,7 @@ public partial struct Affine : IEquatable<Affine>
     /// that its last entry is 1 or -1 (Behind), and whether it has one: the
     /// sign of w, which tells what is in front of the viewer, is p's.
     /// </summary>
-    internal static (Affine M, bool Ok) FromMatrix(double[,] p)
+    internal static (Affine M, bool Ok) FromMatrix(in Mat3 p)
     {
         double k = p[2, 2];
         if (double.Abs(k) < 1e-12 || double.IsNaN(k) || double.IsInfinity(k))
@@ -600,8 +597,18 @@ public partial struct Affine : IEquatable<Affine>
     }
 
     /// <summary>cof is the 2×2 minor of q, for the adjugate.</summary>
-    static double Cof(double[,] q, int r0, int r1, int c0, int c1) =>
+    static double Cof(in Mat3 q, int r0, int r1, int c0, int c1) =>
         q[r0, c0] * q[r1, c1] - q[r0, c1] * q[r1, c0];
+}
+
+internal unsafe struct Mat3
+{
+    private fixed double _m[9];
+    public double this[int r, int c]
+    {
+        readonly get => _m[r * 3 + c];
+        set => _m[r * 3 + c] = value;
+    }
 }
 
 /// <summary>

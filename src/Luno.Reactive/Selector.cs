@@ -13,12 +13,12 @@ namespace Luno.Reactive;
 // answer sees them agree.
 public sealed class Selector<K> where K : notnull
 {
-    internal readonly Reader<K> Src;
+    internal readonly IReader<K> Src;
     internal K Current;
     internal readonly Dictionary<K, Signal<bool>> Entries;
     internal readonly Effect Effect;
 
-    internal Selector(Reader<K> src)
+    internal Selector(IReader<K> src)
     {
         Src = src;
         Entries = [];
@@ -50,7 +50,7 @@ public sealed class Selector<K> where K : notnull
 public static partial class Reactive
 {
     // NewSelector returns a selector of src, belonging to the current owner.
-    public static Selector<K> NewSelector<K>(Reader<K> src) where K : notnull => new(src);
+    public static Selector<K> NewSelector<K>(IReader<K> src) where K : notnull => new(src);
 
     // Entry returns the signal of k in entries, made with v if there is none;
     // it goes from entries once nothing reads it. Go names it entry.

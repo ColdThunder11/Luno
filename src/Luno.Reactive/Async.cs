@@ -50,7 +50,7 @@ internal interface IAsyncNode
 // or fails with the error. A read outside any computation gives the value
 // as it stands. SetPending says a newer value is on its way, which
 // IsPending reports.
-public sealed class Async<T> : Reader<T>, IComputer, IAsyncNode
+public sealed class Async<T> : IReader<T>, IComputer, IAsyncNode
 {
     internal readonly GNode N = new(NodeKind.Async) { Status = NodeStatus.NotReady };
     internal readonly GNode Pend = new(NodeKind.Signal);

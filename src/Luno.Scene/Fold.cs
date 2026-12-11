@@ -96,14 +96,14 @@ public class TranslationFolder
             op.Rect.Y += y;
             switch (op.Kind)
             {
-                case Kind.OpShadow:
+                case OpKind.Shadow:
                     if (!op.Cast.Empty())
                     {
                         op.Cast.X += x;
                         op.Cast.Y += y;
                     }
                     break;
-                case Kind.OpGlyphs:
+                case OpKind.Glyphs:
                     if (!copied)
                     {
                         _glyphs.Clear();
@@ -119,7 +119,7 @@ public class TranslationFolder
                     }
                     break;
             }
-            if (op.Kind == Kind.OpFill || op.Kind == Kind.OpGlyphs || op.Kind == Kind.OpPushClip)
+            if (op.Kind == OpKind.Fill || op.Kind == OpKind.Glyphs || op.Kind == OpKind.PushClip)
             {
                 // The points of gradients, a clip's masking it among them.
                 op.MoveGradient(x, y);
@@ -138,13 +138,13 @@ public class TranslationFolder
         bool whole = x == (float)Math.Truncate(x) && y == (float)Math.Truncate(y);
         switch (op.Kind)
         {
-            case Kind.OpFill or Kind.OpShadow or Kind.OpPushClip:
+            case OpKind.Fill or OpKind.Shadow or OpKind.PushClip:
                 return true;
-            case Kind.OpImage:
+            case OpKind.Image:
                 // Images sample their texels where they fall, which the CPU's
                 // renderer and the GPU's place apart between pixels.
                 return whole;
-            case Kind.OpGlyphs:
+            case OpKind.Glyphs:
                 if (!whole || op.Start < 0 || op.Start > op.End || op.End > s.Glyphs.Count)
                 {
                     return false;

@@ -18,19 +18,19 @@ internal static class FoldTests
         s.Glyphs.AddRange([new Glyph { X = 3.4f, Y = 5.6f }, new Glyph { X = 1, Y = 1 }]);
         s.Ops.AddRange(
         [
-            new Op { Kind = Kind.OpFill, Rect = new Rect(1, 2, 3, 4), Paint = Paint.PaintLinear, Gradient = new Vector4(0, 0, 3, 4), Transform = m },
-            new Op { Kind = Kind.OpFill, Rect = new Rect(0, 0, 3, 4), Paint = Paint.PaintStripes, Gradient = new Vector4(1, 0, 2, 4), Transform = between },
-            new Op { Kind = Kind.OpShadow, Rect = new Rect(0, 0, 5, 5), Cast = new Rect(1, 0, 4, 4), Transform = m },
-            new Op { Kind = Kind.OpGlyphs, Start = 0, End = 1, Paint = Paint.PaintConic, Gradient = new Vector4(1, 1, 2, 0), Transform = m },
-            new Op { Kind = Kind.OpGlyphs, Start = 1, End = 2, Transform = between },
-            new Op { Kind = Kind.OpImage, Rect = new Rect(0, 0, 2, 2), Transform = m },
-            new Op { Kind = Kind.OpImage, Rect = new Rect(0, 0, 2, 2), Transform = between },
-            new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 50, 50), Transform = m },
-            new Op { Kind = Kind.OpFill, Rect = new Rect(0, 0, 3, 4), Transform = m.Mul(Rotation(10)) },
-            new Op { Kind = Kind.OpPopClip },
-            new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 50, 50), Transform = m.Mul(Rotation(10)) },
-            new Op { Kind = Kind.OpPopClip },
-            new Op { Kind = Kind.OpFill, Rect = new Rect(0, 0, 4, 4), Paint = Paint.PaintRadial, Gradient = new Vector4(2, 1, 3, 0), Transform = m },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(1, 2, 3, 4), Paint = Paint.Linear, Gradient = new Vector4(0, 0, 3, 4), Transform = m },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 3, 4), Paint = Paint.Stripes, Gradient = new Vector4(1, 0, 2, 4), Transform = between },
+            new Op { Kind = OpKind.Shadow, Rect = new Rect(0, 0, 5, 5), Cast = new Rect(1, 0, 4, 4), Transform = m },
+            new Op { Kind = OpKind.Glyphs, Start = 0, End = 1, Paint = Paint.Conic, Gradient = new Vector4(1, 1, 2, 0), Transform = m },
+            new Op { Kind = OpKind.Glyphs, Start = 1, End = 2, Transform = between },
+            new Op { Kind = OpKind.Image, Rect = new Rect(0, 0, 2, 2), Transform = m },
+            new Op { Kind = OpKind.Image, Rect = new Rect(0, 0, 2, 2), Transform = between },
+            new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 50, 50), Transform = m },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 3, 4), Transform = m.Mul(Rotation(10)) },
+            new Op { Kind = OpKind.PopClip },
+            new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 50, 50), Transform = m.Mul(Rotation(10)) },
+            new Op { Kind = OpKind.PopClip },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 4, 4), Paint = Paint.Radial, Gradient = new Vector4(2, 1, 3, 0), Transform = m },
         ]);
         var f = new TranslationFolder();
         Assert.True(ReferenceEquals(f.Fold(s), s), "folded before FoldTranslations");
@@ -38,16 +38,16 @@ internal static class FoldTests
         Scene got = f.Fold(s);
         Op[] want =
         [
-            new Op { Kind = Kind.OpFill, Rect = new Rect(11, 22, 3, 4), Paint = Paint.PaintLinear, Gradient = new Vector4(10, 20, 13, 24) },
-            new Op { Kind = Kind.OpFill, Rect = new Rect(0.5f, 1, 3, 4), Paint = Paint.PaintStripes, Gradient = new Vector4(1, 0, 2, 4) },
-            new Op { Kind = Kind.OpShadow, Rect = new Rect(10, 20, 5, 5), Cast = new Rect(11, 20, 4, 4) },
-            new Op { Kind = Kind.OpGlyphs, Rect = new Rect(10, 20, 0, 0), Start = 0, End = 1, Paint = Paint.PaintConic, Gradient = new Vector4(11, 21, 2, 0) },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(11, 22, 3, 4), Paint = Paint.Linear, Gradient = new Vector4(10, 20, 13, 24) },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(0.5f, 1, 3, 4), Paint = Paint.Stripes, Gradient = new Vector4(1, 0, 2, 4) },
+            new Op { Kind = OpKind.Shadow, Rect = new Rect(10, 20, 5, 5), Cast = new Rect(11, 20, 4, 4) },
+            new Op { Kind = OpKind.Glyphs, Rect = new Rect(10, 20, 0, 0), Start = 0, End = 1, Paint = Paint.Conic, Gradient = new Vector4(11, 21, 2, 0) },
             s.Ops[4], // glyphs between pixels
-            new Op { Kind = Kind.OpImage, Rect = new Rect(10, 20, 2, 2) },
+            new Op { Kind = OpKind.Image, Rect = new Rect(10, 20, 2, 2) },
             s.Ops[6], // an image between pixels
-            new Op { Kind = Kind.OpPushClip, Rect = new Rect(10, 20, 50, 50) }, // a clip's edges are computed where they fall
+            new Op { Kind = OpKind.PushClip, Rect = new Rect(10, 20, 50, 50) }, // a clip's edges are computed where they fall
             s.Ops[8], s.Ops[9], s.Ops[10], s.Ops[11],
-            new Op { Kind = Kind.OpFill, Rect = new Rect(10, 20, 4, 4), Paint = Paint.PaintRadial, Gradient = new Vector4(12, 21, 3, 0) }, // its radius kept
+            new Op { Kind = OpKind.Fill, Rect = new Rect(10, 20, 4, 4), Paint = Paint.Radial, Gradient = new Vector4(12, 21, 3, 0) }, // its radius kept
         ];
         for (int i = 0; i < want.Length; i++)
         {
@@ -65,7 +65,7 @@ internal static class FoldTests
     // and exercises the same path.
     public static void TestFoldTranslationsConcurrently()
     {
-        Scene s = T.Scene(10, 10, new Op { Kind = Kind.OpFill, Rect = new Rect(0, 0, 1, 1), Transform = Translation(1, 0) });
+        Scene s = T.Scene(10, 10, new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 1, 1), Transform = Translation(1, 0) });
         for (int i = 0; i < 4 * 100; i++)
         {
             TranslationFolder.FoldTranslations();

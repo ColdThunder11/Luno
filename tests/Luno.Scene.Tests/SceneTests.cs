@@ -18,9 +18,9 @@ internal static class SceneTests
         Vector4 want = new Vector4(0.50196f, 0.25196f, 0, 0.50196f);
         for (int i = 0; i < 4; i++)
         {
-            if (Vec.At(p, i) < Vec.At(want, i) - 1e-4f || Vec.At(p, i) > Vec.At(want, i) + 1e-4f)
+            if (p[i] < want[i] - 1e-4f || p[i] > want[i] + 1e-4f)
             {
-                Assert.True(false, $"Premul channel {i} = {Vec.At(p, i)}, want {Vec.At(want, i)}");
+                Assert.True(false, $"Premul channel {i} = {p[i]}, want {want[i]}");
             }
         }
         // Half opaque halves every channel, the alpha with them.
@@ -28,9 +28,9 @@ internal static class SceneTests
         want = new Vector4(0.5f, 0.25098f, 0, 0.5f);
         for (int i = 0; i < 4; i++)
         {
-            if (Vec.At(p, i) < Vec.At(want, i) - 1e-4f || Vec.At(p, i) > Vec.At(want, i) + 1e-4f)
+            if (p[i] < want[i] - 1e-4f || p[i] > want[i] + 1e-4f)
             {
-                Assert.True(false, $"half Premul channel {i} = {Vec.At(p, i)}, want {Vec.At(want, i)}");
+                Assert.True(false, $"half Premul channel {i} = {p[i]}, want {want[i]}");
             }
         }
     }
@@ -60,9 +60,9 @@ internal static class SceneTests
     /// <summary>TestHasStopsAndBorder checks the questions a paint and a border ask.</summary>
     public static void TestHasStopsAndBorder()
     {
-        Assert.False(Paint.PaintSolid.HasStops(), "a solid paint takes no stops");
-        Assert.True(Paint.PaintLinearStops.HasStops() && Paint.PaintRadialOklab.HasStops(), "a gradient paint takes stops");
-        Assert.False(((Paint)((int)Paint.PaintRadialOklab + 1)).HasStops(), "a paint past the gradients takes no stops");
+        Assert.False(Paint.Solid.HasStops(), "a solid paint takes no stops");
+        Assert.True(Paint.LinearStops.HasStops() && Paint.RadialOklab.HasStops(), "a gradient paint takes stops");
+        Assert.False(((Paint)((int)Paint.RadialOklab + 1)).HasStops(), "a paint past the gradients takes no stops");
         Assert.False(HasBorder(Vector4.Zero), "no widths, no border");
         Assert.True(HasBorder(Uniform(2)), "a width everywhere is a border");
         Assert.True(HasBorder(new Vector4(0, 0, 0, 1)), "a width on one side is a border");
@@ -83,7 +83,7 @@ internal static class SceneTests
         Vector4 want = new Vector4(2, 14, 23, 32);
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(Vec.At(radii, i) == Vec.At(want, i), $"inner radius {i} = {Vec.At(radii, i)}, want {Vec.At(want, i)}");
+            Assert.True(radii[i] == want[i], $"inner radius {i} = {radii[i]}, want {want[i]}");
         }
 
         // Radii too big for the inner rectangle are scaled down to fit: the
@@ -101,7 +101,7 @@ internal static class SceneTests
         want = new Vector4(-2, -14, -23, -32);
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(Vec.At(radii, i) == Vec.At(want, i), $"continuous inner radius {i} = {Vec.At(radii, i)}, want {Vec.At(want, i)}");
+            Assert.True(radii[i] == want[i], $"continuous inner radius {i} = {radii[i]}, want {want[i]}");
         }
     }
 

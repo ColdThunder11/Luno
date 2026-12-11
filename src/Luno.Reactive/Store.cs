@@ -9,7 +9,7 @@ namespace Luno.Reactive;
 // StoreRef is where a value is now: what Go passes as func() *T. A part
 // not there may return a reference to a zero value, whose writes are
 // lost, as Go's nil at does.
-public interface StoreRef<T>
+public interface IStoreRef<T>
 {
     // Ref returns where the value is.
     ref T Ref();
@@ -148,7 +148,7 @@ public sealed class StoreKind<T>
 // nothing shared (flat), by equality of the value referred to for a reference to
 // one, and otherwise on every Update that reaches it, its Selects
 // cutting off.
-public sealed class Store<T> : Reader<T>, IStoreKid, IStoreParent
+public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
 {
     internal readonly GNode N = new(NodeKind.Signal);
     // Value is a root's value, or the item of a row of ui.ForStore over a
@@ -156,7 +156,7 @@ public sealed class Store<T> : Reader<T>, IStoreKid, IStoreParent
     internal T Value = default!;
     // At returns where a part of another store's value is now; null for
     // what holds its value.
-    internal StoreRef<T>? At;
+    internal IStoreRef<T>? At;
     // Snap is the value last told, for flat types and references to them;
     // Buf holds a copy of what a reference pointed to.
     internal T Snap = default!;
@@ -180,7 +180,7 @@ public sealed class Store<T> : Reader<T>, IStoreKid, IStoreParent
         Kind = kind;
     }
 
-    internal Store(StoreRef<T>? at, StoreKind<T> kind, IStoreParent? parent, Action? moved)
+    internal Store(IStoreRef<T>? at, StoreKind<T> kind, IStoreParent? parent, Action? moved)
     {
         At = at;
         Kind = kind;
@@ -420,7 +420,7 @@ public sealed class Store<T> : Reader<T>, IStoreKid, IStoreParent
 // FieldAt is where a part found by a StorePart is: what Field keeps as
 // At. Go holds it as a closure; here it is a class, as delegates cannot
 // return by reference.
-internal sealed class FieldAt<T, E>(Store<T> parent, StorePart<T, E> fn) : StoreRef<E>
+internal sealed class FieldAt<T, E>(Store<T> parent, StorePart<T, E> fn) : IStoreRef<E>
 {
     public ref E Ref() => ref fn(ref parent.Ptr());
 }
@@ -428,7 +428,7 @@ internal sealed class FieldAt<T, E>(Store<T> parent, StorePart<T, E> fn) : Store
 // StoreView is what ui.ForStore registers on a store of a slice to keep its
 // rows: an Update reaching the slice diffs it. Go's Span, where the
 // slice's elements are, is dropped with the spans.
-public interface StoreView
+public interface IStoreView
 {
     // Diff diffs the rows against the slice now, and reports whether
     // anything changed.
@@ -441,11 +441,11 @@ public interface StoreView
 // rows' nodes.
 public sealed class View : IStoreKid, IStoreParent
 {
-    internal readonly StoreView V;
+    internal readonly IStoreView V;
     internal IStoreParent? Parent;
     internal int Slot;
 
-    internal View(StoreView v, IStoreParent? parent)
+    internal View(IStoreView v, IStoreParent? parent)
     {
         V = v;
         Parent = parent;
@@ -528,7 +528,7 @@ public static partial class Reactive
     // NewElement returns the node of a row of ui.ForStore over a store of a slice:
     // at returns where its item is, moved is told when its own Update changed
     // it, and view, which AddView returned, is its parent.
-    public static Store<T> NewElement<T>(View view, StoreRef<T> at, StoreKind<T> kind, Action? moved)
+    public static Store<T> NewElement<T>(View view, IStoreRef<T> at, StoreKind<T> kind, Action? moved)
     {
         var s = new Store<T>(at, kind, view, moved);
         s.Remember();
@@ -558,7 +558,7 @@ public static partial class Reactive
 
     // Attach brings back s, a row's node detached as its row went, which
     // came back: at returns where its item is again.
-    public static void Attach<T>(Store<T> s, StoreRef<T> at)
+    public static void Attach<T>(Store<T> s, IStoreRef<T> at)
     {
         s.At = at;
         s.Flags &= ~StoreFlags.Gone;
@@ -568,7 +568,7 @@ public static partial class Reactive
 
     // AddView registers v under s, a store of a slice, until the current owner
     // goes, and returns what its rows' nodes are under.
-    public static View AddView<T>(Store<T> s, StoreView v)
+    public static View AddView<T>(Store<T> s, IStoreView v)
     {
         var w = new View(v, s);
         s.AddKid(w);

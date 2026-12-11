@@ -26,9 +26,9 @@ internal static class OklabTests
         foreach (var tc in cases)
         {
             Vector3 o = Oklab(tc.c);
-            Assert.True(Vec.At(o, 0) >= tc.l - tc.loose && Vec.At(o, 0) <= tc.l + tc.loose &&
-                Vec.At(o, 1) >= tc.a - tc.loose && Vec.At(o, 1) <= tc.a + tc.loose &&
-                Vec.At(o, 2) >= tc.b - tc.loose && Vec.At(o, 2) <= tc.b + tc.loose,
+            Assert.True(o.X >= tc.l - tc.loose && o.X <= tc.l + tc.loose &&
+                o.Y >= tc.a - tc.loose && o.Y <= tc.a + tc.loose &&
+                o.Z >= tc.b - tc.loose && o.Z <= tc.b + tc.loose,
                 $"Oklab({tc.what}) = {o}, want ({tc.l}, {tc.a}, {tc.b})");
         }
         // A gray is on the gray axis: no a or b to speak of.

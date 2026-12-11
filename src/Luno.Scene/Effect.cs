@@ -174,7 +174,7 @@ public struct EffectOp
     /// (Effect.Shader): the words of its uniforms' lanes, and up to four
     /// images, bitmaps or canvases, nil for none.
     /// </summary>
-    public UintSlice Uniforms;
+    public ListSlice<uint> Uniforms;
     public Fixed4<Image?> Images;
 
     /// <summary>
@@ -183,7 +183,7 @@ public struct EffectOp
     /// the sRGB gamut in extended sRGB, where Uniforms holds the nearest
     /// sRGB ones.
     /// </summary>
-    public UintSlice WideUniforms;
+    public ListSlice<uint> WideUniforms;
 
     /// <summary>
     /// Glyphs, unless empty, are the mask glyphs Scene.Glyphs[Glyphs.X]:
@@ -207,7 +207,7 @@ public struct EffectOp
     /// Instance is the index of the first, which the CPU renderer, readying
     /// one quad at a time (EffectPixels), sets.
     /// </summary>
-    public UintSlice Instances;
+    public ListSlice<uint> Instances;
     public int InstanceWords;
     public int Instance;
 
@@ -237,10 +237,10 @@ public struct EffectOp
     }
 
     /// <summary>InstanceData returns the words of the data of quad i of op.</summary>
-    public readonly UintSlice InstanceData(int i)
+    public readonly ListSlice<uint> InstanceData(int i)
     {
         int n = InstanceWords;
-        return new UintSlice(Instances.List, i * n + InstanceHead, n - InstanceHead);
+        return new ListSlice<uint>(Instances.List, i * n + InstanceHead, n - InstanceHead);
     }
 
     readonly float Bits(int i) => BitConverter.UInt32BitsToSingle(Instances[i]);
@@ -258,7 +258,7 @@ public struct EffectOp
             Masked() != o.Masked() || Glyphs.Y - Glyphs.X != o.Glyphs.Y - o.Glyphs.X ||
             Origin != o.Origin ||
             InstanceWords != o.InstanceWords || Instance != o.Instance ||
-            !Instances.EqualContent(o.Instances))
+            !Instances.SequenceEqual(o.Instances))
         {
             return false;
         }

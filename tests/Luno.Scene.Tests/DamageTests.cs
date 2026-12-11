@@ -21,17 +21,17 @@ internal static class DamageTests
     /// </summary>
     public static void TestDamageOfNestedTransformedClip()
     {
-        Op outer = new Op { Kind = Kind.OpPushClip, Rect = new Rect(10, 10, 150, 150), Radii = Uniform(8) };
-        Op corner = new Op { Kind = Kind.OpFill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } };
+        Op outer = new Op { Kind = OpKind.PushClip, Rect = new Rect(10, 10, 150, 150), Radii = Uniform(8) };
+        Op corner = new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } };
         Op[] nested =
         [
-            new Op { Kind = Kind.OpPushClip, Rect = new Rect(0, 0, 40, 40), Transform = Translation(100, 100).Mul(Rotation(10)) },
-            new Op { Kind = Kind.OpFill, Rect = new Rect(100, 100, 20, 20), Color = new Color { G = 255, A = 255 } },
-            new Op { Kind = Kind.OpPopClip },
+            new Op { Kind = OpKind.PushClip, Rect = new Rect(0, 0, 40, 40), Transform = Translation(100, 100).Mul(Rotation(10)) },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(100, 100, 20, 20), Color = new Color { G = 255, A = 255 } },
+            new Op { Kind = OpKind.PopClip },
         ];
-        Scene without = T.Scene(200, 200, outer, corner, new Op { Kind = Kind.OpPopClip });
+        Scene without = T.Scene(200, 200, outer, corner, new Op { Kind = OpKind.PopClip });
         Scene with = T.Scene(200, 200,
-            [outer, corner, .. nested, new Op { Kind = Kind.OpPopClip }]);
+            [outer, corner, .. nested, new Op { Kind = OpKind.PopClip }]);
         foreach ((Scene from, Scene to) in new[] { (without, with), (with, without) })
         {
             Differ d = new Differ { Reach = 2 };
@@ -50,7 +50,7 @@ internal static class DamageTests
             Assert.True(hit, $"{from.Ops.Count} to {to.Ops.Count} ops: damage {Describe(damage)} misses {at}");
         }
         nested[0].Transform = Translation(100.5f, 100.25f);
-        with = T.Scene(200, 200, [outer, corner, .. nested, new Op { Kind = Kind.OpPopClip }]);
+        with = T.Scene(200, 200, [outer, corner, .. nested, new Op { Kind = OpKind.PopClip }]);
         Differ d2 = new Differ { Reach = 2 };
         d2.Diff(without);
         d2.Remember(without);
@@ -70,15 +70,15 @@ internal static class DamageTests
     /// </summary>
     public static void TestDamageOfClipInRoundedCorners()
     {
-        Op outer = new Op { Kind = Kind.OpPushClip, Rect = new Rect(10, 10, 150, 150), Radii = Uniform(8) };
-        Op corner = new Op { Kind = Kind.OpFill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } };
+        Op outer = new Op { Kind = OpKind.PushClip, Rect = new Rect(10, 10, 150, 150), Radii = Uniform(8) };
+        Op corner = new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } };
         Op[] Nested(Rect r) =>
         [
-            new Op { Kind = Kind.OpPushClip, Rect = r },
-            new Op { Kind = Kind.OpFill, Rect = r, Color = new Color { G = 255, A = 255 } },
-            new Op { Kind = Kind.OpPopClip },
+            new Op { Kind = OpKind.PushClip, Rect = r },
+            new Op { Kind = OpKind.Fill, Rect = r, Color = new Color { G = 255, A = 255 } },
+            new Op { Kind = OpKind.PopClip },
         ];
-        Scene without = T.Scene(200, 200, outer, corner, new Op { Kind = Kind.OpPopClip });
+        Scene without = T.Scene(200, 200, outer, corner, new Op { Kind = OpKind.PopClip });
         IntRect at = IntRect.Rect(10, 10, 30, 30);
         (Rect r, bool corners)[] cases =
         [
@@ -87,7 +87,7 @@ internal static class DamageTests
         ];
         foreach ((Rect r, bool corners) in cases)
         {
-            Scene with = T.Scene(200, 200, [outer, corner, .. Nested(r), new Op { Kind = Kind.OpPopClip }]);
+            Scene with = T.Scene(200, 200, [outer, corner, .. Nested(r), new Op { Kind = OpKind.PopClip }]);
             foreach ((Scene from, Scene to) in new[] { (without, with), (with, without) })
             {
                 Differ d = new Differ { Reach = 2 };
@@ -121,12 +121,12 @@ internal static class DamageTests
             s.Stops.Add(new Stop(new Color(), 1));
             s.Ops.AddRange(
             [
-                new Op { Kind = Kind.OpPushClip, Rect = new Rect(10, 10, 40, 40), Paint = Paint.PaintLinearStops, Gradient = new Vector4(10, 10, 50, 10), Stops = new IntPoint(0, 2) },
-                new Op { Kind = Kind.OpFill, Rect = new Rect(10, 10, 40, 40), Color = new Color { R = 255, A = 255 } },
-                new Op { Kind = Kind.OpPopClip },
-                new Op { Kind = Kind.OpPushClip, Rect = new Rect(60, 60, 4, 4), Image = img, Src = new Rect(0, 0, 4, 4) },
-                new Op { Kind = Kind.OpFill, Rect = new Rect(60, 60, 4, 4), Color = new Color { G = 255, A = 255 } },
-                new Op { Kind = Kind.OpPopClip },
+                new Op { Kind = OpKind.PushClip, Rect = new Rect(10, 10, 40, 40), Paint = Paint.LinearStops, Gradient = new Vector4(10, 10, 50, 10), Stops = new IntPoint(0, 2) },
+                new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 40, 40), Color = new Color { R = 255, A = 255 } },
+                new Op { Kind = OpKind.PopClip },
+                new Op { Kind = OpKind.PushClip, Rect = new Rect(60, 60, 4, 4), Image = img, Src = new Rect(0, 0, 4, 4) },
+                new Op { Kind = OpKind.Fill, Rect = new Rect(60, 60, 4, 4), Color = new Color { G = 255, A = 255 } },
+                new Op { Kind = OpKind.PopClip },
             ]);
             return s;
         }
@@ -167,8 +167,8 @@ internal static class DamageTests
             }
             var s = new Scene { Width = 100, Height = 100 };
             s.Words = words;
-            s.Ops.Add(new Op { Kind = Kind.OpEffect, Rect = new Rect(10, 10, 60, 50) });
-            s.Effects.Add(new EffectOp { Effect = fx, Instances = new UintSlice(words, 0, words.Count), InstanceWords = EffectOp.InstanceHead + 1 });
+            s.Ops.Add(new Op { Kind = OpKind.Effect, Rect = new Rect(10, 10, 60, 50) });
+            s.Effects.Add(new EffectOp { Effect = fx, Instances = new ListSlice<uint>(words, 0, words.Count), InstanceWords = EffectOp.InstanceHead + 1 });
             return s;
         }
         Differ d = new Differ { Reach = 1 };
@@ -190,7 +190,7 @@ internal static class DamageTests
         Scene Build()
         {
             return T.Scene(100, 100,
-                new Op { Kind = Kind.OpFill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } });
+                new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } });
         }
         Differ d = new Differ { Reach = 1 };
         d.Diff(Build());
@@ -213,7 +213,7 @@ internal static class DamageTests
     /// </summary>
     public static void TestDifferMatch()
     {
-        Op Op(byte c) => new Op { Kind = Kind.OpFill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = c, A = 255 } };
+        Op Op(byte c) => new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = c, A = 255 } };
         Scene last = T.Scene(100, 100, Op(1), Op(2), Op(3), Op(4), Op(5));
         Scene next = T.Scene(100, 100, Op(1), Op(2), Op(9), Op(4), Op(5));
         Differ d = new Differ { Reach = 1 };
@@ -254,10 +254,10 @@ internal static class DamageTests
     public static void TestDifferBounds()
     {
         Scene s = T.Scene(100, 100,
-            new Op { Kind = Kind.OpFill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } },
-            new Op { Kind = Kind.OpPushClip, Rect = new Rect(10, 10, 40, 40) },
-            new Op { Kind = Kind.OpFill, Rect = new Rect(0, 0, 100, 100), Color = new Color { G = 255, A = 255 } },
-            new Op { Kind = Kind.OpPopClip });
+            new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 20, 20), Color = new Color { R = 255, A = 255 } },
+            new Op { Kind = OpKind.PushClip, Rect = new Rect(10, 10, 40, 40) },
+            new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 100, 100), Color = new Color { G = 255, A = 255 } },
+            new Op { Kind = OpKind.PopClip });
         Differ d = new Differ { Reach = 2 };
         d.Diff(s);
         List<IntRect> bounds = d.Bounds();
@@ -280,8 +280,8 @@ internal static class DamageTests
         Scene Build(EffectOp[] effects)
         {
             var s = T.Scene(100, 100,
-                new Op { Kind = Kind.OpFill, Rect = new Rect(0, 0, 100, 100), Color = new Color { R = 255, A = 255 } },
-                new Op { Kind = Kind.OpEffect, Rect = new Rect(40, 40, 20, 20), Start = 0, End = 1 });
+                new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 100, 100), Color = new Color { R = 255, A = 255 } },
+                new Op { Kind = OpKind.Effect, Rect = new Rect(40, 40, 20, 20), Start = 0, End = 1 });
             s.Effects.AddRange(effects);
             return s;
         }

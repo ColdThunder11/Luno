@@ -133,7 +133,7 @@ public partial class Scene
         }
         Op x = a.Ops[i], y = b.Ops[j];
         int gxStart = 0, gxCount = 0, gyStart = 0, gyCount = 0;
-        if (x.Kind == Kind.OpGlyphs)
+        if (x.Kind == OpKind.Glyphs)
         {
             if (!InRange(x.Start, x.End, a.Glyphs.Count) || !InRange(y.Start, y.End, b.Glyphs.Count))
             {
@@ -144,7 +144,7 @@ public partial class Scene
             gyStart = y.Start;
             gyCount = y.End - y.Start;
         }
-        else if (x.Kind == Kind.OpEffect)
+        else if (x.Kind == OpKind.Effect)
         {
             if (x.Start >= a.Effects.Count || y.Start >= b.Effects.Count || x.Start < 0 || y.Start < 0)
             {

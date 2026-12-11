@@ -2,12 +2,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using static Luno.Reactive.Reactive;
 
 namespace Luno.Reactive;
 
-// Reader is a value that can be read and tracked: a signal or a memo.
-public interface Reader<T>
+// IReader is a value that can be read and tracked: a signal or a memo.
+public interface IReader<T>
 {
     T Get();
     T Peek();
@@ -15,7 +16,7 @@ public interface Reader<T>
 
 // Signal holds a value that memos and effects read and are run again for
 // when it changes.
-public sealed class Signal<T> : Reader<T>
+public sealed class Signal<T> : IReader<T>
 {
     internal readonly GNode N;
     internal T Value;
@@ -81,7 +82,7 @@ public sealed class Signal<T> : Reader<T>
 // Memo is a value derived from signals and other memos, computed when read
 // after what it read changed, and only then. What reads a memo runs again
 // only when its value changes.
-public sealed class Memo<T> : Reader<T>, IComputer
+public sealed class Memo<T> : IReader<T>, IComputer
 {
     internal readonly GNode N;
     internal T Value = default!;
@@ -260,7 +261,8 @@ public static partial class Reactive
             Rt.Caught = p;
             break;
         default:
-            throw r;
+            ExceptionDispatchInfo.Throw(r);
+            return 0;
         }
         if ((n.Flags & NodeFlags.Queued) == 0) n.Flags &= ~NodeFlags.Dirty;
         return st;

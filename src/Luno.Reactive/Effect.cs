@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using static Luno.Reactive.Reactive;
 
 namespace Luno.Reactive;
@@ -187,10 +188,10 @@ public static partial class Reactive
             return;
         case AsyncError p:
             if ((n.Flags & NodeFlags.Queued) == 0) n.Flags &= ~NodeFlags.Dirty;
-            if (!Fail(n, p)) throw p.Err;
+            if (!Fail(n, p)) ExceptionDispatchInfo.Throw(p.Err);
             return;
         }
-        if (!Fail(n, r)) throw r;
+        if (!Fail(n, r)) ExceptionDispatchInfo.Throw(r);
     }
 
     // StaticDep is Go's static: it reports whether n, a memo or effect that

@@ -21,7 +21,7 @@ internal static class CanvasTests
         {
             Width = 10, Height = 10, Clear = new Color { R = 255 }, Drawn = IntPoint.Pt(5, 5),
         };
-        s.Ops.Add(new Op { Kind = Kind.OpFill });
+        s.Ops.Add(new Op { Kind = OpKind.Fill });
         s.Glyphs.Add(new Glyph());
         s.Stops.Add(new Stop());
         s.Effects.Add(new EffectOp());
@@ -90,9 +90,9 @@ internal static class CanvasTests
         s.Canvases.Add(a);
         s.Ops.AddRange(
         [
-            new Op { Kind = Kind.OpImage, Image = b, Src = new Rect(0, 0, 4, 4) },
-            new Op { Kind = Kind.OpImage, Image = loose, Src = new Rect(0, 0, 2, 2) },
-            new Op { Kind = Kind.OpImage, Image = a, Src = new Rect(0, 0, 4, 4) },
+            new Op { Kind = OpKind.Image, Image = b, Src = new Rect(0, 0, 4, 4) },
+            new Op { Kind = OpKind.Image, Image = loose, Src = new Rect(0, 0, 2, 2) },
+            new Op { Kind = OpKind.Image, Image = a, Src = new Rect(0, 0, 4, 4) },
         ]);
         var got = new List<Image>();
         s.EachCanvas(got.Add);
@@ -104,7 +104,7 @@ internal static class CanvasTests
 
         // A canvas showing another canvas is drawn after it.
         Image inner = NewCanvas(2, 2);
-        inner.Scene!.Ops.Add(new Op { Kind = Kind.OpImage, Image = a, Src = new Rect(0, 0, 4, 4) });
+        inner.Scene!.Ops.Add(new Op { Kind = OpKind.Image, Image = a, Src = new Rect(0, 0, 4, 4) });
         s = new Scene { Width = 10, Height = 10 };
         s.Canvases.Add(b);
         s.Canvases.Add(inner);
