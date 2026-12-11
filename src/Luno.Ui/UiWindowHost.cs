@@ -45,7 +45,7 @@ public sealed class CpuSurfaceRenderer(ISurface surface) : ISurfaceRenderer
         else
         {
             (var rects, bool ok) = _differ.Diff(scene);
-            if (!ok)
+            if (!ok || (rects.Count > 0 && scene.Effects.Count > 0))
             {
                 _raster.Render(_image!, scene);
             }

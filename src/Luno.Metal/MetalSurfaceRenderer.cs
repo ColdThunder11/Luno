@@ -83,7 +83,7 @@ public sealed class MetalSurfaceRenderer : IDisposable
             }
 
             IntRect? mergedDamage = null;
-            if (!resized && ok && damageRects.Count > 0)
+            if (!resized && ok && damageRects.Count > 0 && scene.Effects.Count == 0)
             {
                 IntRect union = damageRects[0];
                 for (int i = 1; i < damageRects.Count; i++) union = union.Union(damageRects[i]);

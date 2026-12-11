@@ -133,13 +133,16 @@ public sealed unsafe class VulkanSurfaceRenderer : IDisposable
                 {
                     skipRecord = true;
                 }
-                else
+                else if (scene.Effects.Count == 0)
                 {
                     IntRect merged = rects[0];
                     for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
                     if (merged.Empty()) skipRecord = true;
                     else damage = merged;
                 }
+                // When backdrop effects (e.g. BackdropBlur) are active and anything changed,
+                // redraw the full frame so blur kernels never sample stale post-blur/post-tint pixels
+                // across a partial damage boundary.
             }
         }
 
