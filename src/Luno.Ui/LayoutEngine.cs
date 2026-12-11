@@ -1,0 +1,385 @@
+// Two-phase Flexbox (Column/Row) layout engine for Luno.Ui in DIP coordinates.
+// Integrates Luno.Text for intrinsic and width-constrained text measurement.
+
+using System;
+using Luno.Core;
+using Luno.Text;
+
+namespace Luno.Ui;
+
+internal readonly record struct InheritedText(
+    string Family,
+    float Size,
+    FontWeight Weight,
+    bool Italic,
+    float LineHeight,
+    Color Color)
+{
+    public static readonly InheritedText Default = new(
+        "system-ui",
+        14f,
+        FontWeight.Regular,
+        false,
+        0f,
+        new Color(242, 246, 255, 255));
+
+    public InheritedText Resolve(Style style) => new(
+        style.FontFamily ?? Family,
+        style.FontSize ?? Size,
+        style.FontWeight ?? Weight,
+        style.Italic ?? Italic,
+        style.LineHeight ?? LineHeight,
+        style.TextColor ?? Color);
+
+    public TextStyle ToTextStyle() => new(Family, Size, Weight, Italic, LineHeight);
+}
+
+internal sealed class LayoutEngine(TextSystem textSystem)
+{
+    private const float Unbounded = 1e6f;
+
+    public void Layout(Element root, float viewportWidth, float viewportHeight, InheritedText rootText)
+    {
+        Measure(root, viewportWidth, viewportHeight, rootText);
+        Arrange(root, new Rect(0f, 0f, viewportWidth, viewportHeight), rootText);
+    }
+
+    public (float Width, float Height) Measure(Element el, float availW, float availH, InheritedText inherited)
+    {
+        if (!el.IsVisible)
+        {
+            el.MeasuredSize = (0f, 0f);
+            return (0f, 0f);
+        }
+
+        Style s = el.Style;
+        InheritedText textProps = inherited.Resolve(s);
+        Edges pad = s.Padding ?? Edges.Zero;
+        float border = (s.BorderWidth ?? 0f) * 2f;
+        float chromeW = pad.Horizontal + border;
+        float chromeH = pad.Vertical + border;
+
+        float maxW = ClampUpper(s.Width ?? availW, s.MaxWidth);
+        float maxH = ClampUpper(s.Height ?? availH, s.MaxHeight);
+        float innerAvailW = MathF.Max(0f, maxW - chromeW);
+        float innerAvailH = MathF.Max(0f, maxH - chromeH);
+
+        float contentW = 0f;
+        float contentH = 0f;
+
+        if (el.Kind == ElementKind.Text)
+        {
+            TextLayout tl = EnsureTextLayout(el, textProps, s, innerAvailW);
+            contentW = tl.Width;
+            contentH = tl.Height;
+        }
+        else if (el.Kind == ElementKind.Box && el.Children.Count > 0)
+        {
+            bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+            float gap = s.Gap ?? 0f;
+            int visibleCount = 0;
+
+            float mainSum = 0f;
+            float crossMax = 0f;
+
+            // Measure non-growing children first to determine remaining main space for flex-grow children.
+            float totalGrow = 0f;
+            for (int i = 0; i < el.Children.Count; i++)
+            {
+                Element child = el.Children[i];
+                if (!child.IsVisible) continue;
+                visibleCount++;
+                totalGrow += child.Style.FlexGrow ?? 0f;
+            }
+            float totalGap = visibleCount > 1 ? gap * (visibleCount - 1) : 0f;
+            float remainingMain = MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap);
+
+            for (int i = 0; i < el.Children.Count; i++)
+            {
+                Element child = el.Children[i];
+                if (!child.IsVisible) continue;
+                Edges cm = child.Style.Margin ?? Edges.Zero;
+                float childAvailW = MathF.Max(0f, innerAvailW - cm.Horizontal);
+                float childAvailH = MathF.Max(0f, innerAvailH - cm.Vertical);
+                if (isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                {
+                    childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
+                }
+                else if (!isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                {
+                    childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
+                }
+
+                (float cw, float ch) = Measure(child, childAvailW, childAvailH, textProps);
+                float outerW = cw + cm.Horizontal;
+                float outerH = ch + cm.Vertical;
+                if (isRow)
+                {
+                    mainSum += outerW;
+                    if (outerH > crossMax) crossMax = outerH;
+                    if ((child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerW);
+                }
+                else
+                {
+                    mainSum += outerH;
+                    if (outerW > crossMax) crossMax = outerW;
+                    if ((child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerH);
+                }
+            }
+
+            mainSum += totalGap;
+            contentW = isRow ? mainSum : crossMax;
+            contentH = isRow ? crossMax : mainSum;
+            _ = totalGrow;
+        }
+
+        float w = s.Width ?? (contentW + chromeW);
+        float h = s.Height ?? (contentH + chromeH);
+        w = ClampBounds(w, s.MinWidth, s.MaxWidth);
+        h = ClampBounds(h, s.MinHeight, s.MaxHeight);
+
+        el.MeasuredSize = (w, h);
+        return (w, h);
+    }
+
+    public void Arrange(Element el, Rect bounds, InheritedText inherited)
+    {
+        el.LayoutRect = bounds;
+        el.Dirty &= ~(DirtyFlags.Layout | DirtyFlags.SubtreeLayout);
+
+        if (!el.IsVisible)
+        {
+            return;
+        }
+
+        Style s = el.Style;
+        InheritedText textProps = inherited.Resolve(s);
+        Edges pad = s.Padding ?? Edges.Zero;
+        float border = s.BorderWidth ?? 0f;
+        float innerX = bounds.X + pad.Left + border;
+        float innerY = bounds.Y + pad.Top + border;
+        float innerW = MathF.Max(0f, bounds.W - pad.Horizontal - border * 2f);
+        float innerH = MathF.Max(0f, bounds.H - pad.Vertical - border * 2f);
+
+        if (el.Kind == ElementKind.Text)
+        {
+            EnsureTextLayout(el, textProps, s, innerW);
+            return;
+        }
+
+        int count = el.Children.Count;
+        if (count == 0) return;
+
+        bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+        float gap = s.Gap ?? 0f;
+        Align defaultAlign = s.AlignItems ?? Align.Stretch;
+        Justify justify = s.JustifyContent ?? Justify.Start;
+
+        float mainAvail = isRow ? innerW : innerH;
+        float crossAvail = isRow ? innerH : innerW;
+
+        Span<int> visIdx = count <= 64 ? stackalloc int[count] : new int[count];
+        int visCount = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (el.Children[i].IsVisible) visIdx[visCount++] = i;
+            else el.Children[i].LayoutRect = default;
+        }
+        if (visCount == 0) return;
+
+        Span<float> mainSizes = visCount <= 64 ? stackalloc float[visCount] : new float[visCount];
+        float totalGap = visCount > 1 ? gap * (visCount - 1) : 0f;
+        float usedMain = totalGap;
+        float totalGrow = 0f;
+        float totalShrinkWeight = 0f;
+
+        for (int vi = 0; vi < visCount; vi++)
+        {
+            Element child = el.Children[visIdx[vi]];
+            Edges cm = child.Style.Margin ?? Edges.Zero;
+            float baseMain = isRow ? child.MeasuredSize.Width : child.MeasuredSize.Height;
+            mainSizes[vi] = baseMain;
+            usedMain += baseMain + (isRow ? cm.Horizontal : cm.Vertical);
+            totalGrow += child.Style.FlexGrow ?? 0f;
+            float shrink = child.Style.FlexShrink ?? 1f;
+            totalShrinkWeight += shrink * MathF.Max(baseMain, 1f);
+        }
+
+        float freeSpace = mainAvail - usedMain;
+        if (freeSpace > 0f && totalGrow > 0f)
+        {
+            for (int vi = 0; vi < visCount; vi++)
+            {
+                Element child = el.Children[visIdx[vi]];
+                float grow = child.Style.FlexGrow ?? 0f;
+                if (grow > 0f)
+                {
+                    float next = mainSizes[vi] + freeSpace * (grow / totalGrow);
+                    mainSizes[vi] = isRow
+                        ? ClampBounds(next, child.Style.MinWidth, child.Style.MaxWidth)
+                        : ClampBounds(next, child.Style.MinHeight, child.Style.MaxHeight);
+                }
+            }
+            usedMain = totalGap;
+            for (int vi = 0; vi < visCount; vi++)
+            {
+                Edges cm = el.Children[visIdx[vi]].Style.Margin ?? Edges.Zero;
+                usedMain += mainSizes[vi] + (isRow ? cm.Horizontal : cm.Vertical);
+            }
+            freeSpace = MathF.Max(0f, mainAvail - usedMain);
+        }
+        else if (freeSpace < 0f && totalShrinkWeight > 0f)
+        {
+            float deficit = -freeSpace;
+            for (int vi = 0; vi < visCount; vi++)
+            {
+                Element child = el.Children[visIdx[vi]];
+                float shrink = child.Style.FlexShrink ?? 1f;
+                if (shrink > 0f)
+                {
+                    float w = shrink * MathF.Max(mainSizes[vi], 1f);
+                    float next = MathF.Max(0f, mainSizes[vi] - deficit * (w / totalShrinkWeight));
+                    mainSizes[vi] = isRow
+                        ? ClampBounds(next, child.Style.MinWidth, child.Style.MaxWidth)
+                        : ClampBounds(next, child.Style.MinHeight, child.Style.MaxHeight);
+                }
+            }
+            freeSpace = 0f;
+        }
+
+        float startOffset = 0f;
+        float extraGap = 0f;
+        if (freeSpace > 0f)
+        {
+            switch (justify)
+            {
+                case Justify.Center:
+                    startOffset = freeSpace * 0.5f;
+                    break;
+                case Justify.End:
+                    startOffset = freeSpace;
+                    break;
+                case Justify.SpaceBetween when visCount > 1:
+                    extraGap = freeSpace / (visCount - 1);
+                    break;
+                case Justify.SpaceAround:
+                    extraGap = freeSpace / visCount;
+                    startOffset = extraGap * 0.5f;
+                    break;
+                case Justify.SpaceEvenly:
+                    extraGap = freeSpace / (visCount + 1);
+                    startOffset = extraGap;
+                    break;
+            }
+        }
+
+        float cursor = startOffset;
+        for (int vi = 0; vi < visCount; vi++)
+        {
+            Element child = el.Children[visIdx[vi]];
+            Style cs = child.Style;
+            Edges cm = cs.Margin ?? Edges.Zero;
+            Align align = cs.AlignSelf ?? defaultAlign;
+
+            float childMain = mainSizes[vi];
+            float childCross;
+            if (isRow)
+            {
+                float crossMargin = cm.Vertical;
+                bool hasExplicitCross = cs.Height.HasValue;
+                if (align == Align.Stretch && !hasExplicitCross)
+                {
+                    childCross = ClampBounds(MathF.Max(0f, crossAvail - crossMargin), cs.MinHeight, cs.MaxHeight);
+                }
+                else
+                {
+                    // Re-measure height if width changed (e.g. wrapping text inside a flex-grow row).
+                    if (MathF.Abs(childMain - child.MeasuredSize.Width) > 0.5f)
+                    {
+                        (_, childCross) = Measure(child, childMain, MathF.Max(0f, crossAvail - crossMargin), textProps);
+                    }
+                    else
+                    {
+                        childCross = child.MeasuredSize.Height;
+                    }
+                }
+                float crossOffset = ComputeCrossOffset(align, crossAvail, childCross, cm.Top, cm.Bottom);
+                var rect = new Rect(innerX + cursor + cm.Left, innerY + crossOffset, childMain, childCross);
+                Arrange(child, rect, textProps);
+                cursor += cm.Left + childMain + cm.Right + gap + extraGap;
+            }
+            else
+            {
+                float crossMargin = cm.Horizontal;
+                bool hasExplicitCross = cs.Width.HasValue;
+                if (align == Align.Stretch && !hasExplicitCross)
+                {
+                    childCross = ClampBounds(MathF.Max(0f, crossAvail - crossMargin), cs.MinWidth, cs.MaxWidth);
+                }
+                else
+                {
+                    childCross = MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - crossMargin));
+                    if (cs.Width.HasValue) childCross = child.MeasuredSize.Width;
+                }
+                // Re-measure height if cross width narrowed (crucial for wrapped text in Column!).
+                if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue && MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f && child.Kind == ElementKind.Text)
+                {
+                    (_, childMain) = Measure(child, childCross, Unbounded, textProps);
+                }
+                float crossOffset = ComputeCrossOffset(align, crossAvail, childCross, cm.Left, cm.Right);
+                var rect = new Rect(innerX + crossOffset, innerY + cursor + cm.Top, childCross, childMain);
+                Arrange(child, rect, textProps);
+                cursor += cm.Top + childMain + cm.Bottom + gap + extraGap;
+            }
+        }
+    }
+
+    internal TextLayout EnsureTextLayout(Element el, InheritedText textProps, Style style, float availW)
+    {
+        TextStyle ts = textProps.ToTextStyle();
+        TextAlign align = style.TextAlign ?? TextAlign.Start;
+        int maxLines = style.MaxLines ?? 0;
+        bool ellipsis = style.Ellipsis ?? false;
+        bool noWrap = style.NoWrap ?? false;
+        float wrapW = noWrap || availW >= Unbounded * 0.5f ? 0f : MathF.Max(0f, availW);
+
+        if (el.CachedTextLayout is not null
+            && el.CachedTextString == el.TextContent
+            && el.CachedTextStyle == ts
+            && el.CachedTextAlign == align
+            && el.CachedMaxLines == maxLines
+            && el.CachedEllipsis == ellipsis
+            && MathF.Abs(el.CachedMaxWidth - wrapW) < 0.25f)
+        {
+            return el.CachedTextLayout;
+        }
+
+        TextLayout tl = textSystem.Layout(el.TextContent, in ts, wrapW, align, maxLines, ellipsis);
+        el.CachedTextLayout = tl;
+        el.CachedTextString = el.TextContent;
+        el.CachedTextStyle = ts;
+        el.CachedTextAlign = align;
+        el.CachedMaxLines = maxLines;
+        el.CachedEllipsis = ellipsis;
+        el.CachedMaxWidth = wrapW;
+        return tl;
+    }
+
+    private static float ComputeCrossOffset(Align align, float crossAvail, float childCross, float marginStart, float marginEnd) =>
+        align switch
+        {
+            Align.Center => marginStart + MathF.Max(0f, (crossAvail - marginStart - marginEnd - childCross) * 0.5f),
+            Align.End => MathF.Max(marginStart, crossAvail - marginEnd - childCross),
+            _ => marginStart,
+        };
+
+    private static float ClampUpper(float value, float? max) =>
+        max.HasValue ? MathF.Min(value, max.Value) : value;
+
+    private static float ClampBounds(float value, float? min, float? max)
+    {
+        if (min.HasValue && value < min.Value) value = min.Value;
+        if (max.HasValue && value > max.Value) value = max.Value;
+        return value;
+    }
+}

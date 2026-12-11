@@ -89,7 +89,7 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | M1 | Vulkan 交换链上屏、Resize 同步、单张持久后备图、`Luno.ShaderBuild` 工具链与正式 `shader.glsl` 着色器管线 | Vulkan 交换链持续动画流畅，调整大小无闪烁无错误，NativeAOT 可运行 | 完成 |
 | M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 完成 |
 | M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 完成 |
-| M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 进行中（`Luno.Reactive` 已完成） |
+| M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 完成 |
 | M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 未开始 |
 | M6 | WebAssembly：浏览器平台层、WebGL2 后端、Canvas 2D 文本引擎 | 同一个示例应用能在浏览器里跑 | 未开始 |
 
@@ -150,7 +150,7 @@ M0 里没做、排到后面里程碑的：
 - `Luno.Reactive` 已完成，77 项测试全过。
 - `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
 - 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
-- M1–M3 已全部按里程碑收尾；下一步进入 M4：在现有 `Luno.Reactive` + `Luno.Scene` + `Luno.Text` 基础上实现 `Luno.Ui`（元素树、布局、事件与基础控件）。
+- M1–M4 已全部按里程碑收尾；下一步进入 M5：实现键盘输入、中文输入法（IMM32 组合串与候选框位置）、剪贴板、多显示器 DPI 与可编辑中文文本框控件。
 
 ### M1
 
@@ -199,3 +199,22 @@ M0 里没做、排到后面里程碑的：
 - 全部 7 套测试 177 项全过（`tools/verify/test.ps1`，0 警告 0 错误）。
 - DirectWrite 中英文混排 CPU vs Vulkan 逐像素对比：`maxDiff = 1/255`，超 2/255 像素 `0/84000`。
 - `Luno.Spike` 的 NativeAOT（`win-x64`，2.19 MB 单 exe，0 AOT/裁剪警告）在 Vulkan（`--resize-test`，144 Hz 缩放）与 CPU（`--cpu --save-png`）下均实机运行并通过截图目视核对。
+
+### M4
+
+交付：
+
+- `Luno.Windows` 鼠标输入补齐（`Interop/Constants.cs`、`Interop/Win32Imports.cs`、`Surface.cs`）：处理 `WM_MOUSEMOVE`/`WM_MOUSELEAVE`（`TrackMouseEvent`）、左中右键按下/抬起与捕获（`SetCapture`/`ReleaseCapture`/`WM_CAPTURECHANGED`）、多击计数、滚轮与修饰键，统一换算为 DIP 坐标的 `SurfaceEvent`。
+- `Luno.Ui` 保留式 UI 框架（完全不引用 `Luno.Windows`/`Luno.Vulkan`）：
+  - `Style.cs` & `Theme.cs`：布局/视觉/排版样式包、状态叠加（Hover/Pressed/Disabled）与内置 `Theme.Dark`/`Theme.Light`。
+  - `Element.cs`：保留式树节点、脏标记传播、流式配置 API 以及基于 `Luno.Reactive` 的细粒度绑定（`BindText`/`BindStyle`/`BindDisabled`/`BindVisible`）。
+  - `LayoutEngine.cs`：两阶段 Flexbox（`Column`/`Row`）布局引擎，支持 `Padding`/`Margin`/`Gap`/`FlexGrow`/`FlexShrink`/`Align`/`Justify` 及 `Luno.Text` 缓存测量与换行。
+  - `UiPainter.cs`、`UiTree.cs`、`UiWindowHost.cs`：`Scene` 绘制器、无头可测的前到后裁剪命中测试与悬停/按压/点击状态机、事件驱动按需重绘，以及可插拔 `ISurfaceRenderer`（内置 `CpuSurfaceRenderer` 并在应用侧注入 Vulkan）。
+  - `Widgets.cs`（`Views`）：声明式控件工厂 `Column`/`Row`/`Box`/`Spacer`/`Divider`/`Card`/`Text`/`Label`/`Badge`/`Button`/`PrimaryButton`/`Checkbox` 以及按子 `Owner` 自动回收副作用的 `Show`。
+- `examples/Luno.Counter`：完整可交互的响应式中文计数器应用（深浅色主题切换、`−`/`+`/`重置`、禁用态、`步长 ×2` 复选框、`Views.Show` 里程碑横幅、Vulkan 默认 + `--cpu` 回退 + `--demo-clicks` 自动点击验收）。
+- `tests/Luno.Ui.Tests`：6 项无头单测（视图仅运行一次验证、Flex 布局几何、命中/悬停/捕获/禁用交互、`Checkbox` 切换、`Views.Show` 挂载卸载与副作用销毁、暗/亮主题渲染验证）。
+
+验证结果（RTX 5070 Ti）：
+
+- 全部 8 套测试 183 项全过（`tools/verify/test.ps1`，0 警告 0 错误）。
+- `Luno.Counter` NativeAOT（`win-x64`，单文件 **2.29 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo-clicks`（按需仅绘制 4 帧，最终 `count=7, clicks=5, milestoneMounted=True`），经 `tools/verify/shot.ps1` 与 CPU PNG 双截图目视核对通过。

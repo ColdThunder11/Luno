@@ -155,6 +155,24 @@ internal static unsafe partial class Win32
     internal static partial nint SetFocus(nint hwnd);
 
     [LibraryImport("user32.dll")]
+    internal static partial nint SetCapture(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ReleaseCapture();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int TrackMouseEvent(TRACKMOUSEEVENT* tme);
+
+    [LibraryImport("user32.dll")]
+    internal static partial short GetKeyState(int nVirtKey);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetDoubleClickTime();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ScreenToClient(nint hwnd, POINT* point);
+
+    [LibraryImport("user32.dll")]
     internal static partial nint LoadCursorW(nint instance, nint name);
 
     [LibraryImport("user32.dll")]

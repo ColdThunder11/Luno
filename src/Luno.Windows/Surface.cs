@@ -44,6 +44,14 @@ internal sealed unsafe class Surface : ISurface
     private Color _bg;
     private nint _bgBrush;
 
+    // Mouse tracking & capture state.
+    private bool _trackingLeave;
+    private uint _buttonsHeld;
+    private long _lastClickMs;
+    private double _lastClickX, _lastClickY;
+    private int _lastClickButton = -1;
+    private int _clickCount;
+
     private sealed class HeldFrame
     {
         public byte[] Pixels = [];
@@ -430,9 +438,175 @@ internal sealed unsafe class Surface : ISurface
                 Send(SurfaceEventKind.Blur);
                 result = 0;
                 return true;
+            case Msg.MouseMove:
+                HandleMouseMove(lParam);
+                result = 0;
+                return true;
+            case Msg.MouseLeave:
+                _trackingLeave = false;
+                Send(SurfaceEventKind.PointerLeave);
+                result = 0;
+                return true;
+            case Msg.LButtonDown:
+                HandleButtonDown(0, lParam);
+                result = 0;
+                return true;
+            case Msg.LButtonUp:
+                HandleButtonUp(0, lParam);
+                result = 0;
+                return true;
+            case Msg.RButtonDown:
+                HandleButtonDown(1, lParam);
+                result = 0;
+                return true;
+            case Msg.RButtonUp:
+                HandleButtonUp(1, lParam);
+                result = 0;
+                return true;
+            case Msg.MButtonDown:
+                HandleButtonDown(2, lParam);
+                result = 0;
+                return true;
+            case Msg.MButtonUp:
+                HandleButtonUp(2, lParam);
+                result = 0;
+                return true;
+            case Msg.CaptureChanged:
+                if (_buttonsHeld != 0)
+                {
+                    _buttonsHeld = 0;
+                    Send(SurfaceEventKind.PointerCancel);
+                }
+                result = 0;
+                return true;
+            case Msg.MouseWheel:
+                HandleMouseWheel(wParam, lParam, horizontal: false);
+                result = 0;
+                return true;
+            case Msg.MouseHWheel:
+                HandleMouseWheel(wParam, lParam, horizontal: true);
+                result = 0;
+                return true;
         }
         result = 0;
         return false;
+    }
+
+    private void HandleMouseMove(nint lParam)
+    {
+        if (!_trackingLeave)
+        {
+            TRACKMOUSEEVENT tme = new()
+            {
+                Size = (uint)sizeof(TRACKMOUSEEVENT),
+                Flags = Tme.Leave,
+                HwndTrack = Hwnd,
+            };
+            _trackingLeave = Win32.TrackMouseEvent(&tme) != 0;
+        }
+        (double x, double y) = ClientPointDip(lParam);
+        SendPointer(SurfaceEventKind.PointerMove, x, y, button: 0, clicks: 0);
+    }
+
+    private void HandleButtonDown(int button, nint lParam)
+    {
+        Win32.SetFocus(Hwnd);
+        if (_buttonsHeld == 0)
+        {
+            Win32.SetCapture(Hwnd);
+        }
+        _buttonsHeld |= 1u << button;
+
+        (double x, double y) = ClientPointDip(lParam);
+        long now = Environment.TickCount64;
+        uint dblMs = Win32.GetDoubleClickTime();
+        if (dblMs == 0) dblMs = 500;
+        if (button == _lastClickButton
+            && now - _lastClickMs <= dblMs
+            && Math.Abs(x - _lastClickX) <= 4.0
+            && Math.Abs(y - _lastClickY) <= 4.0)
+        {
+            _clickCount++;
+        }
+        else
+        {
+            _clickCount = 1;
+        }
+        _lastClickMs = now;
+        _lastClickX = x;
+        _lastClickY = y;
+        _lastClickButton = button;
+
+        SendPointer(SurfaceEventKind.PointerDown, x, y, button, _clickCount);
+    }
+
+    private void HandleButtonUp(int button, nint lParam)
+    {
+        _buttonsHeld &= ~(1u << button);
+        if (_buttonsHeld == 0)
+        {
+            Win32.ReleaseCapture();
+        }
+        (double x, double y) = ClientPointDip(lParam);
+        SendPointer(SurfaceEventKind.PointerUp, x, y, button, _clickCount);
+    }
+
+    private void HandleMouseWheel(nuint wParam, nint lParam, bool horizontal)
+    {
+        POINT pt = new()
+        {
+            X = (short)(lParam & 0xFFFF),
+            Y = (short)((lParam >> 16) & 0xFFFF),
+        };
+        Win32.ScreenToClient(Hwnd, &pt);
+        int dpi = Dpi.Of(_window.Hwnd);
+        double x = Dpi.ToDipF(pt.X, dpi);
+        double y = Dpi.ToDipF(pt.Y, dpi);
+        short delta = (short)((wParam >> 16) & 0xFFFF);
+        double step = -(delta / 120.0) * 48.0; // positive DY scrolls down
+
+        if (_window.Closed) return;
+        _event.Reset();
+        _event.Kind = SurfaceEventKind.PointerScroll;
+        _event.X = x;
+        _event.Y = y;
+        _event.DX = horizontal ? -step : 0.0;
+        _event.DY = horizontal ? 0.0 : step;
+        _event.Pointer = PointerKind.Mouse;
+        _event.Mods = ReadModifiers();
+        _window.Handler.SurfaceEvent(_event);
+    }
+
+    private void SendPointer(SurfaceEventKind kind, double x, double y, int button, int clicks)
+    {
+        if (_window.Closed) return;
+        _event.Reset();
+        _event.Kind = kind;
+        _event.X = x;
+        _event.Y = y;
+        _event.Button = button;
+        _event.Clicks = clicks;
+        _event.Pointer = PointerKind.Mouse;
+        _event.Mods = ReadModifiers();
+        _window.Handler.SurfaceEvent(_event);
+    }
+
+    private (double X, double Y) ClientPointDip(nint lParam)
+    {
+        int px = (short)(lParam & 0xFFFF);
+        int py = (short)((lParam >> 16) & 0xFFFF);
+        int dpi = Dpi.Of(_window.Hwnd);
+        return (Dpi.ToDipF(px, dpi), Dpi.ToDipF(py, dpi));
+    }
+
+    private static Modifiers ReadModifiers()
+    {
+        Modifiers m = Modifiers.None;
+        if ((Win32.GetKeyState(Vk.Shift) & 0x8000) != 0) m |= Modifiers.Shift;
+        if ((Win32.GetKeyState(Vk.Control) & 0x8000) != 0) m |= Modifiers.Ctrl;
+        if ((Win32.GetKeyState(Vk.Menu) & 0x8000) != 0) m |= Modifiers.Alt;
+        if (((Win32.GetKeyState(Vk.LWin) | Win32.GetKeyState(Vk.RWin)) & 0x8000) != 0) m |= Modifiers.Super;
+        return m;
     }
 
     /// <summary>Releases the GDI background brush if created. The child HWND

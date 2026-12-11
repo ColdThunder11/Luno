@@ -1,0 +1,430 @@
+// Retained UI element tree node with fine-grained Luno.Reactive bindings.
+// Inspired by MyGo (MIT): view functions run once to construct a retained Element
+// tree, while signals drive targeted layout/paint updates via Reactive.Effect.
+
+using System;
+using System.Collections.Generic;
+using Luno.Core;
+using Luno.Platform;
+using Luno.Reactive;
+using Luno.Text;
+
+namespace Luno.Ui;
+
+public enum ElementKind : byte
+{
+    Box = 0,
+    Text = 1,
+    Spacer = 2,
+}
+
+[Flags]
+internal enum DirtyFlags : byte
+{
+    None = 0,
+    Layout = 1 << 0,
+    Paint = 1 << 1,
+    SubtreeLayout = 1 << 2,
+    SubtreePaint = 1 << 3,
+}
+
+public struct PointerEvent
+{
+    public float X;
+    public float Y;
+    public float LocalX;
+    public float LocalY;
+    public int Button;
+    public int Clicks;
+    public Modifiers Mods;
+    public bool Handled;
+}
+
+/// <summary>
+/// A retained UI element. Properties can be configured statically via fluent
+/// methods or bound reactively to <see cref="Signal{T}"/> / <see cref="Memo{T}"/>
+/// values so changes update only this node without rebuilding the view tree.
+/// </summary>
+public sealed class Element
+{
+    private readonly List<Element> _children = [];
+    private readonly List<Action<UiTree>> _pendingAttachments = [];
+    private UiTree? _tree;
+    private string _text = string.Empty;
+
+    internal DirtyFlags Dirty = DirtyFlags.Layout | DirtyFlags.Paint;
+    internal Owner? OwnedScope;
+
+    // Cached text layout for Text elements (invalidated when text/style/width changes).
+    internal TextLayout? CachedTextLayout;
+    internal string? CachedTextString;
+    internal TextStyle CachedTextStyle;
+    internal TextAlign CachedTextAlign;
+    internal int CachedMaxLines;
+    internal bool CachedEllipsis;
+    internal float CachedMaxWidth = -1f;
+
+    public Element(ElementKind kind = ElementKind.Box)
+    {
+        Kind = kind;
+    }
+
+    public ElementKind Kind { get; }
+    public string? Tag { get; set; }
+    public Element? Parent { get; private set; }
+    public IReadOnlyList<Element> Children => _children;
+
+    public Style Style { get; } = new();
+    public Style? HoverStyle { get; private set; }
+    public Style? PressedStyle { get; private set; }
+    public Style? DisabledStyle { get; private set; }
+
+    /// <summary>Computed bounding box in window DIP coordinates after layout.</summary>
+    public Rect LayoutRect { get; internal set; }
+
+    /// <summary>Last measured size in DIPs.</summary>
+    public (float Width, float Height) MeasuredSize { get; internal set; }
+
+    public bool IsHovered { get; internal set; }
+    public bool IsPressed { get; internal set; }
+    public bool IsDisabled { get; private set; }
+
+    /// <summary>Whether this element can receive hover/press/click interaction.</summary>
+    public bool IsInteractive { get; set; }
+
+    public Action? ClickHandler { get; private set; }
+    public Action<PointerEvent>? PointerDownHandler { get; private set; }
+    public Action<PointerEvent>? PointerUpHandler { get; private set; }
+    public Action? PointerEnterHandler { get; private set; }
+    public Action? PointerLeaveHandler { get; private set; }
+
+    public string TextContent
+    {
+        get => _text;
+        set
+        {
+            value ??= string.Empty;
+            if (_text == value) return;
+            _text = value;
+            InvalidateTextCache();
+            MarkLayoutDirty();
+        }
+    }
+
+    internal UiTree? Tree => _tree;
+
+    internal bool IsVisible => Style.Visible ?? true;
+
+    public Element Add(Element child)
+    {
+        if (child.Parent is not null)
+        {
+            child.Parent.Remove(child);
+        }
+        child.Parent = this;
+        _children.Add(child);
+        if (_tree is not null)
+        {
+            child.AttachToTree(_tree);
+        }
+        MarkLayoutDirty();
+        return this;
+    }
+
+    public Element AddRange(params Element[] children)
+    {
+        foreach (Element child in children)
+        {
+            Add(child);
+        }
+        return this;
+    }
+
+    public bool Remove(Element child)
+    {
+        if (!_children.Remove(child))
+        {
+            return false;
+        }
+        child.Parent = null;
+        child.DetachFromTree();
+        MarkLayoutDirty();
+        return true;
+    }
+
+    public void ClearChildren()
+    {
+        if (_children.Count == 0) return;
+        for (int i = _children.Count - 1; i >= 0; i--)
+        {
+            Element child = _children[i];
+            child.Parent = null;
+            child.DetachFromTree();
+        }
+        _children.Clear();
+        MarkLayoutDirty();
+    }
+
+    internal void AttachToTree(UiTree tree)
+    {
+        if (_tree == tree) return;
+        _tree = tree;
+        if (_pendingAttachments.Count > 0)
+        {
+            foreach (Action<UiTree> attach in _pendingAttachments)
+            {
+                attach(tree);
+            }
+            _pendingAttachments.Clear();
+        }
+        for (int i = 0; i < _children.Count; i++)
+        {
+            _children[i].AttachToTree(tree);
+        }
+        MarkLayoutDirty();
+    }
+
+    internal void DetachFromTree()
+    {
+        if (_tree is not null)
+        {
+            _tree.OnElementDetached(this);
+        }
+        _tree = null;
+        IsHovered = false;
+        IsPressed = false;
+        OwnedScope?.Dispose();
+        OwnedScope = null;
+        for (int i = 0; i < _children.Count; i++)
+        {
+            _children[i].DetachFromTree();
+        }
+    }
+
+    internal void InvalidateTextCache()
+    {
+        CachedTextLayout = null;
+        CachedTextString = null;
+        CachedMaxWidth = -1f;
+    }
+
+    internal void MarkLayoutDirty()
+    {
+        Dirty |= DirtyFlags.Layout | DirtyFlags.Paint;
+        Element? p = Parent;
+        while (p is not null)
+        {
+            if ((p.Dirty & (DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint)) == (DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint))
+            {
+                break;
+            }
+            p.Dirty |= DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint;
+            p = p.Parent;
+        }
+        _tree?.NotifyDirty();
+    }
+
+    internal void MarkPaintDirty()
+    {
+        Dirty |= DirtyFlags.Paint;
+        Element? p = Parent;
+        while (p is not null)
+        {
+            if ((p.Dirty & DirtyFlags.SubtreePaint) != 0)
+            {
+                break;
+            }
+            p.Dirty |= DirtyFlags.SubtreePaint;
+            p = p.Parent;
+        }
+        _tree?.NotifyDirty();
+    }
+
+    internal void RunInScope(Action<Owner> setup)
+    {
+        if (_tree is not null)
+        {
+            OwnedScope ??= _tree.CreateChildOwner(Parent?.OwnedScope);
+            OwnedScope.Run(() => setup(OwnedScope));
+            return;
+        }
+        _pendingAttachments.Add(tree =>
+        {
+            OwnedScope ??= tree.CreateChildOwner(Parent?.OwnedScope);
+            OwnedScope.Run(() => setup(OwnedScope));
+        });
+    }
+
+    // ---- Fluent layout & style helpers ----
+
+    public Element WithTag(string tag) { Tag = tag; return this; }
+    public Element Direction(Direction dir) { Style.Direction = dir; MarkLayoutDirty(); return this; }
+    public Element AlignItems(Align align) { Style.AlignItems = align; MarkLayoutDirty(); return this; }
+    public Element AlignSelf(Align align) { Style.AlignSelf = align; MarkLayoutDirty(); return this; }
+    public Element Justify(Justify justify) { Style.JustifyContent = justify; MarkLayoutDirty(); return this; }
+    public Element Gap(float gap) { Style.Gap = gap; MarkLayoutDirty(); return this; }
+    public Element Padding(float all) { Style.Padding = Edges.All(all); MarkLayoutDirty(); return this; }
+    public Element Padding(float vertical, float horizontal) { Style.Padding = Edges.Symmetric(vertical, horizontal); MarkLayoutDirty(); return this; }
+    public Element Padding(Edges edges) { Style.Padding = edges; MarkLayoutDirty(); return this; }
+    public Element Margin(float all) { Style.Margin = Edges.All(all); MarkLayoutDirty(); return this; }
+    public Element Margin(float vertical, float horizontal) { Style.Margin = Edges.Symmetric(vertical, horizontal); MarkLayoutDirty(); return this; }
+    public Element Margin(Edges edges) { Style.Margin = edges; MarkLayoutDirty(); return this; }
+    public Element Size(float width, float height) { Style.Width = width; Style.Height = height; MarkLayoutDirty(); return this; }
+    public Element Width(float width) { Style.Width = width; MarkLayoutDirty(); return this; }
+    public Element Height(float height) { Style.Height = height; MarkLayoutDirty(); return this; }
+    public Element MinWidth(float width) { Style.MinWidth = width; MarkLayoutDirty(); return this; }
+    public Element MaxWidth(float width) { Style.MaxWidth = width; MarkLayoutDirty(); return this; }
+    public Element MinHeight(float height) { Style.MinHeight = height; MarkLayoutDirty(); return this; }
+    public Element MaxHeight(float height) { Style.MaxHeight = height; MarkLayoutDirty(); return this; }
+    public Element FlexGrow(float grow = 1f) { Style.FlexGrow = grow; MarkLayoutDirty(); return this; }
+    public Element FlexShrink(float shrink) { Style.FlexShrink = shrink; MarkLayoutDirty(); return this; }
+    public Element Overflow(Overflow overflow) { Style.Overflow = overflow; MarkPaintDirty(); return this; }
+    public Element Visible(bool visible) { if (Style.Visible != visible) { Style.Visible = visible; MarkLayoutDirty(); } return this; }
+
+    public Element Background(Color color) { Style.Background = color; Style.Gradient = null; MarkPaintDirty(); return this; }
+    public Element Gradient(Color start, Color end, float angleDegrees = 135f, bool oklab = true)
+    {
+        Style.Gradient = new GradientFill(start, end, angleDegrees, oklab);
+        MarkPaintDirty();
+        return this;
+    }
+    public Element Border(float width, Color color) { Style.BorderWidth = width; Style.BorderColor = color; MarkPaintDirty(); return this; }
+    public Element Radius(float radius, bool continuous = true) { Style.Radius = CornerRadius.All(radius, continuous); MarkPaintDirty(); return this; }
+    public Element Radius(CornerRadius radius) { Style.Radius = radius; MarkPaintDirty(); return this; }
+    public Element Shadow(float offsetX, float offsetY, float blur, Color color, float spread = 0f, bool inset = false)
+    {
+        Style.Shadow = new BoxShadow(offsetX, offsetY, blur, spread, color, inset);
+        MarkPaintDirty();
+        return this;
+    }
+    public Element ClearShadow() { Style.Shadow = null; MarkPaintDirty(); return this; }
+    public Element Opacity(float opacity) { Style.Opacity = opacity; MarkPaintDirty(); return this; }
+
+    public Element FontFamily(string family) { Style.FontFamily = family; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element FontSize(float size) { Style.FontSize = size; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element FontWeight(FontWeight weight) { Style.FontWeight = weight; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element Italic(bool italic = true) { Style.Italic = italic; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element LineHeight(float lineHeight) { Style.LineHeight = lineHeight; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element Color(Color color) { Style.TextColor = color; MarkPaintDirty(); return this; }
+    public Element TextAlign(TextAlign align) { Style.TextAlign = align; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element MaxLines(int maxLines, bool ellipsis = true) { Style.MaxLines = maxLines; Style.Ellipsis = ellipsis; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    public Element NoWrap(bool noWrap = true) { Style.NoWrap = noWrap; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+
+    public Element Hover(Action<Style> configure)
+    {
+        HoverStyle ??= new Style();
+        configure(HoverStyle);
+        IsInteractive = true;
+        MarkPaintDirty();
+        return this;
+    }
+
+    public Element Pressed(Action<Style> configure)
+    {
+        PressedStyle ??= new Style();
+        configure(PressedStyle);
+        IsInteractive = true;
+        MarkPaintDirty();
+        return this;
+    }
+
+    public Element DisabledStyleWith(Action<Style> configure)
+    {
+        DisabledStyle ??= new Style();
+        configure(DisabledStyle);
+        MarkPaintDirty();
+        return this;
+    }
+
+    public Element Disabled(bool disabled = true)
+    {
+        if (IsDisabled == disabled) return this;
+        IsDisabled = disabled;
+        if (disabled)
+        {
+            IsHovered = false;
+            IsPressed = false;
+        }
+        MarkPaintDirty();
+        return this;
+    }
+
+    // ---- Events ----
+
+    public Element OnClick(Action handler)
+    {
+        ClickHandler = handler;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnPointerDown(Action<PointerEvent> handler)
+    {
+        PointerDownHandler = handler;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnPointerUp(Action<PointerEvent> handler)
+    {
+        PointerUpHandler = handler;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnPointerEnter(Action handler)
+    {
+        PointerEnterHandler = handler;
+        IsInteractive = true;
+        return this;
+    }
+
+    public Element OnPointerLeave(Action handler)
+    {
+        PointerLeaveHandler = handler;
+        IsInteractive = true;
+        return this;
+    }
+
+    // ---- Fine-grained Luno.Reactive bindings ----
+
+    /// <summary>Binds this element's text content to a reactive expression.</summary>
+    public Element BindText(Func<string> getter)
+    {
+        RunInScope(_ =>
+        {
+            Reactive.Reactive.NewEffect(() => TextContent = getter());
+        });
+        return this;
+    }
+
+    /// <summary>Runs <paramref name="updater"/> whenever any signal it reads changes.</summary>
+    public Element BindStyle(Action<Element> updater)
+    {
+        RunInScope(_ =>
+        {
+            Reactive.Reactive.NewEffect(() => updater(this));
+        });
+        return this;
+    }
+
+    /// <summary>Binds disabled state to a reactive boolean expression.</summary>
+    public Element BindDisabled(Func<bool> getter)
+    {
+        RunInScope(_ =>
+        {
+            Reactive.Reactive.NewEffect(() => Disabled(getter()));
+        });
+        return this;
+    }
+
+    /// <summary>Binds visibility to a reactive boolean expression.</summary>
+    public Element BindVisible(Func<bool> getter)
+    {
+        RunInScope(_ =>
+        {
+            Reactive.Reactive.NewEffect(() => Visible(getter()));
+        });
+        return this;
+    }
+}

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Luno.Counter</RootNamespace>
+    <AssemblyName>Luno.Counter</AssemblyName>
+    <AssemblyTitle>Luno Counter</AssemblyTitle>
+    <Product>Luno</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Luno\Luno.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Reactive\Luno.Reactive.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Ui\Luno.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Vulkan\Luno.Vulkan.csproj" />
+  </ItemGroup>
+</Project>

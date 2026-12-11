@@ -14,6 +14,7 @@ try {
         "tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj",
         "tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj",
         "tests/Luno.Text.Tests/Luno.Text.Tests.csproj",
+        "tests/Luno.Ui.Tests/Luno.Ui.Tests.csproj",
         "tests/Luno.Vulkan.Tests/Luno.Vulkan.Tests.csproj",
         "tests/Luno.Windows.Tests/Luno.Windows.Tests.csproj"
     )

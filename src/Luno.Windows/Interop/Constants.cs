@@ -27,6 +27,17 @@ internal static class Msg
     public const uint NCCalcSize = 0x0083;
     public const uint DisplayChange = 0x007E;
     public const uint Timer = 0x0113;
+    public const uint MouseMove = 0x0200;
+    public const uint LButtonDown = 0x0201;
+    public const uint LButtonUp = 0x0202;
+    public const uint RButtonDown = 0x0204;
+    public const uint RButtonUp = 0x0205;
+    public const uint MButtonDown = 0x0207;
+    public const uint MButtonUp = 0x0208;
+    public const uint MouseWheel = 0x020A;
+    public const uint MouseHWheel = 0x020E;
+    public const uint CaptureChanged = 0x0215;
+    public const uint MouseLeave = 0x02A3;
     public const uint DpiChanged = 0x02E0;
 
     /// <summary>WM_APP: the app's own messages start here.</summary>
@@ -136,6 +147,31 @@ internal static class Resource
 {
     public const int IconApplication = 32512;
     public const int CursorArrow = 32512;
+    public const int CursorIBeam = 32513;
+    public const int CursorHand = 32649;
+}
+
+internal static class Tme
+{
+    public const uint Leave = 0x00000002;
+}
+
+internal static class Vk
+{
+    public const int Shift = 0x10;
+    public const int Control = 0x11;
+    public const int Menu = 0x12;
+    public const int LWin = 0x5B;
+    public const int RWin = 0x5C;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct TRACKMOUSEEVENT
+{
+    public uint Size;
+    public uint Flags;
+    public nint HwndTrack;
+    public uint HoverTime;
 }
 
 /// <summary>OLE's values.</summary>
