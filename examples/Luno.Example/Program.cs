@@ -20,6 +20,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Luno.Core;
+using Luno.MacOS.Text;
+using Luno.Metal;
 using Luno.Platform;
 using Luno.Raster;
 using Luno.Reactive;
@@ -91,7 +93,8 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         // Reactive application state
         Signal<Theme> theme = Reactive.Reactive.NewSignal(Theme.Dark);
         Signal<int> activeTab = Reactive.Reactive.NewSignal(0);
-        Signal<string> rendererName = Reactive.Reactive.NewSignal(forceCpu ? "CPU (Luno.Raster)" : "Vulkan");
+        Signal<string> rendererName = Reactive.Reactive.NewSignal(
+            forceCpu ? "CPU (Luno.Raster)" : OperatingSystem.IsMacOS() ? "Metal" : "Vulkan");
         Signal<bool> dialogOpen = Reactive.Reactive.NewSignal(false);
         Signal<int> renderPreset = Reactive.Reactive.NewSignal(0);
         Signal<string> fileStatus = Reactive.Reactive.NewSignal("可将文件拖拽到窗口，或点击“打开文件...”测试原生对话框");
@@ -168,8 +171,12 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<bool> springRight = Reactive.Reactive.NewSignal(false);
         Scene.Image badgeImage = BuildProceduralPngImage();
 
-        ITextEngine textEngine = OperatingSystem.IsWindows() ? new DirectWriteEngine() : new StubTextEngine();
-        Func<ISurface, ISurfaceRenderer?>? gpuFactory = forceCpu ? null : TryCreateVulkanRenderer;
+        ITextEngine textEngine = OperatingSystem.IsWindows()
+            ? new DirectWriteEngine()
+            : OperatingSystem.IsMacOS()
+                ? new CoreTextEngine()
+                : new StubTextEngine();
+        Func<ISurface, ISurfaceRenderer?>? gpuFactory = forceCpu ? null : TryCreateGpuRenderer;
 
         IWindow? mainWindow = null;
         UiWindowHost? hostRef = null;
@@ -782,8 +789,19 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         img.SavePng(path);
     }
 
-    private static ISurfaceRenderer? TryCreateVulkanRenderer(ISurface surface)
+    private static ISurfaceRenderer? TryCreateGpuRenderer(ISurface surface)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                return new MetalUiRenderer(MetalSurfaceRenderer.Create(surface));
+            }
+            catch (Exception ex) when (ex is MetalException or PlatformNotSupportedException)
+            {
+                return null;
+            }
+        }
         try
         {
             return new VulkanUiRenderer(VulkanSurfaceRenderer.Create(surface));
@@ -798,6 +816,14 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
 internal sealed class VulkanUiRenderer(VulkanSurfaceRenderer inner) : ISurfaceRenderer
 {
     public string Name => $"Vulkan ({inner.DeviceName})";
+    public void InvalidateSize() => inner.InvalidateSize();
+    public bool Render(Scene.Scene scene) => inner.Render(scene);
+    public void Dispose() => inner.Dispose();
+}
+
+internal sealed class MetalUiRenderer(MetalSurfaceRenderer inner) : ISurfaceRenderer
+{
+    public string Name => $"Metal ({inner.DeviceName})";
     public void InvalidateSize() => inner.InvalidateSize();
     public bool Render(Scene.Scene scene) => inner.Render(scene);
     public void Dispose() => inner.Dispose();

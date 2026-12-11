@@ -3,14 +3,13 @@
     <RootNamespace>Luno</RootNamespace>
     <AssemblyName>Luno</AssemblyName>
   </PropertyGroup>
-  <PropertyGroup Condition="!$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('browser'))">
-    <DefineConstants>$(DefineConstants);LUNO_WINDOWS</DefineConstants>
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);LUNO_WINDOWS;LUNO_MACOS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
     <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="!$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('browser'))">
     <ProjectReference Include="../Luno.Windows/Luno.Windows.csproj" />
+    <ProjectReference Include="../Luno.MacOS/Luno.MacOS.csproj" />
   </ItemGroup>
 </Project>

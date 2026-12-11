@@ -77,6 +77,12 @@ public static class App
             return new Luno.Windows.WindowsBackend();
         }
 #endif
+#if LUNO_MACOS
+        if (OperatingSystem.IsMacOS())
+        {
+            return new Luno.MacOS.MacOSBackend();
+        }
+#endif
         throw new PlatformNotSupportedException("luno: no backend for this platform yet");
     }
 }

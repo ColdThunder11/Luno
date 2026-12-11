@@ -34,8 +34,10 @@
 | `src/Luno.Raster` | 多线程 CPU 软光栅渲染器 + 零依赖 PNG 编解码器 |
 | `src/Luno.Gpu` | GPU 场景合批（`SceneBuilder`）与 224 字节 `GpuInstance` 布局 |
 | `src/Luno.Vulkan` | 手写 Vulkan 1.3 渲染器（含内嵌 SPIR-V 着色器、毛玻璃与双源混合） |
+| `src/Luno.Metal` | 手写原生 Metal 渲染器（含内嵌 MSL 着色器、毛玻璃、脏矩形与双源混合） |
 | `src/Luno.Platform` | 跨平台窗口、表面、输入、剪贴板、文件对话框与托盘抽象接口 |
 | `src/Luno.Windows` | Win32 窗口、DirectWrite COM、IMM32 输入法、文件对话框与系统托盘实现 |
+| `src/Luno.MacOS` | Cocoa/AppKit 窗口、`NSTextInputClient` 输入法、CoreText 文本与桌面集成 |
 | `src/Luno.Ui` | 保留式 UI 框架、Flex 布局、动画引擎、浮层与全套桌面控件 |
 | `src/Luno` | 应用入口与静态门面（`App.Run`、`App.NewWindow`、`App.FileDialogs` 等） |
 
@@ -104,7 +106,7 @@ var host = new UiWindowHost(
 ## 路线与文档
 
 - 架构设计与迁移笔记：[docs/PLAN.md](docs/PLAN.md)、[docs/PORTING.md](docs/PORTING.md)
-- 当前桌面端已完整支持 **Windows (Vulkan + CPU + DirectWrite + Win32)**；跨平台抽象（`Luno.Platform` / `Luno.Text`）已解耦，后续可扩展 macOS（Cocoa / CoreText / Metal 或 MoltenVK）与 Linux 后端。
+- 当前桌面端已完成 **Windows（Vulkan 1.3 + DirectWrite + Win32，已真机与 NativeAOT 验证）**；同时已实现原生 **macOS（Metal + CoreText + Cocoa/AppKit）** 后端与 [macOS CI](.github/workflows/macos.yml)（待在 macOS 环境完成真机实测与 `osx-arm64` NativeAOT 验收）。
 
 ---
 

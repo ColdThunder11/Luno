@@ -18,12 +18,18 @@ public readonly struct TextInputState(bool active, Rect caret, bool secure = fal
 /// <summary>The native objects a GPU renderer draws into.</summary>
 public struct SurfaceNative
 {
-    /// <summary>On Windows, the surface's window.</summary>
+    /// <summary>On Windows, the surface's window (HWND).</summary>
     public nint Hwnd;
 
     /// <summary>On Windows, whether the window's frames show through a compositor with
     /// their alpha, where GDI cannot draw.</summary>
     public bool Composed;
+
+    /// <summary>On macOS, the surface's CAMetalLayer pointer.</summary>
+    public nint MetalLayer;
+
+    /// <summary>On macOS, the surface's NSView pointer.</summary>
+    public nint NsView;
 }
 
 /// <summary>The size of a surface, in DIPs, and how many device pixels a DIP is.</summary>

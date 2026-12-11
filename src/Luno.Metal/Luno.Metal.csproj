@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Luno.Metal</RootNamespace>
+    <AssemblyName>Luno.Metal</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Luno.MacOS.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders\shader.metal" LogicalName="Luno.Metal.Shaders.shader.metal" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />
+    <ProjectReference Include="../Luno.Gpu/Luno.Gpu.csproj" />
+    <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
+  </ItemGroup>
+</Project>

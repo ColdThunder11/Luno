@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Luno.MacOS.Tests</RootNamespace>
+    <AssemblyName>Luno.MacOS.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../../src/Luno.Platform/Luno.Platform.csproj" />
+    <ProjectReference Include="../../src/Luno.Scene/Luno.Scene.csproj" />
+    <ProjectReference Include="../../src/Luno.Gpu/Luno.Gpu.csproj" />
+    <ProjectReference Include="../../src/Luno.Raster/Luno.Raster.csproj" />
+    <ProjectReference Include="../../src/Luno.Text/Luno.Text.csproj" />
+    <ProjectReference Include="../../src/Luno.MacOS/Luno.MacOS.csproj" />
+    <ProjectReference Include="../../src/Luno.Metal/Luno.Metal.csproj" />
+    <ProjectReference Include="../Luno.Testing/Luno.Testing.csproj" />
+  </ItemGroup>
+</Project>

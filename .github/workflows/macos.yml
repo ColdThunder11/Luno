@@ -1,0 +1,35 @@
+name: macOS Native Metal & Cocoa CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build solution
+        run: dotnet build Luno.slnx -c Debug --nologo
+
+      - name: Run cross-platform & macOS Metal/CoreText tests
+        run: |
+          dotnet run --no-build --project tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj
+          dotnet run --no-build --project tests/Luno.Raster.Tests/Luno.Raster.Tests.csproj
+          dotnet run --no-build --project tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj
+          dotnet run --no-build --project tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj
+          dotnet run --no-build --project tests/Luno.Text.Tests/Luno.Text.Tests.csproj
+          dotnet run --no-build --project tests/Luno.Ui.Tests/Luno.Ui.Tests.csproj
+          dotnet run --no-build --project tests/Luno.MacOS.Tests/Luno.MacOS.Tests.csproj
+
+      - name: Publish Luno.Example NativeAOT (osx-arm64)
+        run: dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r osx-arm64 -p:PublishAot=true --nologo
