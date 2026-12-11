@@ -249,36 +249,24 @@ internal static class RichWidgets
             });
         });
 
-        // Observe viewport height & draw scrollbar thumb on paint.
-        viewport.OnCustomPaint((scene, el, scale, opacity) =>
+        // Observe viewport height on paint (scrollbar itself is drawn & dragged uniformly by UiPainter/UiTree).
+        viewport.OnCustomPaint((_, el, _, _) =>
         {
             float h = el.LayoutRect.H;
             if (h > 1f && MathF.Abs(h - viewHeight.Peek()) > 1f)
             {
                 viewHeight.Set(h);
             }
-
-            float totalH = totalHeight;
-            if (totalH > h + 1f)
-            {
-                float ratio = Math.Clamp(h / totalH, 0.08f, 1f);
-                float trackH = MathF.Max(12f, h - 8f);
-                float thumbH = MathF.Max(22f, trackH * ratio);
-                float maxScroll = MathF.Max(1f, totalH - h);
-                float progress = Math.Clamp(el.ScrollY / maxScroll, 0f, 1f);
-                float thumbY = el.LayoutRect.Y + 4f + (trackH - thumbH) * progress;
-                float thumbW = 5f;
-                float thumbX = el.LayoutRect.X + el.LayoutRect.W - thumbW - 3f;
-                scene.Ops.Add(new Op
-                {
-                    Kind = OpKind.Fill,
-                    Rect = new Rect(thumbX * scale, thumbY * scale, thumbW * scale, thumbH * scale),
-                    Radii = new Vector4(thumbW * 0.5f * scale),
-                    Color = new Color(150, 165, 195, 110),
-                    Opacity = opacity,
-                });
-            }
         });
+
+        viewport.ScrollbarMetricsProvider = () => (totalHeight, MathF.Max(1f, viewport.LayoutRect.H), scrollY.Peek());
+        viewport.ScrollToYHandler = nextY =>
+        {
+            float maxScroll = MathF.Max(0f, totalHeight - MathF.Max(1f, viewport.LayoutRect.H));
+            float clamped = Math.Clamp(nextY, 0f, maxScroll);
+            if (MathF.Abs(clamped - scrollY.Peek()) < 0.01f) return;
+            scrollY.Set(clamped);
+        };
 
         // Handle wheel scrolling directly on VirtualList!
         viewport.ScrollWheelHandler = (dx, dy) =>

@@ -30,6 +30,9 @@ public sealed class UiTree : IDisposable
     private Element? _hovered;
     private Element? _pressed;
     private Element? _focused;
+    private Element? _scrollbarHovered;
+    private Element? _scrollbarDragging;
+    private float _scrollbarGrabOffset;
     private float _pointerX;
     private float _pointerY;
     private bool _hasPointer;
@@ -136,6 +139,8 @@ public sealed class UiTree : IDisposable
 
     internal void OnElementDetached(Element el)
     {
+        if (_scrollbarDragging == el) EndScrollbarDrag();
+        if (_scrollbarHovered == el) SetScrollbarHovered(null);
         if (_hovered == el)
         {
             _hovered = null;
@@ -271,16 +276,23 @@ public sealed class UiTree : IDisposable
                 _hasPointer = true;
                 _pointerX = (float)e.X;
                 _pointerY = (float)e.Y;
+                if (_scrollbarDragging is { } scrollDrag)
+                {
+                    DragScrollbarTo(scrollDrag, _pointerY);
+                    return true;
+                }
                 if (_pressed is { IsDisabled: false } dragTarget)
                 {
                     var pe = MakePointerEvent(dragTarget, e);
                     dragTarget.PointerMoveHandler?.Invoke(pe);
                 }
+                UpdateScrollbarHover(_pointerX, _pointerY);
                 UpdateHover(_pointerX, _pointerY);
                 return false;
 
             case SurfaceEventKind.PointerLeave:
                 _hasPointer = false;
+                SetScrollbarHovered(null);
                 SetHovered(null);
                 return false;
 
@@ -288,9 +300,15 @@ public sealed class UiTree : IDisposable
                 _hasPointer = true;
                 _pointerX = (float)e.X;
                 _pointerY = (float)e.Y;
+                UpdateScrollbarHover(_pointerX, _pointerY);
                 UpdateHover(_pointerX, _pointerY);
                 if (e.Button == 0)
                 {
+                    if (TryBeginScrollbarDrag(_pointerX, _pointerY))
+                    {
+                        return true;
+                    }
+
                     Element? focusTarget = FindFocusableAncestor(_hovered);
                     Focus(focusTarget);
 
@@ -314,6 +332,14 @@ public sealed class UiTree : IDisposable
                 _hasPointer = true;
                 _pointerX = (float)e.X;
                 _pointerY = (float)e.Y;
+                if (e.Button == 0 && _scrollbarDragging is not null)
+                {
+                    EndScrollbarDrag();
+                    UpdateScrollbarHover(_pointerX, _pointerY);
+                    UpdateHover(_pointerX, _pointerY);
+                    return true;
+                }
+                UpdateScrollbarHover(_pointerX, _pointerY);
                 UpdateHover(_pointerX, _pointerY);
                 if (e.Button == 0 && _pressed is { } pressed)
                 {
@@ -330,6 +356,7 @@ public sealed class UiTree : IDisposable
                 return false;
 
             case SurfaceEventKind.PointerCancel:
+                EndScrollbarDrag();
                 SetPressed(null);
                 return false;
 
@@ -361,6 +388,8 @@ public sealed class UiTree : IDisposable
                 return false;
 
             case SurfaceEventKind.Blur:
+                EndScrollbarDrag();
+                SetScrollbarHovered(null);
                 SetPressed(null);
                 if (_focused is { TextCompositionHandler: { } clearComp })
                 {
@@ -584,21 +613,104 @@ public sealed class UiTree : IDisposable
     private void UpdateCursor()
     {
         Cursor desired = Cursor.Default;
-        Element? cur = _pressed ?? _hovered;
-        while (cur is not null)
+        if (_scrollbarDragging is null && _scrollbarHovered is null)
         {
-            if (cur.Style.Cursor is { } c)
+            Element? cur = _pressed ?? _hovered;
+            while (cur is not null)
             {
-                desired = c;
-                break;
+                if (cur.Style.Cursor is { } c)
+                {
+                    desired = c;
+                    break;
+                }
+                cur = cur.Parent;
             }
-            cur = cur.Parent;
         }
         if (desired != _activeCursor)
         {
             _activeCursor = desired;
             CursorChanged?.Invoke(desired);
         }
+    }
+
+    private void UpdateScrollbarHover(float x, float y) =>
+        SetScrollbarHovered(FindScrollbarHit(x, y));
+
+    private void SetScrollbarHovered(Element? next)
+    {
+        if (_scrollbarHovered == next) return;
+        if (_scrollbarHovered is { } prev)
+        {
+            prev.IsScrollbarHovered = false;
+            prev.MarkPaintDirty();
+        }
+        _scrollbarHovered = next;
+        if (next is not null)
+        {
+            next.IsScrollbarHovered = true;
+            next.MarkPaintDirty();
+        }
+        UpdateCursor();
+    }
+
+    private Element? FindScrollbarHit(float x, float y)
+    {
+        Element? node = (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
+        while (node is not null)
+        {
+            if (!node.IsDisabled &&
+                node.TryGetVerticalScrollbar(out Rect hitRect, out _, out _, out _, out _, out _) &&
+                ContainsPoint(hitRect, x, y))
+            {
+                return node;
+            }
+            node = node.Parent;
+        }
+        return null;
+    }
+
+    private bool TryBeginScrollbarDrag(float x, float y)
+    {
+        Element? target = FindScrollbarHit(x, y);
+        if (target is null) return false;
+        if (!target.TryGetVerticalScrollbar(out _, out Rect thumb, out _, out _, out _, out _)) return false;
+
+        _scrollbarDragging = target;
+        target.IsScrollbarDragging = true;
+        target.MarkPaintDirty();
+
+        if (y >= thumb.Y && y <= thumb.Y + thumb.H)
+        {
+            _scrollbarGrabOffset = y - thumb.Y;
+        }
+        else
+        {
+            // Clicked on the track outside the thumb: jump thumb center to pointer and allow immediate drag.
+            _scrollbarGrabOffset = thumb.H * 0.5f;
+            DragScrollbarTo(target, y);
+        }
+        UpdateCursor();
+        return true;
+    }
+
+    private void DragScrollbarTo(Element el, float pointerY)
+    {
+        if (!el.TryGetVerticalScrollbar(out _, out _, out float trackTop, out float thumbRange, out float maxScroll, out _))
+        {
+            return;
+        }
+        float desiredThumbTop = pointerY - _scrollbarGrabOffset;
+        float progress = Math.Clamp((desiredThumbTop - trackTop) / thumbRange, 0f, 1f);
+        el.SetScrollY(progress * maxScroll);
+    }
+
+    private void EndScrollbarDrag()
+    {
+        if (_scrollbarDragging is not { } prev) return;
+        prev.IsScrollbarDragging = false;
+        prev.MarkPaintDirty();
+        _scrollbarDragging = null;
+        UpdateCursor();
     }
 
     private void SetPressed(Element? next)

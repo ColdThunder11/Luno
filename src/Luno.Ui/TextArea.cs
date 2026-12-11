@@ -72,6 +72,25 @@ internal sealed class TextAreaController
             return true;
         };
 
+        el.ScrollbarMetricsProvider = () =>
+        {
+            TextLayout? tl = EnsureLayout(BuildDisplayText(out _, out _, out _));
+            (_, _, _, float innerH) = InnerBox();
+            return (tl?.Height ?? 0f, innerH, _scrollY);
+        };
+
+        el.ScrollToYHandler = nextY =>
+        {
+            TextLayout? tl = EnsureLayout(BuildDisplayText(out _, out _, out _));
+            if (tl is null) return;
+            (_, _, _, float innerH) = InnerBox();
+            float maxScroll = MathF.Max(0f, tl.Height - innerH);
+            float clamped = Math.Clamp(nextY, 0f, maxScroll);
+            if (MathF.Abs(clamped - _scrollY) < 0.01f) return;
+            _scrollY = clamped;
+            _el.MarkPaintDirty();
+        };
+
         el.BindStyle(e =>
         {
             string cur = value.Get() ?? string.Empty;

@@ -138,6 +138,10 @@ public sealed class Element
     public Action<Scene.Scene, Element, float, float>? CustomPaintHandler { get; private set; }
     public Func<Rect>? GetCaretRectHandler { get; private set; }
     internal Func<float, float, bool>? ScrollWheelHandler { get; set; }
+    internal Func<(float ContentHeight, float ViewHeight, float ScrollY)>? ScrollbarMetricsProvider { get; set; }
+    internal Action<float>? ScrollToYHandler { get; set; }
+    internal bool IsScrollbarHovered { get; set; }
+    internal bool IsScrollbarDragging { get; set; }
 
     public string TextContent
     {
@@ -436,6 +440,81 @@ public sealed class Element
         ScrollY = nextY;
         MarkLayoutDirty();
         return true;
+    }
+
+    internal bool TryGetVerticalScrollbar(
+        out Rect hitRect,
+        out Rect thumbRect,
+        out float trackTop,
+        out float thumbRange,
+        out float maxScroll,
+        out float scrollY)
+    {
+        hitRect = default;
+        thumbRect = default;
+        trackTop = 0f;
+        thumbRange = 0f;
+        maxScroll = 0f;
+        scrollY = 0f;
+
+        Rect r = LayoutRect;
+        if (r.W < 18f || r.H < 24f) return false;
+
+        float contentH;
+        float viewH;
+        if (ScrollbarMetricsProvider is { } provider)
+        {
+            (contentH, viewH, scrollY) = provider();
+        }
+        else if ((Style.Overflow ?? Luno.Ui.Overflow.Visible) == Luno.Ui.Overflow.Scroll)
+        {
+            Edges pad = Style.Padding ?? Edges.Zero;
+            float border = (Style.BorderWidth ?? 0f) * 2f;
+            viewH = MathF.Max(1f, r.H - pad.Vertical - border);
+            contentH = ScrollContentHeight;
+            scrollY = ScrollY;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (contentH <= viewH + 1f) return false;
+
+        float ratio = Math.Clamp(viewH / contentH, 0.08f, 1f);
+        float trackH = MathF.Max(12f, r.H - 8f);
+        float thumbH = Math.Min(trackH, MathF.Max(26f, trackH * ratio));
+        maxScroll = MathF.Max(1f, contentH - viewH);
+        thumbRange = MathF.Max(1f, trackH - thumbH);
+        trackTop = r.Y + 4f;
+        float progress = Math.Clamp(scrollY / maxScroll, 0f, 1f);
+        float thumbY = trackTop + thumbRange * progress;
+
+        bool active = IsScrollbarHovered || IsScrollbarDragging;
+        float thumbW = active ? 7f : 5.5f;
+        float thumbX = r.X + r.W - thumbW - 3f;
+        thumbRect = new Rect(thumbX, thumbY, thumbW, thumbH);
+
+        const float hitW = 14f;
+        hitRect = new Rect(r.X + r.W - hitW, r.Y, hitW, r.H);
+        return true;
+    }
+
+    internal void SetScrollY(float nextY)
+    {
+        if (ScrollToYHandler is { } handler)
+        {
+            handler(nextY);
+            return;
+        }
+        Edges pad = Style.Padding ?? Edges.Zero;
+        float border = (Style.BorderWidth ?? 0f) * 2f;
+        float viewH = MathF.Max(1f, LayoutRect.H - pad.Vertical - border);
+        float maxY = MathF.Max(0f, ScrollContentHeight - viewH);
+        float clamped = Math.Clamp(nextY, 0f, maxY);
+        if (MathF.Abs(clamped - ScrollY) < 0.01f) return;
+        ScrollY = clamped;
+        MarkLayoutDirty();
     }
 
     public Element FontFamily(string family) { Style.FontFamily = family; InvalidateTextCache(); MarkLayoutDirty(); return this; }

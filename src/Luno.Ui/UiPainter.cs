@@ -333,31 +333,42 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             el.CustomPaintHandler?.Invoke(scene, el, scale, opacity);
         }
 
-        // 6. Scrollbar thumb overlay for scrollable containers
-        if (hasArea && overflow == Overflow.Scroll)
+        // 6. Vertical scrollbar overlay (ScrollView, VirtualList, TextArea)
+        if (hasArea && el.TryGetVerticalScrollbar(out _, out Rect thumb, out float trackTop, out _, out _, out _))
         {
-            Edges pad = baseStyle.Padding ?? Edges.Zero;
-            float bw = baseStyle.BorderWidth ?? 0f;
-            float viewH = MathF.Max(1f, dipRect.H - pad.Vertical - bw * 2f);
-            if (el.ScrollContentHeight > viewH + 1f)
+            float tx = dipRect.X - layoutRect.X;
+            float ty = dipRect.Y - layoutRect.Y;
+            bool active = el.IsScrollbarHovered || el.IsScrollbarDragging;
+            if (active)
             {
-                float ratio = Math.Clamp(viewH / el.ScrollContentHeight, 0.1f, 1f);
-                float trackH = MathF.Max(12f, dipRect.H - 8f);
-                float thumbH = MathF.Max(22f, trackH * ratio);
-                float maxScroll = MathF.Max(1f, el.ScrollContentHeight - viewH);
-                float progress = Math.Clamp(el.ScrollY / maxScroll, 0f, 1f);
-                float thumbY = dipRect.Y + 4f + (trackH - thumbH) * progress;
-                float thumbW = 5f;
-                float thumbX = dipRect.X + dipRect.W - thumbW - 3f;
+                float trackW = thumb.W + 2f;
+                float trackX = (thumb.X + tx - 1f) * scale;
+                float trackY = (trackTop + ty) * scale;
+                float trackH = MathF.Max(12f, dipRect.H - 8f) * scale;
                 scene.Ops.Add(new Op
                 {
                     Kind = OpKind.Fill,
-                    Rect = new Rect(thumbX * scale, thumbY * scale, thumbW * scale, thumbH * scale),
-                    Radii = new Vector4(thumbW * 0.5f * scale),
-                    Color = new Color(150, 165, 195, 110),
+                    Rect = new Rect(trackX, trackY, trackW * scale, trackH),
+                    Radii = new Vector4(trackW * 0.5f * scale),
+                    Color = new Color(140, 155, 185, 38),
                     Opacity = opacity,
                 });
             }
+
+            Color thumbColor = el.IsScrollbarDragging
+                ? new Color(120, 165, 255, 225)
+                : el.IsScrollbarHovered
+                    ? new Color(165, 185, 220, 185)
+                    : new Color(150, 165, 195, 120);
+
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Fill,
+                Rect = new Rect((thumb.X + tx) * scale, (thumb.Y + ty) * scale, thumb.W * scale, thumb.H * scale),
+                Radii = new Vector4(thumb.W * 0.5f * scale),
+                Color = thumbColor,
+                Opacity = opacity,
+            });
         }
 
         if (clipped)

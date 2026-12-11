@@ -880,6 +880,51 @@ internal static class Program
             Assert.True(tree.FindByTag("row-20") is not null, "row 20 mounted after scroll");
         });
 
+        Test.Run("Scrollbar thumb drag and track click scroll both ScrollView and VirtualList", () =>
+        {
+            // 1. ScrollView scrollbar drag
+            int itemClicked = -1;
+            using (var tree = new UiTree(() =>
+                ScrollView(
+                    Enumerable.Range(0, 20)
+                        .Select(i => Button($"Row {i}", () => itemClicked = i).Height(32f))
+                        .ToArray()
+                ).Size(240f, 160f).Gap(4f).WithTag("sv")))
+            {
+                tree.Layout(240f, 160f);
+                Element sv = tree.FindByTag("sv")!;
+                float sbX = sv.LayoutRect.X + sv.LayoutRect.W - 5f;
+                // Press near top of scrollbar thumb and drag down to bottom
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = sbX, Y = sv.LayoutRect.Y + 12f, Button = 0 });
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = sbX, Y = sv.LayoutRect.Y + 145f });
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = sbX, Y = sv.LayoutRect.Y + 145f, Button = 0 });
+
+                Assert.Greater(sv.ScrollY, 300f, "ScrollView scrolled via thumb drag ");
+                Assert.Equal(-1, itemClicked, "dragging scrollbar must not click underlying button ");
+            }
+
+            // 2. VirtualList track click + drag (10,000 items!)
+            var rows = Enumerable.Range(0, 10_000).ToArray();
+            Signal<IReadOnlyList<int>> src = Reactive.Reactive.NewSignal<IReadOnlyList<int>>(rows);
+            using (var tree = new UiTree(() =>
+                VirtualList(() => src.Get(), rowHeight: 32f, (item, idx) =>
+                    Row(Label($"Item {item}")).Height(32f).WithTag($"v-{idx}")
+                ).Size(300f, 160f).WithTag("vl")))
+            {
+                tree.Paint(new Scene.Scene(), 300f, 160f, 1f);
+                tree.Paint(new Scene.Scene(), 300f, 160f, 1f);
+                Element vl = tree.FindByTag("vl")!;
+                float sbX = vl.LayoutRect.X + vl.LayoutRect.W - 5f;
+                // Click halfway down the scrollbar track -> jumps near item #5000!
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = sbX, Y = vl.LayoutRect.Y + 80f, Button = 0 });
+                tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = sbX, Y = vl.LayoutRect.Y + 80f, Button = 0 });
+                tree.Layout(300f, 160f);
+
+                Assert.Greater(vl.ScrollY, 100_000f, "VirtualList jumped deep via track click ");
+                Assert.True(tree.FindByTag("v-0") is null, "row 0 unmounted after scrollbar jump");
+            }
+        });
+
         return Test.Exit();
     }
 
