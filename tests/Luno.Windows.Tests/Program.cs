@@ -9,6 +9,7 @@ using Luno.Scene;
 using Luno.Testing;
 using Luno.Text;
 using Luno.Windows;
+using Luno.Windows.Interop;
 using Luno.Windows.Text;
 
 [assembly: SupportedOSPlatform("windows")]
@@ -203,6 +204,22 @@ internal static class Program
             {
                 clip.WriteText(previous);
             }
+        });
+
+        Test.Run("M8 Win32 struct sizes and file dialog filter buffer match x64 ABI", () =>
+        {
+            unsafe
+            {
+                if (IntPtr.Size == 8)
+                {
+                    Assert.Equal(152, sizeof(OPENFILENAMEW), "OPENFILENAMEW x64 size ");
+                    Assert.Equal(976, sizeof(NOTIFYICONDATAW), "NOTIFYICONDATAW x64 size ");
+                }
+            }
+            string filter = Win32FileDialogs.BuildFilterBuffer("PNG (*.png)|*.png|All (*.*)|*.*");
+            Assert.Equal("PNG (*.png)\0*.png\0All (*.*)\0*.*\0\0", filter, "filter double-null ");
+            using var backend = new WindowsBackend();
+            Assert.True(backend.FileDialogs is not null, "backend.FileDialogs available");
         });
 
         return Test.Exit();

@@ -19,26 +19,45 @@ public interface ISurfaceRenderer : IDisposable
     bool Render(Scene.Scene scene);
 }
 
-/// <summary>Built-in CPU surface renderer backed by <see cref="RasterRenderer"/>.</summary>
+/// <summary>Built-in CPU surface renderer backed by <see cref="RasterRenderer"/> with incremental dirty-rect updates.</summary>
 public sealed class CpuSurfaceRenderer(ISurface surface) : ISurfaceRenderer
 {
     private readonly RasterRenderer _raster = new();
+    private readonly Scene.Differ _differ = new();
     private RasterImage? _image;
 
     public string Name => "cpu (Luno.Raster)";
     public RasterImage? LastFrame => _image;
 
-    public void InvalidateSize() { }
+    public void InvalidateSize() => _differ.Invalidate();
 
     public bool Render(Scene.Scene scene)
     {
         if (scene.Width <= 0 || scene.Height <= 0) return false;
-        if (_image is null || _image.Width != scene.Width || _image.Height != scene.Height)
+        bool fresh = _image is null || _image.Width != scene.Width || _image.Height != scene.Height;
+        if (fresh)
         {
             _image = new RasterImage(scene.Width, scene.Height);
+            _differ.Invalidate();
+            _ = _differ.Diff(scene);
+            _raster.Render(_image, scene);
         }
-        _raster.Render(_image, scene);
-        surface.PresentPixels(_image.Pixels, _image.Stride, _image.Width, _image.Height);
+        else
+        {
+            (var rects, bool ok) = _differ.Diff(scene);
+            if (!ok)
+            {
+                _raster.Render(_image!, scene);
+            }
+            else if (rects.Count > 0)
+            {
+                Luno.Core.IntRect merged = rects[0];
+                for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
+                if (!merged.Empty()) _raster.Render(_image!, scene, merged);
+            }
+        }
+        _differ.Remember(scene);
+        surface.PresentPixels(_image!.Pixels, _image.Stride, _image.Width, _image.Height);
         return true;
     }
 
@@ -69,6 +88,7 @@ public sealed class UiWindowHost : WindowHandler
 
     public event Action<IWindow>? Ready;
     public event Action? FramePresented;
+    public event Action<string[]>? FilesReceived;
 
     public UiWindowHost(
         Func<Element> buildView,
@@ -106,6 +126,8 @@ public sealed class UiWindowHost : WindowHandler
         _renderer?.InvalidateSize();
         _window?.Surface?.RequestFrame();
     }
+
+    public override void FilesDropped(string[] paths) => FilesReceived?.Invoke(paths);
 
     public override void Closed()
     {

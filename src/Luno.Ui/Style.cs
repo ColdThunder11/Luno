@@ -38,6 +38,12 @@ public enum Overflow : byte
     Scroll = 2,
 }
 
+public enum PositionMode : byte
+{
+    Relative = 0,
+    Absolute = 1,
+}
+
 public readonly record struct Edges(float Top, float Right, float Bottom, float Left)
 {
     public static readonly Edges Zero = new(0f, 0f, 0f, 0f);
@@ -97,6 +103,13 @@ public sealed class Style
     public float? MaxHeight { get; set; }
     public float? FlexGrow { get; set; }
     public float? FlexShrink { get; set; }
+    public bool? FlexWrap { get; set; }
+    public PositionMode? Position { get; set; }
+    public float? Left { get; set; }
+    public float? Top { get; set; }
+    public float? Right { get; set; }
+    public float? Bottom { get; set; }
+    public int? ZIndex { get; set; }
     public Overflow? Overflow { get; set; }
     public bool? Visible { get; set; }
 
@@ -107,6 +120,7 @@ public sealed class Style
     public Color? BorderColor { get; set; }
     public CornerRadius? Radius { get; set; }
     public BoxShadow? Shadow { get; set; }
+    public float? BackdropBlur { get; set; }
     public float? Opacity { get; set; }
     public Cursor? Cursor { get; set; }
     public float? TranslateX { get; set; }
@@ -143,6 +157,13 @@ public sealed class Style
         MaxHeight = MaxHeight,
         FlexGrow = FlexGrow,
         FlexShrink = FlexShrink,
+        FlexWrap = FlexWrap,
+        Position = Position,
+        Left = Left,
+        Top = Top,
+        Right = Right,
+        Bottom = Bottom,
+        ZIndex = ZIndex,
         Overflow = Overflow,
         Visible = Visible,
         Background = Background,
@@ -151,6 +172,7 @@ public sealed class Style
         BorderColor = BorderColor,
         Radius = Radius,
         Shadow = Shadow,
+        BackdropBlur = BackdropBlur,
         Opacity = Opacity,
         Cursor = Cursor,
         TranslateX = TranslateX,
@@ -188,6 +210,13 @@ public sealed class Style
         if (overlay.MaxHeight is { } maxH) MaxHeight = maxH;
         if (overlay.FlexGrow is { } fg) FlexGrow = fg;
         if (overlay.FlexShrink is { } fs) FlexShrink = fs;
+        if (overlay.FlexWrap is { } fwWrap) FlexWrap = fwWrap;
+        if (overlay.Position is { } pos) Position = pos;
+        if (overlay.Left is { } left) Left = left;
+        if (overlay.Top is { } top) Top = top;
+        if (overlay.Right is { } right) Right = right;
+        if (overlay.Bottom is { } bottom) Bottom = bottom;
+        if (overlay.ZIndex is { } zi) ZIndex = zi;
         if (overlay.Overflow is { } ov) Overflow = ov;
         if (overlay.Visible is { } vis) Visible = vis;
         if (overlay.Background is { } bg) Background = bg;
@@ -196,6 +225,7 @@ public sealed class Style
         if (overlay.BorderColor is { } bc) BorderColor = bc;
         if (overlay.Radius is { } rad) Radius = rad;
         if (overlay.Shadow is { } sh) Shadow = sh;
+        if (overlay.BackdropBlur is { } bb) BackdropBlur = bb;
         if (overlay.Opacity is { } op) Opacity = op;
         if (overlay.Cursor is { } cur) Cursor = cur;
         if (overlay.TranslateX is { } tx) TranslateX = tx;

@@ -1,6 +1,7 @@
 // Ported from MyGo (MIT), internal/windows/win32.go: the messages, styles
 // and structures of Win32 that the backend uses.
 
+using System;
 using System.Runtime.InteropServices;
 
 namespace Luno.Windows.Interop;
@@ -26,7 +27,10 @@ internal static class Msg
     public const uint SetCursor = 0x0020;
     public const uint WindowPosChanging = 0x0046;
     public const uint NCCalcSize = 0x0083;
+    public const uint NcHitTest = 0x0084;
+    public const uint NcLButtonDown = 0x00A1;
     public const uint DisplayChange = 0x007E;
+    public const uint DropFiles = 0x0233;
     public const uint KeyDown = 0x0100;
     public const uint KeyUp = 0x0101;
     public const uint Char = 0x0102;
@@ -59,6 +63,47 @@ internal static class Msg
     public const uint AppWake = App + 2;
     public const uint AppReady = App + 4;
     public const uint AppRun = App + 10;
+    public const uint AppTray = App + 20;
+}
+
+/// <summary>WM_NCHITTEST return values.</summary>
+internal static class Ht
+{
+    public const nint Transparent = -1;
+    public const nint Client = 1;
+    public const nint Caption = 2;
+    public const nint Left = 10;
+    public const nint Right = 11;
+    public const nint Top = 12;
+    public const nint TopLeft = 13;
+    public const nint TopRight = 14;
+    public const nint Bottom = 15;
+    public const nint BottomLeft = 16;
+    public const nint BottomRight = 17;
+}
+
+internal static class Ofn
+{
+    public const uint OverwritePrompt = 0x00000002;
+    public const uint NoChangeDir = 0x00000008;
+    public const uint PathMustExist = 0x00000800;
+    public const uint FileMustExist = 0x00001000;
+    public const uint Explorer = 0x00080000;
+}
+
+internal static class Nim
+{
+    public const uint Add = 0x00000000;
+    public const uint Modify = 0x00000001;
+    public const uint Delete = 0x00000002;
+}
+
+internal static class Nif
+{
+    public const uint Message = 0x00000001;
+    public const uint Icon = 0x00000002;
+    public const uint Tip = 0x00000004;
+    public const uint Info = 0x00000010;
 }
 
 /// <summary>Window styles.</summary>
@@ -400,4 +445,54 @@ internal unsafe struct DEVMODEW
     public uint BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency;
     public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2;
     public uint PanningWidth, PanningHeight;
+}
+
+/// <summary>OPENFILENAMEW (152 bytes on x64).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct OPENFILENAMEW
+{
+    public uint StructSize;
+    public nint HwndOwner;
+    public nint HInstance;
+    public char* Filter;
+    public char* CustomFilter;
+    public uint MaxCustFilter;
+    public uint FilterIndex;
+    public char* File;
+    public uint MaxFile;
+    public char* FileTitle;
+    public uint MaxFileTitle;
+    public char* InitialDir;
+    public char* Title;
+    public uint Flags;
+    public ushort FileOffset;
+    public ushort FileExtension;
+    public char* DefExt;
+    public nint CustData;
+    public nint Hook;
+    public char* TemplateName;
+    public void* ReservedPtr;
+    public uint ReservedDword;
+    public uint FlagsEx;
+}
+
+/// <summary>NOTIFYICONDATAW (976 bytes on x64).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NOTIFYICONDATAW
+{
+    public uint Size;
+    public nint Hwnd;
+    public uint Id;
+    public uint Flags;
+    public uint CallbackMessage;
+    public nint Icon;
+    public fixed char Tip[128];
+    public uint State;
+    public uint StateMask;
+    public fixed char Info[256];
+    public uint TimeoutOrVersion;
+    public fixed char InfoTitle[64];
+    public uint InfoFlags;
+    public Guid GuidItem;
+    public nint BalloonIcon;
 }

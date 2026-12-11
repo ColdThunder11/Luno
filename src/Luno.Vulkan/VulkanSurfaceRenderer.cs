@@ -1,7 +1,9 @@
 // Windowed Vulkan surface renderer: pairs Win32Swapchain (with a single
 // persistent offscreen backing image) with VulkanScenePass and a 2-slot frame ring.
 
+using Luno.Core;
 using Luno.Platform;
+using Luno.Scene;
 using Luno.Vulkan.Interop;
 using Luno.Vulkan.Memory;
 using Luno.Vulkan.Swapchain;
@@ -17,6 +19,7 @@ public sealed unsafe class VulkanSurfaceRenderer : IDisposable
     private readonly DeviceAllocator _allocator;
     private readonly Win32Swapchain _swapchain;
     private readonly VulkanScenePass _pass;
+    private readonly Differ _differ = new();
     private readonly FrameSlot[] _slots = new FrameSlot[RingSize];
     private int _slotIndex;
     private bool _disposed;
@@ -67,7 +70,11 @@ public sealed unsafe class VulkanSurfaceRenderer : IDisposable
     }
 
     /// <summary>Marks the swapchain as needing resize/recreation on the next frame.</summary>
-    public void InvalidateSize() => _swapchain.NeedsRecreate = true;
+    public void InvalidateSize()
+    {
+        _swapchain.NeedsRecreate = true;
+        _differ.Invalidate();
+    }
 
     /// <summary>Renders <paramref name="scene"/> into the single persistent backing image and presents it via the swapchain.
     /// Returns false if the surface is minimized (0x0) or skipped for recreation.</summary>
@@ -110,7 +117,37 @@ public sealed unsafe class VulkanSurfaceRenderer : IDisposable
         };
         Loader.Check("vkBeginCommandBuffer", _device.Functions.BeginCommandBuffer(slot.CommandBuffer, &beginInfo));
 
-        _pass.RecordScene(slot, _swapchain.Backing, scene);
+        IntRect? damage = null;
+        bool skipRecord = false;
+        if (!_swapchain.BackingValid)
+        {
+            _differ.Invalidate();
+            _ = _differ.Diff(scene);
+        }
+        else
+        {
+            (List<IntRect> rects, bool ok) = _differ.Diff(scene);
+            if (ok)
+            {
+                if (rects.Count == 0)
+                {
+                    skipRecord = true;
+                }
+                else
+                {
+                    IntRect merged = rects[0];
+                    for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
+                    if (merged.Empty()) skipRecord = true;
+                    else damage = merged;
+                }
+            }
+        }
+
+        if (!skipRecord)
+        {
+            _pass.RecordScene(slot, _swapchain.Backing, scene, damage);
+        }
+        _differ.Remember(scene);
         _swapchain.BackingValid = true;
         _swapchain.RecordCopyBackingToSwapchain(slot.CommandBuffer, imageIndex);
 

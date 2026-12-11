@@ -479,6 +479,14 @@ internal sealed unsafe class Surface : ISurface
                 // The surface paints itself whole: erasing would flash.
                 result = 1;
                 return true;
+            case Msg.NcHitTest:
+                if (_window.IsFrameless && _window.IsResizable && !_window.IsMaximized &&
+                    _window.HitTestFramelessBorder(lParam) != Ht.Client)
+                {
+                    result = Ht.Transparent;
+                    return true;
+                }
+                break;
             case Msg.Size:
                 Send(SurfaceEventKind.Resize);
                 // Draw at once, so the content follows the window while it is resized.

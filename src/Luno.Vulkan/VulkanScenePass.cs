@@ -85,10 +85,13 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
     private readonly Dictionary<ulong, CachedTexture> _textures = [];
     private readonly List<Image> _pendingUploads = [];
-    private readonly Dictionary<(uint Format, bool Hole), nint> _pipelines = [];
+    private readonly Dictionary<(uint Format, bool Hole, bool Dual), nint> _pipelines = [];
+    private readonly Dictionary<(uint Format, bool IsBlur), nint> _passPipelines = [];
 
     private CachedAtlas _maskAtlas;
     private CachedAtlas _colorAtlas;
+    private GpuImage? _blurA;
+    private GpuImage? _blurB;
 
     private nint _sampler;
     private GpuImage? _emptyImage;
@@ -97,9 +100,28 @@ internal sealed unsafe class VulkanScenePass : IDisposable
     private nint _set1Layout;
     private nint _set2Layout;
     private nint _pipelineLayout;
+    private nint _passSetLayout;
+    private nint _passPipelineLayout;
     private nint _vertexModule;
     private nint _fragmentModule;
+    private nint _fragmentDualModule;
+    private nint _passVertexModule;
+    private nint _downModule;
+    private nint _blurModule;
     private bool _disposed;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PassPushConstants
+    {
+        public int OriginX, OriginY;
+        public int LimitX, LimitY;
+        public int ShiftX, ShiftY;
+        public int DirX, DirY;
+        public int Down;
+        public int Radius;
+        public float Sigma;
+        public int Mode;
+    }
 
     public VulkanScenePass(SharedDevice device, DeviceAllocator allocator)
     {
@@ -161,8 +183,9 @@ internal sealed unsafe class VulkanScenePass : IDisposable
     }
 
     /// <summary>Records drawing <paramref name="scene"/> into <paramref name="target"/> onto <paramref name="slot"/>'s command buffer.
-    /// The caller must have begun <paramref name="slot"/>.CommandBuffer before calling.</summary>
-    public void RecordScene(FrameSlot slot, GpuImage target, Scene.Scene scene)
+    /// When <paramref name="damage"/> is a strict non-empty sub-rect of <paramref name="target"/>, preserves the target outside
+    /// <paramref name="damage"/> and only clears &amp; draws batches intersecting <paramref name="damage"/>.</summary>
+    public void RecordScene(FrameSlot slot, GpuImage target, Scene.Scene scene, IntRect? damage = null)
     {
         EnsureEmptyImageInitialized(slot.CommandBuffer);
 
@@ -207,52 +230,41 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             _emptyImage!.View,
             stopsBuf, stopsOff, stopsRange);
 
-        target.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.Color);
+        var fullScissor = new Scissor(0, 0, target.Width, target.Height);
+        Scissor clipScissor = fullScissor;
+        bool partialDamage = false;
+        if (damage is { } dmg)
+        {
+            Scissor d = new Scissor(dmg.Min.X, dmg.Min.Y, dmg.Max.X, dmg.Max.Y).Intersect(fullScissor);
+            if (d.IsEmpty)
+            {
+                return;
+            }
+            if (d != fullScissor)
+            {
+                clipScissor = d;
+                partialDamage = true;
+            }
+        }
 
         Vector4 clearPremul = active.Clear.Premul(1f);
-        var colorAttachment = new RenderingAttachmentInfo
-        {
-            SType = Vk.StructureType.RenderingAttachmentInfo,
-            View = target.View,
-            Layout = Vk.ImageLayout.Color,
-            LoadOp = Vk.AttachmentOp.Clear,
-            StoreOp = Vk.AttachmentOp.Store,
-            Clear = new ClearColorValue { R = clearPremul.X, G = clearPremul.Y, B = clearPremul.Z, A = clearPremul.W },
-        };
-        var renderInfo = new RenderingInfo
-        {
-            SType = Vk.StructureType.RenderingInfo,
-            Area = new Rect2D { X = 0, Y = 0, Width = (uint)target.Width, Height = (uint)target.Height },
-            LayerCount = 1,
-            ColorCount = 1,
-            Colors = &colorAttachment,
-        };
+        var clearVal = new ClearColorValue { R = clearPremul.X, G = clearPremul.Y, B = clearPremul.Z, A = clearPremul.W };
 
-        _device.Functions.CmdBeginRendering(slot.CommandBuffer, &renderInfo);
+        BeginMainPass(slot.CommandBuffer, target, set0, loadExisting: partialDamage, clearVal);
+        if (partialDamage)
+        {
+            var clearAtt = new ClearAttachment { Aspect = Vk.ImageAspectColor, Attachment = 0, Color = clearVal };
+            var clearRect = new ClearRect
+            {
+                Rect = new Rect2D { X = clipScissor.Left, Y = clipScissor.Top, Width = (uint)clipScissor.Width, Height = (uint)clipScissor.Height },
+                BaseLayer = 0,
+                Layers = 1,
+            };
+            _device.Functions.CmdClearAttachments(slot.CommandBuffer, 1, &clearAtt, 1, &clearRect);
+        }
+
         if (!batches.IsEmpty)
         {
-            var viewport = new Viewport
-            {
-                X = 0,
-                Y = 0,
-                Width = target.Width,
-                Height = target.Height,
-                MinDepth = 0,
-                MaxDepth = 1,
-            };
-            _device.Functions.CmdSetViewport(slot.CommandBuffer, 0, 1, &viewport);
-
-            var globals = new Vector4(target.Width, target.Height, 0f, 0f);
-            _device.Functions.CmdPushConstants(
-                slot.CommandBuffer,
-                _pipelineLayout,
-                Vk.ShaderStage.Vertex | Vk.ShaderStage.Fragment,
-                0,
-                16,
-                &globals);
-
-            _device.Functions.CmdBindDescriptorSets(slot.CommandBuffer, Vk.PipelineBindPointGraphics, _pipelineLayout, 0, 1, &set0, 0, null);
-
             nint boundPipeline = 0;
             nint defaultSet2 = 0;
             for (int i = 0; i < batches.Length; i++)
@@ -263,23 +275,34 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                     continue;
                 }
 
-                nint pipe = GetOrCreatePipeline(target.Format, batch.Hole);
+                Scissor sc = batch.Scissor.Intersect(clipScissor);
+                if (sc.IsEmpty)
+                {
+                    continue;
+                }
+
+                nint imageView = batch.Image;
+                if (batch.Class == BatchClass.BackdropBlur)
+                {
+                    _device.Functions.CmdEndRendering(slot.CommandBuffer);
+                    imageView = RunBackdropBlurPasses(slot, target, batch.Backdrop);
+                    BeginMainPass(slot.CommandBuffer, target, set0, loadExisting: true, clearVal);
+                    boundPipeline = 0;
+                }
+
+                bool useDual = batch.Class == BatchClass.Subpixel && _device.Dual && _fragmentDualModule != 0;
+                nint pipe = GetOrCreatePipeline(target.Format, batch.Hole, useDual);
                 if (pipe != boundPipeline)
                 {
                     _device.Functions.CmdBindPipeline(slot.CommandBuffer, Vk.PipelineBindPointGraphics, pipe);
                     boundPipeline = pipe;
                 }
 
-                Scissor sc = batch.Scissor.Intersect(new Scissor(0, 0, target.Width, target.Height));
-                if (sc.IsEmpty)
-                {
-                    continue;
-                }
                 var vkScissor = new Rect2D { X = sc.Left, Y = sc.Top, Width = (uint)sc.Width, Height = (uint)sc.Height };
                 _device.Functions.CmdSetScissor(slot.CommandBuffer, 0, 1, &vkScissor);
 
                 nint set2;
-                if (batch.Image == 0)
+                if (imageView == 0)
                 {
                     if (defaultSet2 == 0)
                     {
@@ -291,13 +314,153 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                 else
                 {
                     set2 = AllocateDescriptorSet(slot.DescriptorPool, _set2Layout);
-                    WriteSet2(set2, batch.Image);
+                    WriteSet2(set2, imageView);
                 }
 
                 _device.Functions.CmdBindDescriptorSets(slot.CommandBuffer, Vk.PipelineBindPointGraphics, _pipelineLayout, 2, 1, &set2, 0, null);
                 _device.Functions.CmdDraw(slot.CommandBuffer, 4, (uint)batch.Count, 0, (uint)batch.Start);
             }
         }
+        _device.Functions.CmdEndRendering(slot.CommandBuffer);
+    }
+
+    private void BeginMainPass(nint cb, GpuImage target, nint set0, bool loadExisting, ClearColorValue clearVal)
+    {
+        target.Transition(_device.Functions, cb, Vk.ImageLayout.Color);
+        var colorAttachment = new RenderingAttachmentInfo
+        {
+            SType = Vk.StructureType.RenderingAttachmentInfo,
+            View = target.View,
+            Layout = Vk.ImageLayout.Color,
+            LoadOp = loadExisting ? Vk.AttachmentOp.Load : Vk.AttachmentOp.Clear,
+            StoreOp = Vk.AttachmentOp.Store,
+            Clear = clearVal,
+        };
+        var renderInfo = new RenderingInfo
+        {
+            SType = Vk.StructureType.RenderingInfo,
+            Area = new Rect2D { X = 0, Y = 0, Width = (uint)target.Width, Height = (uint)target.Height },
+            LayerCount = 1,
+            ColorCount = 1,
+            Colors = &colorAttachment,
+        };
+        _device.Functions.CmdBeginRendering(cb, &renderInfo);
+
+        var viewport = new Viewport
+        {
+            X = 0,
+            Y = 0,
+            Width = target.Width,
+            Height = target.Height,
+            MinDepth = 0,
+            MaxDepth = 1,
+        };
+        _device.Functions.CmdSetViewport(cb, 0, 1, &viewport);
+
+        var globals = new Vector4(target.Width, target.Height, 0f, 0f);
+        _device.Functions.CmdPushConstants(cb, _pipelineLayout, Vk.ShaderStage.Vertex | Vk.ShaderStage.Fragment, 0, 16, &globals);
+        _device.Functions.CmdBindDescriptorSets(cb, Vk.PipelineBindPointGraphics, _pipelineLayout, 0, 1, &set0, 0, null);
+    }
+
+    private nint RunBackdropBlurPasses(FrameSlot slot, GpuImage target, BackdropSpec spec)
+    {
+        if (_blurA is null || _blurA.Width != spec.TexWidth || _blurA.Height != spec.TexHeight || _blurA.Format != target.Format)
+        {
+            if (_blurA is not null) slot.DeferDestroy(_blurA);
+            if (_blurB is not null) slot.DeferDestroy(_blurB);
+            const uint usage = Vk.ImageUsage.Color | Vk.ImageUsage.Sampled;
+            _blurA = _allocator.CreateImage(spec.TexWidth, spec.TexHeight, target.Format, usage);
+            _blurB = _allocator.CreateImage(spec.TexWidth, spec.TexHeight, target.Format, usage);
+        }
+
+        // Pass 1: Downsample target -> _blurA
+        target.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        var downPc = new PassPushConstants
+        {
+            OriginX = spec.OriginX,
+            OriginY = spec.OriginY,
+            LimitX = spec.LimitX,
+            LimitY = spec.LimitY,
+            Down = spec.Down,
+        };
+        RunPass(slot, target.View, _blurA, isBlur: false, in downPc);
+
+        // Pass 2: Horizontal blur _blurA -> _blurB
+        _blurA.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        var blurH = new PassPushConstants
+        {
+            LimitX = spec.TexWidth - 1,
+            LimitY = spec.TexHeight - 1,
+            DirX = 1,
+            DirY = 0,
+            Radius = spec.Radius,
+            Sigma = spec.Sigma,
+        };
+        RunPass(slot, _blurA.View, _blurB!, isBlur: true, in blurH);
+
+        // Pass 3: Vertical blur _blurB -> _blurA
+        _blurB!.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        var blurV = new PassPushConstants
+        {
+            LimitX = spec.TexWidth - 1,
+            LimitY = spec.TexHeight - 1,
+            DirX = 0,
+            DirY = 1,
+            Radius = spec.Radius,
+            Sigma = spec.Sigma,
+        };
+        RunPass(slot, _blurB.View, _blurA, isBlur: true, in blurV);
+
+        _blurA.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        return _blurA.View;
+    }
+
+    private void RunPass(FrameSlot slot, nint srcView, GpuImage dst, bool isBlur, in PassPushConstants pc)
+    {
+        dst.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.Color);
+        var att = new RenderingAttachmentInfo
+        {
+            SType = Vk.StructureType.RenderingAttachmentInfo,
+            View = dst.View,
+            Layout = Vk.ImageLayout.Color,
+            LoadOp = Vk.AttachmentOp.DontCare,
+            StoreOp = Vk.AttachmentOp.Store,
+        };
+        var ri = new RenderingInfo
+        {
+            SType = Vk.StructureType.RenderingInfo,
+            Area = new Rect2D { X = 0, Y = 0, Width = (uint)dst.Width, Height = (uint)dst.Height },
+            LayerCount = 1,
+            ColorCount = 1,
+            Colors = &att,
+        };
+        _device.Functions.CmdBeginRendering(slot.CommandBuffer, &ri);
+
+        nint pipe = GetOrCreatePassPipeline(dst.Format, isBlur);
+        _device.Functions.CmdBindPipeline(slot.CommandBuffer, Vk.PipelineBindPointGraphics, pipe);
+
+        var vp = new Viewport { X = 0, Y = 0, Width = dst.Width, Height = dst.Height, MinDepth = 0, MaxDepth = 1 };
+        var sc = new Rect2D { X = 0, Y = 0, Width = (uint)dst.Width, Height = (uint)dst.Height };
+        _device.Functions.CmdSetViewport(slot.CommandBuffer, 0, 1, &vp);
+        _device.Functions.CmdSetScissor(slot.CommandBuffer, 0, 1, &sc);
+
+        nint set = AllocateDescriptorSet(slot.DescriptorPool, _passSetLayout);
+        var imgInfo = new DescriptorImageInfo { Sampler = _sampler, View = srcView, Layout = Vk.ImageLayout.ShaderRead };
+        var write = new WriteDescriptorSet
+        {
+            SType = Vk.StructureType.WriteDescriptorSet,
+            Set = set,
+            Binding = 0,
+            Count = 1,
+            DescriptorType = Vk.DescriptorType.CombinedImageSampler,
+            Image = &imgInfo,
+        };
+        _device.Functions.UpdateDescriptorSets(_device.Handle, 1, &write, 0, null);
+        _device.Functions.CmdBindDescriptorSets(slot.CommandBuffer, Vk.PipelineBindPointGraphics, _passPipelineLayout, 0, 1, &set, 0, null);
+
+        PassPushConstants pcCopy = pc;
+        _device.Functions.CmdPushConstants(slot.CommandBuffer, _passPipelineLayout, Vk.ShaderStage.Vertex | Vk.ShaderStage.Fragment, 0, (uint)sizeof(PassPushConstants), &pcCopy);
+        _device.Functions.CmdDraw(slot.CommandBuffer, 4, 1, 0, 0);
         _device.Functions.CmdEndRendering(slot.CommandBuffer);
     }
 
@@ -466,6 +629,41 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
         _vertexModule = CreateShaderModule(BuiltinShaders.Vertex);
         _fragmentModule = CreateShaderModule(BuiltinShaders.Fragment);
+        if (_device.Dual)
+        {
+            _fragmentDualModule = CreateShaderModule(BuiltinShaders.FragmentDual);
+        }
+        _passVertexModule = CreateShaderModule(BuiltinShaders.PassVertex);
+        _downModule = CreateShaderModule(BuiltinShaders.Down);
+        _blurModule = CreateShaderModule(BuiltinShaders.Blur);
+
+        DescriptorSetLayoutBinding passBind = new()
+        {
+            Binding = 0,
+            DescriptorType = Vk.DescriptorType.CombinedImageSampler,
+            Count = 1,
+            Stages = Vk.ShaderStage.Fragment,
+        };
+        _passSetLayout = CreateDescriptorSetLayout(&passBind, 1);
+
+        var passPush = new PushConstantRange
+        {
+            Stages = Vk.ShaderStage.Vertex | Vk.ShaderStage.Fragment,
+            Offset = 0,
+            Size = (uint)sizeof(PassPushConstants),
+        };
+        nint passSet = _passSetLayout;
+        var passPlInfo = new PipelineLayoutCreateInfo
+        {
+            SType = Vk.StructureType.PipelineLayoutCreateInfo,
+            SetCount = 1,
+            Sets = &passSet,
+            RangeCount = 1,
+            Ranges = &passPush,
+        };
+        nint passPl = 0;
+        Loader.Check("vkCreatePipelineLayout(pass)", _device.Functions.CreatePipelineLayout(_device.Handle, &passPlInfo, null, &passPl));
+        _passPipelineLayout = passPl;
     }
 
     private nint CreateDescriptorSetLayout(DescriptorSetLayoutBinding* bindings, uint count)
@@ -497,9 +695,9 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         }
     }
 
-    private nint GetOrCreatePipeline(uint format, bool hole)
+    private nint GetOrCreatePipeline(uint format, bool hole, bool dual)
     {
-        var key = (format, hole);
+        var key = (format, hole, dual);
         if (_pipelines.TryGetValue(key, out nint existing))
         {
             return existing;
@@ -520,7 +718,7 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             {
                 SType = Vk.StructureType.PipelineShaderStageCreateInfo,
                 Stage = Vk.ShaderStage.Fragment,
-                Module = _fragmentModule,
+                Module = dual && _fragmentDualModule != 0 ? _fragmentDualModule : _fragmentModule,
                 Name = mainPtr,
             };
 
@@ -550,9 +748,9 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             {
                 Enable = 1,
                 SrcColor = hole ? Vk.Blend.Zero : Vk.Blend.One,
-                DstColor = Vk.Blend.OneMinusSrcAlpha,
+                DstColor = dual ? Vk.Blend.OneMinusSrc1Color : Vk.Blend.OneMinusSrcAlpha,
                 SrcAlpha = hole ? Vk.Blend.Zero : Vk.Blend.One,
-                DstAlpha = Vk.Blend.OneMinusSrcAlpha,
+                DstAlpha = dual ? Vk.Blend.OneMinusSrc1Alpha : Vk.Blend.OneMinusSrcAlpha,
                 WriteMask = Vk.ColorComponentAll,
             };
             var colorBlend = new PipelineColorBlendStateCreateInfo
@@ -592,6 +790,99 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             nint pipe = 0;
             Loader.Check("vkCreateGraphicsPipelines", _device.Functions.CreateGraphicsPipelines(_device.Handle, 0, 1, &gpInfo, null, &pipe));
             _pipelines[key] = pipe;
+            return pipe;
+        }
+    }
+
+    private nint GetOrCreatePassPipeline(uint format, bool isBlur)
+    {
+        var key = (format, isBlur);
+        if (_passPipelines.TryGetValue(key, out nint existing))
+        {
+            return existing;
+        }
+        ReadOnlySpan<byte> entryName = "main\0"u8;
+        fixed (byte* mainPtr = entryName)
+        {
+            PipelineShaderStageCreateInfo* stages = stackalloc PipelineShaderStageCreateInfo[2];
+            stages[0] = new PipelineShaderStageCreateInfo
+            {
+                SType = Vk.StructureType.PipelineShaderStageCreateInfo,
+                Stage = Vk.ShaderStage.Vertex,
+                Module = _passVertexModule,
+                Name = mainPtr,
+            };
+            stages[1] = new PipelineShaderStageCreateInfo
+            {
+                SType = Vk.StructureType.PipelineShaderStageCreateInfo,
+                Stage = Vk.ShaderStage.Fragment,
+                Module = isBlur ? _blurModule : _downModule,
+                Name = mainPtr,
+            };
+            var vertexInput = new PipelineVertexInputStateCreateInfo { SType = Vk.StructureType.PipelineVertexInputStateCreateInfo };
+            var inputAssembly = new PipelineInputAssemblyStateCreateInfo
+            {
+                SType = Vk.StructureType.PipelineInputAssemblyStateCreateInfo,
+                Topology = Vk.Topology.TriangleStrip,
+            };
+            var viewportState = new PipelineViewportStateCreateInfo
+            {
+                SType = Vk.StructureType.PipelineViewportStateCreateInfo,
+                ViewportCount = 1,
+                ScissorCount = 1,
+            };
+            var rasterizer = new PipelineRasterizationStateCreateInfo
+            {
+                SType = Vk.StructureType.PipelineRasterizationStateCreateInfo,
+                LineWidth = 1f,
+            };
+            var multisample = new PipelineMultisampleStateCreateInfo
+            {
+                SType = Vk.StructureType.PipelineMultisampleStateCreateInfo,
+                Samples = Vk.SampleCount1,
+            };
+            var blendAttachment = new PipelineColorBlendAttachmentState
+            {
+                Enable = 0,
+                WriteMask = Vk.ColorComponentAll,
+            };
+            var colorBlend = new PipelineColorBlendStateCreateInfo
+            {
+                SType = Vk.StructureType.PipelineColorBlendStateCreateInfo,
+                AttachmentCount = 1,
+                Attachments = &blendAttachment,
+            };
+            uint* dynStates = stackalloc uint[2] { Vk.DynamicState.Viewport, Vk.DynamicState.Scissor };
+            var dynamicState = new PipelineDynamicStateCreateInfo
+            {
+                SType = Vk.StructureType.PipelineDynamicStateCreateInfo,
+                Count = 2,
+                States = dynStates,
+            };
+            var rendering = new PipelineRenderingCreateInfo
+            {
+                SType = Vk.StructureType.PipelineRenderingCreateInfo,
+                ColorCount = 1,
+                ColorFormats = &format,
+            };
+            var gpInfo = new GraphicsPipelineCreateInfo
+            {
+                SType = Vk.StructureType.GraphicsPipelineCreateInfo,
+                Next = &rendering,
+                StageCount = 2,
+                Stages = stages,
+                VertexInput = &vertexInput,
+                InputAssembly = &inputAssembly,
+                Viewport = &viewportState,
+                Rasterization = &rasterizer,
+                Multisample = &multisample,
+                ColorBlend = &colorBlend,
+                Dynamic = &dynamicState,
+                Layout = _passPipelineLayout,
+            };
+            nint pipe = 0;
+            Loader.Check("vkCreateGraphicsPipelines(pass)", _device.Functions.CreateGraphicsPipelines(_device.Handle, 0, 1, &gpInfo, null, &pipe));
+            _passPipelines[key] = pipe;
             return pipe;
         }
     }
@@ -656,6 +947,12 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         }
         _pipelines.Clear();
 
+        foreach (nint pipe in _passPipelines.Values)
+        {
+            if (pipe != 0) _device.Functions.DestroyPipeline(_device.Handle, pipe, null);
+        }
+        _passPipelines.Clear();
+
         foreach (CachedTexture tex in _textures.Values)
         {
             _allocator.DestroyImage(tex.Image);
@@ -664,11 +961,21 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
         _allocator.DestroyImage(_maskAtlas.Image);
         _allocator.DestroyImage(_colorAtlas.Image);
+        _allocator.DestroyImage(_blurA);
+        _allocator.DestroyImage(_blurB);
+        _blurA = null;
+        _blurB = null;
         _maskAtlas = default;
         _colorAtlas = default;
 
         if (_vertexModule != 0) _device.Functions.DestroyShaderModule(_device.Handle, _vertexModule, null);
         if (_fragmentModule != 0) _device.Functions.DestroyShaderModule(_device.Handle, _fragmentModule, null);
+        if (_fragmentDualModule != 0) _device.Functions.DestroyShaderModule(_device.Handle, _fragmentDualModule, null);
+        if (_passVertexModule != 0) _device.Functions.DestroyShaderModule(_device.Handle, _passVertexModule, null);
+        if (_downModule != 0) _device.Functions.DestroyShaderModule(_device.Handle, _downModule, null);
+        if (_blurModule != 0) _device.Functions.DestroyShaderModule(_device.Handle, _blurModule, null);
+        if (_passPipelineLayout != 0) _device.Functions.DestroyPipelineLayout(_device.Handle, _passPipelineLayout, null);
+        if (_passSetLayout != 0) _device.Functions.DestroyDescriptorSetLayout(_device.Handle, _passSetLayout, null);
         if (_pipelineLayout != 0) _device.Functions.DestroyPipelineLayout(_device.Handle, _pipelineLayout, null);
         if (_set0Layout != 0) _device.Functions.DestroyDescriptorSetLayout(_device.Handle, _set0Layout, null);
         if (_set1Layout != 0) _device.Functions.DestroyDescriptorSetLayout(_device.Handle, _set1Layout, null);

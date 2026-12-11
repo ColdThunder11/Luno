@@ -187,6 +187,82 @@ internal static class Program
             Assert.Equal((byte)'D', png[^5], "IEND ");
         });
 
+        Test.Run("PngDecoder round-trips PngEncoder output with exact RGBA pixels", () =>
+        {
+            const int w = 24, h = 18;
+            byte[] src = new byte[w * h * 4];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int off = (y * w + x) * 4;
+                    src[off] = (byte)((x + y) * 5);       // R
+                    src[off + 1] = (byte)(y * 13);        // G
+                    src[off + 2] = (byte)(x * 10);        // B
+                    src[off + 3] = (byte)(120 + (x * 5)); // A
+                }
+            }
+
+            byte[] png = PngEncoder.EncodeRgba(w, h, src);
+            Image decoded = PngDecoder.Decode(png);
+            Assert.Equal(w, decoded.W, "decoded width ");
+            Assert.Equal(h, decoded.H, "decoded height ");
+            Assert.EqualBytes(src, decoded.Pix!, "decoded RGBA ");
+        });
+
+        Test.Run("BackdropBlur blurs underlying pixels inside rounded rect and leaves outside intact", () =>
+        {
+            var scene = new Scene.Scene { Width = 80, Height = 60, Clear = new Color(20, 30, 40, 255) };
+            // Left half bright red, right half bright blue
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 40, 60), Color = new Color(240, 40, 40, 255) });
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(40, 0, 40, 60), Color = new Color(40, 80, 240, 255) });
+            scene.Effects.Add(new EffectOp
+            {
+                Effect = Effect.BackdropBlur,
+                Blur = 10f,
+            });
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Effect,
+                Rect = new Rect(16, 12, 48, 36),
+                Radii = new Vector4(8),
+                Start = 0,
+            });
+
+            var img = new RasterImage(80, 60);
+            new RasterRenderer().Render(img, scene);
+
+            // Outside blur rect stays sharp red / blue.
+            AssertPixel(img, 4, 4, 240, 40, 40, 255, "outside left");
+            AssertPixel(img, 75, 55, 40, 80, 240, 255, "outside right");
+            // Seam at x=40 inside blur rect is blended between red & blue!
+            int midOff = 30 * img.Stride + 40 * 4;
+            byte midB = img.Pixels[midOff];
+            byte midR = img.Pixels[midOff + 2];
+            Assert.True(midR > 90 && midR < 200, $"blurred seam R expected 90..200, got {midR}");
+            Assert.True(midB > 90 && midB < 200, $"blurred seam B expected 90..200, got {midB}");
+        });
+
+        Test.Run("Incremental dirty-rect repaint matches full render byte-for-byte", () =>
+        {
+            var s1 = new Scene.Scene { Width = 96, Height = 64, Clear = new Color(245, 247, 250, 255) };
+            s1.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(8, 8, 30, 20), Color = new Color(30, 120, 240, 255) });
+            s1.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(50, 20, 32, 24), Color = new Color(220, 70, 90, 255) });
+
+            var s2 = new Scene.Scene { Width = 96, Height = 64, Clear = new Color(245, 247, 250, 255) };
+            s2.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(8, 8, 30, 20), Color = new Color(30, 120, 240, 255) });
+            s2.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(50, 20, 32, 24), Color = new Color(40, 190, 110, 255) });
+
+            var rr = new RasterRenderer();
+            var inc = new RasterImage(96, 64);
+            var full = new RasterImage(96, 64);
+            rr.Render(inc, s1);
+            rr.Render(inc, s2, new IntRect(new IntPoint(48, 18), new IntPoint(84, 46)));
+            rr.Render(full, s2);
+
+            Assert.EqualBytes(full.Pixels, inc.Pixels, "incremental vs full ");
+        });
+
         return Test.Exit();
     }
 

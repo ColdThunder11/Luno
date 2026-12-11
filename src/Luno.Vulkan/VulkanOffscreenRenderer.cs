@@ -2,6 +2,7 @@
 // R8G8B8A8_UNORM image and reads back premultiplied RGBA8888 pixels for
 // pixel-by-pixel comparison against Luno.Raster and automated tests.
 
+using Luno.Core;
 using Luno.Vulkan.Interop;
 using Luno.Vulkan.Memory;
 
@@ -51,8 +52,9 @@ public sealed unsafe class VulkanOffscreenRenderer : IDisposable
         }
     }
 
-    /// <summary>Renders <paramref name="scene"/> offscreen and returns tightly packed premultiplied RGBA8888 bytes.</summary>
-    public byte[] RenderToPremulRgba(Scene.Scene scene)
+    /// <summary>Renders <paramref name="scene"/> offscreen and returns tightly packed premultiplied RGBA8888 bytes.
+    /// Pass <paramref name="damage"/> to perform an incremental dirty-rect update on top of the previous offscreen frame.</summary>
+    public byte[] RenderToPremulRgba(Scene.Scene scene, IntRect? damage = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int width = scene.Width;
@@ -78,7 +80,7 @@ public sealed unsafe class VulkanOffscreenRenderer : IDisposable
         };
         Loader.Check("vkBeginCommandBuffer", _device.Functions.BeginCommandBuffer(_slot.CommandBuffer, &beginInfo));
 
-        _pass.RecordScene(_slot, _target!, scene);
+        _pass.RecordScene(_slot, _target!, scene, damage);
 
         // Copy rendered offscreen image to cached host-visible readback buffer.
         _target!.Transition(_device.Functions, _slot.CommandBuffer, Vk.ImageLayout.TransferSrc);
@@ -108,7 +110,7 @@ public sealed unsafe class VulkanOffscreenRenderer : IDisposable
         {
             _device.WaitIdle();
             _allocator.DestroyImage(_target);
-            _target = _allocator.CreateImage(width, height, Vk.Format.R8G8B8A8Unorm, Vk.ImageUsage.Color | Vk.ImageUsage.TransferSrc);
+            _target = _allocator.CreateImage(width, height, Vk.Format.R8G8B8A8Unorm, Vk.ImageUsage.Color | Vk.ImageUsage.TransferSrc | Vk.ImageUsage.Sampled);
         }
         ulong need = (ulong)width * (ulong)height * 4;
         if (_readback is null || _readback.Size < need)

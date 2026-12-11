@@ -76,4 +76,10 @@ public interface IBackend
 
     /// <summary>The system clipboard.</summary>
     IClipboard Clipboard { get; }
+
+    /// <summary>Native file open/save dialogs.</summary>
+    IFileDialogs FileDialogs { get; }
+
+    /// <summary>Creates a system tray notification icon.</summary>
+    ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null);
 }

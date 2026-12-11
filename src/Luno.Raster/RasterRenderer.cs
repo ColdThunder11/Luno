@@ -19,10 +19,13 @@ public sealed class RasterRenderer
     /// <summary>Band execution policy; replace with <see cref="SingleThreadExecutor.Instance"/> for single-threaded platforms (e.g. WebAssembly).</summary>
     public IRasterExecutor Executor { get; set; } = ParallelBandExecutor.Instance;
 
-    /// <summary>Renders <paramref name="scene"/> into <paramref name="target"/> (resized if needed).</summary>
-    public void Render(RasterImage target, Scene.Scene scene)
+    /// <summary>Renders <paramref name="scene"/> into <paramref name="target"/> (resized if needed).
+    /// When <paramref name="damage"/> is specified and the target already holds the previous frame,
+    /// only pixels inside <paramref name="damage"/> are cleared and redrawn.</summary>
+    public void Render(RasterImage target, Scene.Scene scene, IntRect? damage = null)
     {
-        if (target.Width != scene.Width || target.Height != scene.Height)
+        bool resized = target.Width != scene.Width || target.Height != scene.Height;
+        if (resized)
         {
             target.Resize(scene.Width, scene.Height);
         }
@@ -37,25 +40,85 @@ public sealed class RasterRenderer
         Scene.Scene active = _folder.Fold(scene);
 
         // Restore any released image pixels once before parallel bands read them.
+        bool hasBackdropEffect = false;
         foreach (Op op in active.Ops)
         {
             if (op.Kind == OpKind.Image && op.Image != null)
             {
                 op.Image.Pixels();
             }
+            else if (op.Kind == OpKind.Effect)
+            {
+                hasBackdropEffect = true;
+            }
         }
 
         int width = target.Width;
         int height = target.Height;
-        int bandCount = (height + BandRows - 1) / BandRows;
-        IRasterExecutor exec = width * height < 64 * 1024 ? SingleThreadExecutor.Instance : Executor;
-
-        exec.RunBands(bandCount, band =>
+        int rx0 = 0, ry0 = 0, rx1 = width, ry1 = height;
+        if (!resized && damage is { } dmg)
         {
-            int y0 = band * BandRows;
-            int y1 = Math.Min(height, y0 + BandRows);
-            RenderBand(target, active, 0, y0, width, y1);
-        });
+            rx0 = Math.Clamp(dmg.Min.X, 0, width);
+            ry0 = Math.Clamp(dmg.Min.Y, 0, height);
+            rx1 = Math.Clamp(dmg.Max.X, rx0, width);
+            ry1 = Math.Clamp(dmg.Max.Y, ry0, height);
+            if (rx0 >= rx1 || ry0 >= ry1)
+            {
+                return;
+            }
+        }
+
+        if (!hasBackdropEffect)
+        {
+            int regH = ry1 - ry0;
+            int bandCount = (regH + BandRows - 1) / BandRows;
+            IRasterExecutor exec = (rx1 - rx0) * regH < 64 * 1024 ? SingleThreadExecutor.Instance : Executor;
+
+            exec.RunBands(bandCount, band =>
+            {
+                int y0 = ry0 + band * BandRows;
+                int y1 = Math.Min(ry1, y0 + BandRows);
+                RenderBand(target, active, rx0, y0, rx1, y1, 0, active.Ops.Count, clear: true);
+            });
+            return;
+        }
+
+        // Scenes with backdrop effects execute sequentially in segments separated by each backdrop effect,
+        // so the blur always reads the complete pixels rendered behind it.
+        ClearBand(target, active.Clear, rx0, ry0, rx1, ry1);
+        var clipStack = new List<ActiveClip>(8);
+        ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(active.Ops);
+        for (int i = 0; i < ops.Length; i++)
+        {
+            ref readonly Op op = ref ops[i];
+            switch (op.Kind)
+            {
+                case OpKind.PushClip:
+                    PushClip(active, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+                case OpKind.PopClip:
+                    if (clipStack.Count > 0) clipStack.RemoveAt(clipStack.Count - 1);
+                    break;
+                case OpKind.Fill:
+                    DrawFill(target, active, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+                case OpKind.Shadow:
+                    DrawShadow(target, active, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+                case OpKind.Glyphs:
+                    DrawGlyphs(target, active, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+                case OpKind.Image:
+                    DrawImage(target, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+                case OpKind.Hole:
+                    DrawHole(target, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+                case OpKind.Effect:
+                    DrawBackdropBlur(target, active, clipStack, in op, rx0, ry0, rx1, ry1);
+                    break;
+            }
+        }
     }
 
     private void RenderCanvas(Image canvas)
@@ -70,13 +133,16 @@ public sealed class RasterRenderer
         canvas.PixVersion = canvas.Version();
     }
 
-    private static void RenderBand(RasterImage target, Scene.Scene scene, int bandX0, int bandY0, int bandX1, int bandY1)
+    private static void RenderBand(RasterImage target, Scene.Scene scene, int bandX0, int bandY0, int bandX1, int bandY1, int startOp, int endOp, bool clear)
     {
-        ClearBand(target, scene.Clear, bandX0, bandY0, bandX1, bandY1);
+        if (clear)
+        {
+            ClearBand(target, scene.Clear, bandX0, bandY0, bandX1, bandY1);
+        }
 
         var clipStack = new List<ActiveClip>(8);
         ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(scene.Ops);
-        for (int i = 0; i < ops.Length; i++)
+        for (int i = startOp; i < endOp; i++)
         {
             ref readonly Op op = ref ops[i];
             switch (op.Kind)
@@ -105,6 +171,146 @@ public sealed class RasterRenderer
                 case OpKind.Hole:
                     DrawHole(target, clipStack, in op, bandX0, bandY0, bandX1, bandY1);
                     break;
+            }
+        }
+    }
+
+    /// <summary>Executes exact 3-pass (box-downsample + separable Gaussian H/V) backdrop blur matching shader.glsl.</summary>
+    private static void DrawBackdropBlur(RasterImage target, Scene.Scene scene, List<ActiveClip> clips, in Op op, int bx0, int by0, int bx1, int by1)
+    {
+        if (op.Rect.Empty() || op.Start < 0 || op.Start >= scene.Effects.Count) return;
+        EffectOp eop = scene.Effects[op.Start];
+        if (eop.Effect?.Backdrop != true || eop.Blur <= 0.1f) return;
+
+        int frameW = target.Width, frameH = target.Height;
+        int down = eop.Blur >= 12f ? 2 : 1;
+        float sigma = MathF.Max(0.5f, (eop.Blur * 0.5f) / down);
+        int radius = Math.Clamp((int)MathF.Ceiling(3f * sigma), 1, 24);
+        int pad = radius * down + down;
+
+        int originX = Math.Clamp((int)MathF.Floor(op.Rect.X) - pad, 0, Math.Max(0, frameW - 1));
+        int originY = Math.Clamp((int)MathF.Floor(op.Rect.Y) - pad, 0, Math.Max(0, frameH - 1));
+        int endX = Math.Clamp((int)MathF.Ceiling(op.Rect.X + op.Rect.W) + pad, originX + 1, Math.Max(originX + 1, frameW));
+        int endY = Math.Clamp((int)MathF.Ceiling(op.Rect.Y + op.Rect.H) + pad, originY + 1, Math.Max(originY + 1, frameH));
+        int texW = Math.Max(1, (endX - originX + down - 1) / down);
+        int texH = Math.Max(1, (endY - originY + down - 1) / down);
+
+        byte[] srcPix = target.Pixels;
+        int srcStride = target.Stride;
+
+        // Pass 1: Box downsample (matching shader.glsl DOWN)
+        var bufA = new Vector4[texW * texH];
+        float invDown2 = 1f / (down * down);
+        for (int ty = 0; ty < texH; ty++)
+        {
+            int sy0 = originY + ty * down;
+            for (int tx = 0; tx < texW; tx++)
+            {
+                int sx0 = originX + tx * down;
+                Vector4 sum = Vector4.Zero;
+                for (int dy = 0; dy < down; dy++)
+                {
+                    int py = Math.Min(sy0 + dy, frameH - 1);
+                    int row = py * srcStride;
+                    for (int dx = 0; dx < down; dx++)
+                    {
+                        int px = Math.Min(sx0 + dx, frameW - 1);
+                        int off = row + px * 4;
+                        sum += new Vector4(srcPix[off + 2], srcPix[off + 1], srcPix[off], srcPix[off + 3]) * (1f / 255f);
+                    }
+                }
+                bufA[ty * texW + tx] = sum * invDown2;
+            }
+        }
+
+        // Precompute exact Gaussian kernel weights (matching shader.glsl BLUR)
+        Span<float> weights = stackalloc float[radius * 2 + 1];
+        float wSum = 0f;
+        float inv2Sig2 = 1f / (2f * sigma * sigma);
+        for (int o = -radius; o <= radius; o++)
+        {
+            float w = MathF.Exp(-(o * o) * inv2Sig2);
+            weights[o + radius] = w;
+            wSum += w;
+        }
+        float invWSum = 1f / wSum;
+        for (int i = 0; i < weights.Length; i++) weights[i] *= invWSum;
+
+        // Pass 2: Horizontal blur
+        var bufB = new Vector4[texW * texH];
+        for (int ty = 0; ty < texH; ty++)
+        {
+            int row = ty * texW;
+            for (int tx = 0; tx < texW; tx++)
+            {
+                Vector4 c = Vector4.Zero;
+                for (int o = -radius; o <= radius; o++)
+                {
+                    int qx = Math.Clamp(tx + o, 0, texW - 1);
+                    c += bufA[row + qx] * weights[o + radius];
+                }
+                bufB[row + tx] = c;
+            }
+        }
+
+        // Pass 3: Vertical blur
+        for (int ty = 0; ty < texH; ty++)
+        {
+            int row = ty * texW;
+            for (int tx = 0; tx < texW; tx++)
+            {
+                Vector4 c = Vector4.Zero;
+                for (int o = -radius; o <= radius; o++)
+                {
+                    int qy = Math.Clamp(ty + o, 0, texH - 1);
+                    c += bufB[qy * texW + tx] * weights[o + radius];
+                }
+                bufA[row + tx] = c;
+            }
+        }
+
+        // Composite blurred backdrop onto target masked by rounded-rect SDF and clip stack
+        int x0 = Math.Max(bx0, (int)MathF.Floor(op.Rect.X) - 1);
+        int y0 = Math.Max(by0, (int)MathF.Floor(op.Rect.Y) - 1);
+        int x1 = Math.Min(bx1, (int)MathF.Ceiling(op.Rect.X + op.Rect.W) + 1);
+        int y1 = Math.Min(by1, (int)MathF.Ceiling(op.Rect.Y + op.Rect.H) + 1);
+        if (x0 >= x1 || y0 >= y1) return;
+
+        Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
+        float opAlpha = op.Opacity == 0f ? 1f : Math.Clamp(op.Opacity, 0f, 1f);
+        float invDown = 1f / down;
+
+        Affine identity = default;
+        for (int y = y0; y < y1; y++)
+        {
+            float py = y + 0.5f;
+            float v = (py - originY) * invDown - 0.5f;
+            int iv0 = (int)MathF.Floor(v);
+            float fy = v - iv0;
+            int cy0 = Math.Clamp(iv0, 0, texH - 1);
+            int cy1 = Math.Clamp(iv0 + 1, 0, texH - 1);
+            int rowOff = y * srcStride;
+
+            for (int x = x0; x < x1; x++)
+            {
+                float px = x + 0.5f;
+                float cov = SdfMath.LocalCoverage(px, py, px, py, op.Rect, radii, false, in identity);
+                if (cov <= 0f) continue;
+                float clipCov = EvalClips(clips, px, py);
+                cov *= clipCov * opAlpha;
+                if (cov <= 0f) continue;
+
+                float u = (px - originX) * invDown - 0.5f;
+                int iu0 = (int)MathF.Floor(u);
+                float fx = u - iu0;
+                int cx0 = Math.Clamp(iu0, 0, texW - 1);
+                int cx1 = Math.Clamp(iu0 + 1, 0, texW - 1);
+
+                Vector4 top = Vector4.Lerp(bufA[cy0 * texW + cx0], bufA[cy0 * texW + cx1], fx);
+                Vector4 bot = Vector4.Lerp(bufA[cy1 * texW + cx0], bufA[cy1 * texW + cx1], fx);
+                Vector4 sampled = Vector4.Lerp(top, bot, fy);
+
+                BlendOver(srcPix, rowOff + x * 4, sampled * cov);
             }
         }
     }

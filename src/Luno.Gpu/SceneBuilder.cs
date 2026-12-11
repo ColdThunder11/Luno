@@ -71,6 +71,9 @@ public sealed class SceneBuilder
                 case OpKind.Hole:
                     AddHole(in op);
                     break;
+                case OpKind.Effect:
+                    AddEffect(active, in op);
+                    break;
             }
         }
 
@@ -299,6 +302,56 @@ public sealed class SceneBuilder
         AppendInstance(inst, imageHandle: 0, hole: true, op.Transform);
     }
 
+    private void AddEffect(Scene.Scene scene, in Op op)
+    {
+        if (op.Rect.Empty() || op.Start < 0 || op.Start >= scene.Effects.Count)
+        {
+            return;
+        }
+        EffectOp eop = scene.Effects[op.Start];
+        if (eop.Effect?.Backdrop != true || eop.Blur <= 0.1f || scene.Width <= 0 || scene.Height <= 0)
+        {
+            return;
+        }
+
+        ClipEntry clip = _clipStack[^1];
+        if (clip.Scissor.IsEmpty) return;
+
+        BackdropSpec spec = BackdropSpec.Compute(op.Rect, eop.Blur, scene.Width, scene.Height);
+        float bw = spec.TexWidth * spec.Down;
+        float bh = spec.TexHeight * spec.Down;
+        float u0 = (op.Rect.X - spec.OriginX) / bw;
+        float v0 = (op.Rect.Y - spec.OriginY) / bh;
+        float u1 = (op.Rect.X + op.Rect.W - spec.OriginX) / bw;
+        float v1 = (op.Rect.Y + op.Rect.H - spec.OriginY) / bh;
+
+        var inst = new GpuInstance
+        {
+            Rect = ToVec4(op.Rect),
+            Radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous),
+            Color = Vector4.One,
+            Uv = new Vector4(u0, v0, u1, v1),
+            Params = new Vector4(4f, 0f, 0f, EffectiveOpacity(op.Opacity)),
+            Transform0 = new Vector4(1f, 0f, 0f, 0f),
+            Transform1 = new Vector4(0f, 1f, 0f, 0f),
+            Transform2 = Vector4.Zero,
+            Clip = ToVec4(clip.Rect),
+            ClipRadii = clip.Radii,
+        };
+
+        int index = Instances.Count;
+        Instances.Add(inst);
+        Batches.Add(new Batch
+        {
+            Start = index,
+            Count = 1,
+            Scissor = clip.Scissor,
+            Class = BatchClass.BackdropBlur,
+            Continuous = op.Continuous,
+            Backdrop = spec,
+        });
+    }
+
     private Vector4 PackStops(Scene.Scene scene, in Op op)
     {
         int start = op.Stops.X;
@@ -370,6 +423,9 @@ public sealed class SceneBuilder
                 && last.Hole == hole
                 && !hole
                 && last.ClipMask == 0
+                && last.Class != BatchClass.BackdropBlur
+                && cls != BatchClass.BackdropBlur
+                && (last.Class == BatchClass.Subpixel) == (cls == BatchClass.Subpixel)
                 && !(imageHandle != 0 && last.Image != 0 && last.Image != imageHandle);
             if (canMerge)
             {

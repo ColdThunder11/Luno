@@ -38,12 +38,19 @@ public sealed class UiTree : IDisposable
 
     public Signal<Theme> Theme { get; }
     public Element Root { get; }
+    /// <summary>Viewport-sized layer painted above <see cref="Root"/> for dialogs, menus, tooltips, and toasts.</summary>
+    public Element OverlayRoot { get; }
     public IClipboard Clipboard { get; set; }
     public Element? Focused => _focused;
     public FrameClock Clock { get; } = new();
     public bool ReduceMotion { get; set; }
     public bool HasActiveAnimations => Clock.HasActiveAnimations;
     public double? NextWakeDelaySeconds => Clock.NextWakeDelaySeconds;
+    public float ViewportWidth => _laidWidth > 0f ? _laidWidth : 0f;
+    public float ViewportHeight => _laidHeight > 0f ? _laidHeight : 0f;
+
+    /// <summary>Optional handler invoked on right-click (Button 1) when an element or app wants to show a context menu.</summary>
+    public event Action<Element?, float, float>? SecondaryClick;
 
     internal TextSystem TextSystem => _textSystem;
 
@@ -96,6 +103,8 @@ public sealed class UiTree : IDisposable
 
         Root = root ?? throw new InvalidOperationException("View builder must return a non-null root Element.");
         Root.AttachToTree(this);
+        OverlayRoot = new Element(ElementKind.Box);
+        OverlayRoot.AttachToTree(this);
 
         // Repaint whenever the theme signal switches.
         _rootOwner.Run(() =>
@@ -212,7 +221,9 @@ public sealed class UiTree : IDisposable
     {
         if (widthDip <= 0f || heightDip <= 0f) return;
         bool resized = MathF.Abs(widthDip - _laidWidth) > 0.01f || MathF.Abs(heightDip - _laidHeight) > 0.01f;
-        if (!resized && (Root.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) == 0)
+        bool rootDirty = (Root.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) != 0;
+        bool overlayDirty = (OverlayRoot.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) != 0;
+        if (!resized && !rootDirty && !overlayDirty)
         {
             return;
         }
@@ -220,7 +231,14 @@ public sealed class UiTree : IDisposable
         _laidHeight = heightDip;
         Theme t = Theme.Peek();
         InheritedText rootText = InheritedText.Default with { Color = t.Text };
-        _layout.Layout(Root, widthDip, heightDip, rootText);
+        if (resized || rootDirty)
+        {
+            _layout.Layout(Root, widthDip, heightDip, rootText);
+        }
+        if (resized || overlayDirty || OverlayRoot.Children.Count > 0)
+        {
+            _layout.Layout(OverlayRoot, widthDip, heightDip, rootText);
+        }
         if (_hasPointer)
         {
             UpdateHover(_pointerX, _pointerY);
@@ -239,7 +257,7 @@ public sealed class UiTree : IDisposable
         Layout(widthDip, heightDip);
         Theme t = Theme.Peek();
         InheritedText rootText = InheritedText.Default with { Color = t.Text };
-        _painter.Paint(scene, Root, widthDip, heightDip, scale, t.WindowBackground, rootText);
+        _painter.Paint(scene, Root, OverlayRoot, widthDip, heightDip, scale, t.WindowBackground, rootText);
         _needsFrame = false;
         SyncTextInputState();
     }
@@ -284,6 +302,11 @@ public sealed class UiTree : IDisposable
                         SyncTextInputState();
                         return pe.Handled;
                     }
+                }
+                else if (e.Button == 1)
+                {
+                    SecondaryClick?.Invoke(_hovered, _pointerX, _pointerY);
+                    return true;
                 }
                 return false;
 
@@ -418,9 +441,13 @@ public sealed class UiTree : IDisposable
 
     private bool HandleScroll(float x, float y, float dx, float dy)
     {
-        Element? node = HitTestAny(Root, x, y);
+        Element? node = (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
         while (node is not null)
         {
+            if (node.ScrollWheelHandler is { } custom && custom(dx, dy))
+            {
+                return true;
+            }
             if ((node.Style.Overflow ?? Overflow.Visible) == Overflow.Scroll && node.ScrollBy(dx, dy))
             {
                 return true;
@@ -430,8 +457,8 @@ public sealed class UiTree : IDisposable
         return false;
     }
 
-    /// <summary>Finds the first element in the tree with matching <see cref="Element.Tag"/>.</summary>
-    public Element? FindByTag(string tag) => FindByTag(Root, tag);
+    /// <summary>Finds the first element in the tree (including overlays) with matching <see cref="Element.Tag"/>.</summary>
+    public Element? FindByTag(string tag) => FindByTag(OverlayRoot, tag) ?? FindByTag(Root, tag);
 
     private static Element? FindByTag(Element node, string tag)
     {
@@ -444,12 +471,13 @@ public sealed class UiTree : IDisposable
         return null;
     }
 
-    /// <summary>Hit-tests front-to-back and returns the topmost interactive element at (x, y) DIPs.</summary>
-    public Element? HitTest(float x, float y) => HitTestNode(Root, x, y);
+    /// <summary>Hit-tests front-to-back (overlays first, respecting ZIndex) and returns the topmost interactive element at (x, y) DIPs.</summary>
+    public Element? HitTest(float x, float y) =>
+        (OverlayRoot.Children.Count > 0 ? HitTestNode(OverlayRoot, x, y) : null) ?? HitTestNode(Root, x, y);
 
     private static Element? HitTestNode(Element node, float x, float y)
     {
-        if (!node.IsVisible) return null;
+        if (!node.IsVisible || node.IsExiting) return null;
         bool inside = ContainsPoint(node.LayoutRect, x, y);
         Overflow ov = node.Style.Overflow ?? Overflow.Visible;
         if (ov is Overflow.Hidden or Overflow.Scroll && !inside)
@@ -457,11 +485,26 @@ public sealed class UiTree : IDisposable
             return null;
         }
 
-        // Front-to-back: later children paint on top of earlier ones.
-        for (int i = node.Children.Count - 1; i >= 0; i--)
+        // Front-to-back respecting ZIndex.
+        if (node.Children.Count > 0)
         {
-            Element? hit = HitTestNode(node.Children[i], x, y);
-            if (hit is not null) return hit;
+            if (!UiPainter.HasCustomZIndex(node.Children))
+            {
+                for (int i = node.Children.Count - 1; i >= 0; i--)
+                {
+                    Element? hit = HitTestNode(node.Children[i], x, y);
+                    if (hit is not null) return hit;
+                }
+            }
+            else
+            {
+                int[] order = UiPainter.SortedChildOrder(node.Children);
+                for (int i = order.Length - 1; i >= 0; i--)
+                {
+                    Element? hit = HitTestNode(node.Children[order[i]], x, y);
+                    if (hit is not null) return hit;
+                }
+            }
         }
 
         if (inside && node.IsInteractive)
@@ -473,7 +516,7 @@ public sealed class UiTree : IDisposable
 
     private static Element? HitTestAny(Element node, float x, float y)
     {
-        if (!node.IsVisible) return null;
+        if (!node.IsVisible || node.IsExiting) return null;
         bool inside = ContainsPoint(node.LayoutRect, x, y);
         Overflow ov = node.Style.Overflow ?? Overflow.Visible;
         if (ov is Overflow.Hidden or Overflow.Scroll && !inside)
@@ -501,7 +544,7 @@ public sealed class UiTree : IDisposable
 
     private static void CollectFocusable(Element node, List<Element> list)
     {
-        if (!node.IsVisible || node.IsDisabled) return;
+        if (!node.IsVisible || node.IsDisabled || node.IsExiting) return;
         if (node.IsFocusable) list.Add(node);
         for (int i = 0; i < node.Children.Count; i++)
         {
@@ -593,6 +636,7 @@ public sealed class UiTree : IDisposable
     {
         Clock.WakeRequested -= NotifyDirty;
         Clock.Clear();
+        OverlayRoot.DetachFromTree();
         Root.DetachFromTree();
         _rootOwner.Dispose();
         if (_ownsTextSystem)

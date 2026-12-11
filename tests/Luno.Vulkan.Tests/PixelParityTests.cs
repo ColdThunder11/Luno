@@ -25,9 +25,12 @@ internal static class PixelParityTests
         VerifyParity(gpu, cpu, "outer & inset shadows", BuildShadowsScene());
         VerifyParity(gpu, cpu, "images & mask/color glyphs", BuildImagesAndGlyphsScene());
         VerifyParity(gpu, cpu, "nested clips, transforms & hole", BuildClipsAndTransformsScene());
+        VerifyParity(gpu, cpu, "frosted glass backdrop blur", BuildBackdropBlurScene());
+        VerifyIncrementalDirtyRectParity(gpu, cpu);
         if (OperatingSystem.IsWindows())
         {
-            VerifyMixedTextParity(gpu, cpu);
+            VerifyMixedTextParity(gpu, cpu, subpixel: false);
+            VerifyMixedTextParity(gpu, cpu, subpixel: true);
         }
     }
 
@@ -322,7 +325,92 @@ internal static class PixelParityTests
         return s;
     }
 
-    private static void VerifyMixedTextParity(VulkanOffscreenRenderer gpu, RasterRenderer cpu)
+    private static Scene.Scene BuildBackdropBlurScene()
+    {
+        var s = new Scene.Scene { Width = 280, Height = 192, Clear = new Color(18, 22, 34, 255) };
+        // Colorful striped background shapes behind the frosted glass panel
+        s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(16, 16, 110, 160), Radii = new Vector4(18), Color = new Color(56, 132, 245, 255) });
+        s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(140, 20, 120, 74), Radii = new Vector4(16), Color = new Color(242, 92, 138, 255) });
+        s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(134, 108, 126, 66), Radii = new Vector4(16), Color = new Color(64, 212, 152, 255) });
+
+        // Frosted glass panel centered over the colorful shapes
+        var glassRect = new Rect(44, 44, 192, 104);
+        s.Effects.Add(new EffectOp { Effect = Effect.BackdropBlur, Blur = 14f });
+        s.Ops.Add(new Op
+        {
+            Kind = OpKind.Effect,
+            Rect = glassRect,
+            Radii = new Vector4(20),
+            Continuous = true,
+            Start = 0,
+            Opacity = 1f,
+        });
+        s.Ops.Add(new Op
+        {
+            Kind = OpKind.Fill,
+            Rect = glassRect,
+            Radii = new Vector4(20),
+            Continuous = true,
+            Color = new Color(255, 255, 255, 42),
+            Border = new Vector4(1.5f),
+            BorderColor = new Color(255, 255, 255, 110),
+        });
+        return s;
+    }
+
+    private static void VerifyIncrementalDirtyRectParity(VulkanOffscreenRenderer gpu, RasterRenderer cpu)
+    {
+        Scene.Scene MakeFrame(float pillX)
+        {
+            var s = new Scene.Scene { Width = 400, Height = 300, Clear = new Color(18, 22, 32, 255) };
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(12, 12, 376, 276), Radii = new Vector4(16), Color = new Color(34, 42, 60, 255) });
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(pillX, 40, 36, 28), Radii = new Vector4(8), Color = new Color(92, 160, 255, 255) });
+            return s;
+        }
+
+        var differ = new Differ();
+        Scene.Scene frame1 = MakeFrame(30f);
+        Scene.Scene frame2 = MakeFrame(84f);
+        _ = differ.Diff(frame1);
+        differ.Remember(frame1);
+        (var rects, bool ok) = differ.Diff(frame2);
+        Assert.True(ok && rects.Count > 0, "differ detected partial damage");
+        IntRect merged = rects[0];
+        for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
+
+        // Vulkan incremental (frame1 -> frame2 with damage) vs fresh full frame2
+        _ = gpu.RenderToPremulRgba(frame1);
+        byte[] gpuInc = gpu.RenderToPremulRgba(frame2, merged);
+        byte[] gpuFull = gpu.RenderToPremulRgba(frame2);
+        int gpuMax = MaxDiff(gpuInc, gpuFull);
+
+        // CPU incremental vs fresh full frame2
+        var cpuImg = new RasterImage(400, 300);
+        cpu.Render(cpuImg, frame1);
+        cpu.Render(cpuImg, frame2, merged);
+        byte[] cpuInc = cpuImg.ToPremulRgba();
+        var cpuFresh = new RasterImage(400, 300);
+        cpu.Render(cpuFresh, frame2);
+        byte[] cpuFull = cpuFresh.ToPremulRgba();
+        int cpuMax = MaxDiff(cpuInc, cpuFull);
+
+        Console.WriteLine($"  parity [incremental dirty-rect {merged}]: gpuMaxDiff={gpuMax}/255, cpuMaxDiff={cpuMax}/255");
+        Assert.Equal(0, gpuMax, "Vulkan incremental == full frame ");
+        Assert.Equal(0, cpuMax, "CPU incremental == full frame ");
+    }
+
+    private static int MaxDiff(byte[] a, byte[] b)
+    {
+        int max = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            int d = Math.Abs(a[i] - b[i]);
+            if (d > max) max = d;
+        }
+        return max;
+    }
+
+    private static void VerifyMixedTextParity(VulkanOffscreenRenderer gpu, RasterRenderer cpu, bool subpixel)
     {
         if (!OperatingSystem.IsWindows()) return;
         using var dw = new DirectWriteEngine();
@@ -348,7 +436,7 @@ internal static class PixelParityTests
 
         var titleStyle = new TextStyle("system-ui", 22f, FontWeight.SemiBold);
         TextLayout title = ts.Layout("Luno 桌面 UI 框架", in titleStyle, maxWidth: 356f);
-        ts.Paint(s, title, 32f, 30f, scale: 1f, new Color(245, 248, 255, 255));
+        ts.Paint(s, title, 32f, 30f, scale: 1f, new Color(245, 248, 255, 255), allowSubpixel: subpixel);
 
         string body = "DirectWrite 中英文混排测试 · 2026 — Vulkan 与 CPU (Luno.Raster) 逐像素一致渲染！";
         var bodyStyle = new TextStyle("system-ui", 14f, FontWeight.Regular, LineHeight: 22f);
@@ -358,13 +446,13 @@ internal static class PixelParityTests
             new TextSpan(End: body.Length, Color: new Color(205, 215, 232, 255)),
         };
         TextLayout bodyLayout = ts.Layout(body, in bodyStyle, maxWidth: 356f, spans: spans);
-        ts.Paint(s, bodyLayout, 32f, 68f, scale: 1f, new Color(205, 215, 232, 255));
+        ts.Paint(s, bodyLayout, 32f, 68f, scale: 1f, new Color(205, 215, 232, 255), allowSubpixel: subpixel);
 
         var monoStyle = new TextStyle("monospace", 13f, FontWeight.Regular);
         TextLayout code = ts.Layout("scale=1.0x | glyphs=" + s.Glyphs.Count, in monoStyle, maxWidth: 356f);
-        ts.Paint(s, code, 32f, 140f, scale: 1f, new Color(130, 225, 175, 255));
+        ts.Paint(s, code, 32f, 140f, scale: 1f, new Color(130, 225, 175, 255), allowSubpixel: subpixel);
 
         Assert.Greater(s.Glyphs.Count, 30, "mixed text glyph count ");
-        VerifyParity(gpu, cpu, "DirectWrite mixed CJK + English text", s);
+        VerifyParity(gpu, cpu, subpixel ? "DirectWrite ClearType subpixel dual-source" : "DirectWrite mixed CJK + English text", s);
     }
 }

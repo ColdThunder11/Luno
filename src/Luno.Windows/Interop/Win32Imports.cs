@@ -62,6 +62,9 @@ internal static unsafe partial class Win32
     internal static partial int PostMessageW(nint hwnd, uint msg, nuint wParam, nint lParam);
 
     [LibraryImport("user32.dll")]
+    internal static partial nint SendMessageW(nint hwnd, uint msg, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
     internal static partial void PostQuitMessage(int code);
 
     [LibraryImport("user32.dll")]
@@ -258,6 +261,24 @@ internal static unsafe partial class Win32
 
     [LibraryImport("shcore.dll")]
     internal static partial int GetDpiForMonitor(nint monitor, int type, uint* dpiX, uint* dpiY);
+
+    [LibraryImport("shell32.dll")]
+    internal static partial void DragAcceptFiles(nint hwnd, int accept);
+
+    [LibraryImport("shell32.dll")]
+    internal static partial uint DragQueryFileW(nint hDrop, uint iFile, char* file, uint cch);
+
+    [LibraryImport("shell32.dll")]
+    internal static partial void DragFinish(nint hDrop);
+
+    [LibraryImport("shell32.dll")]
+    internal static partial int Shell_NotifyIconW(uint message, NOTIFYICONDATAW* data);
+
+    [LibraryImport("comdlg32.dll")]
+    internal static partial int GetOpenFileNameW(OPENFILENAMEW* ofn);
+
+    [LibraryImport("comdlg32.dll")]
+    internal static partial int GetSaveFileNameW(OPENFILENAMEW* ofn);
 
     [LibraryImport("user32.dll")]
     private static partial nint GetSystemMenu(nint hwnd, int revert);

@@ -6,7 +6,7 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 ## 约束
 
 - .NET 10，兼容 NativeAOT。
-- 桌面渲染后端只有 Vulkan 和 CPU 渲染器；M6 的 WebAssembly 另配 WebGL2 后端。
+- 桌面渲染后端只有 Vulkan 和 CPU 渲染器（专注原生桌面，不含 Web/WebAssembly 目标）。
 - 不用任何第三方绑定库，Win32、COM、Vulkan 的绑定全部手写。
 - 文本走系统引擎（Windows 上是 DirectWrite），绑定同样手写。
 - 除图形后端和系统文本引擎外，其余全部自研。
@@ -38,7 +38,7 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 
 依赖方向自上而下：`Luno.Ui` 只引用接口和算法库，不引用任何平台实现；
 `Luno.Gpu` 只引用 `Luno.Core` 和 `Luno.Scene`，不反向引用 `Luno.Raster`；
-`Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 通过构建条件在桌面端接入 `Luno.Windows`，为非 Windows 与 WebAssembly 平台保留可替换性。
+`Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 通过构建条件在桌面端接入 `Luno.Windows`，为后续扩展其它桌面平台保留可替换性。
 
 移植时先用 .NET 标准库，没有替代的才自己写，细则见 [PORTING.md](PORTING.md)。
 
@@ -72,13 +72,12 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 ### 平台抽象
 
 照 MyGo 的做法：一个必需接口加若干可选能力接口，表面层很薄
-（取原生句柄、请求帧、提交像素、输入法状态）。
+（取原生句柄、请求帧、提交像素、输入法状态、剪贴板、文件对话框、系统托盘）。
 
-为了以后能接上浏览器（WebAssembly），从现在起守住三条约束：
+架构约束：
 
-1. 平台接口不假设阻塞式消息循环。帧靠 `RequestFrame` 请求、靠事件回调交付，
-   不提供「嵌套等待」这类需要阻塞的调用；`App.Run` 不在返回时无条件释放后端，由阻塞式后端自行在事件循环结束时释放。
-2. CPU 渲染器的线程池做成可替换，留一个单线程实现。
+1. 帧靠 `RequestFrame` 按需请求、靠事件回调交付，静止时 0 帧开销；`App.Run` 在事件循环结束时由阻塞式后端自行释放。
+2. CPU 渲染器的线程池做成可替换（保留单线程和多线程分带执行器）。
 3. 渲染后端通过工厂注册，`Luno.Ui` 里不写死 Vulkan。
 
 ## 里程碑
@@ -90,19 +89,10 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | M2 | 显示列表（`Luno.Scene`）、实例与批次构建（`Luno.Gpu`）、CPU 渲染器（`Luno.Raster`）与 Vulkan 正式渲染管线 | 统一 `Scene` 驱动圆角矩形/阴影/渐变/图片，CPU 出图可保存成 PNG，与 Vulkan 逐像素对比通过 | 完成 |
 | M3 | 文本系统与 DirectWrite 引擎 | 中英文混排显示正确 | 完成 |
 | M4 | 信号（`Luno.Reactive`）、元素树、布局、基础控件 | 计数器示例可交互 | 完成 |
-| M5 | 输入法、键盘、剪贴板、DPI | 文本框能用中文输入法输入 | 完成 |
-| M6 | WebAssembly：浏览器平台层、WebGL2 后端、Canvas 2D 文本引擎 | 同一个示例应用能在浏览器里跑 | 未开始 |
-
-推进原则：在 M1（交换链与着色器工具链）和 M2（CPU/GPU 逐像素对齐）彻底打通之前，
-不再提前并行移植 M3/M4 的其它上层模块；CSS grid、列表、菜单、动画放在 M5 之后。
-
-## WebAssembly 平台的要点
-
-浏览器里没有 Vulkan，GPU 路径要另写 WebGL2 后端：实例数据改走顶点属性，
-着色器照 MyGo 的 `internal/gpu/gl/shader.glsl` 移植。文本用 Canvas 2D，
-按字素簇测量，画到离屏 canvas 再读回像素放进图集；断行和双向算法要自己带。
-浏览器上的 .NET 走 Mono 的 WebAssembly 运行时，和桌面的 NativeAOT 不是同一条工具链，
-但编码规则一致。
+| M5 | 输入法、键盘、剪贴板、DPI、文本框与核心动画系统 | 文本框支持中文输入法、剪贴板、光标闪烁与弹簧动画 | 完成 |
+| M6 | 浮层体系、富控件、布局扩展与退场动画（`Dialog`/`Select`/`Menu`/`Tooltip`/`Toast`、`TextArea`、可选文本、`Image`/PNG 解码、`Canvas`、`FlexWrap`/`Absolute`/`ZIndex`、`VirtualList`、Exit 过渡） | 复杂桌面交互与万级虚拟列表无头单测与实机验证通过 | 完成 |
+| M7 | 渲染与画质深化（`Scene.Differ` 脏矩形局部重绘、Vulkan ClearType 亚像素双源混合、`OpKind.Effect` 背景毛玻璃/后处理） | 局部重绘与整帧逐像素一致，毛玻璃 CPU vs Vulkan 对比通过 | 完成 |
+| M8 | Windows 桌面集成（文件拖拽、原生文件对话框、无边框标题栏拖动与缩放、系统托盘）与全功能 `Luno.Example` | 全套测试与 NativeAOT 实机验证通过 | 完成 |
 
 ## 验证方式
 
@@ -150,7 +140,7 @@ M0 里没做、排到后面里程碑的：
 - `Luno.Reactive` 已完成，77 项测试全过。
 - `Luno.Scene` 已完成，53 项测试全过；已清理 `Metal`/`HLSL` 等非目标后端残留。
 - 补齐 `Luno.Windows.Tests`（4 项 DPI 单测通过），修复 `App.Run` 非阻塞生命周期释放、`Surface._bgBrush` GDI 句柄释放、`Luno.Gpu` 对 `Luno.Raster` 的反向依赖，以及 `Luno` 对 `Luno.Windows` 的条件引用。
-- M1–M5 桌面端核心能力已全部收尾并补齐与 MyGo 核心 UI 功能的差距；下一步进入 M6（WebAssembly：浏览器平台层、WebGL2 后端与 Canvas 2D 文本引擎）。
+- 桌面端 M0–M8 里程碑已全部完成（已移除 WebAssembly 计划目标），零第三方绑定库依赖，全套测试与 NativeAOT 验证通过。
 
 ### M1
 
@@ -242,3 +232,25 @@ M0 里没做、排到后面里程碑的：
 
 - 全部 8 套测试 **193 项全过**（`tools/verify/test.ps1`，0 警告 0 错误）。
 - `Luno.Example` NativeAOT（`win-x64`，单文件 **2.46 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo`（含中文 IME 组合提交、三标签页与弹簧动画演示、深浅色主题切换），经 `tools/verify/shot.ps1` 实时 Vulkan 窗口截图与三页 PNG 目视核对通过。
+
+### M6–M8（浮层与富控件、画质深化、Windows 桌面集成与开源文档）
+
+交付：
+
+- **M6（`Luno.Ui` + `Luno.Raster`）**：
+  - 布局与动画扩展：`FlexWrap` 多行自动换行、`PositionMode.Absolute`（`Left`/`Top`/`Right`/`Bottom`）、`ZIndex` 稳定排序绘制与逆序命中测试，以及 `ExitStyle` 退场幽灵保留机制（`Views.Show` / `Dialog` / `Toast` 退场播完后自动移除并释放 `Owner`）。
+  - 浮层体系（`Overlays.cs` + `UiTree.OverlayRoot`）：`Dialog`（模态毛玻璃弹窗，支持 Esc/遮罩关闭与进离场动画）、`Select` 下拉选择、`ContextMenu` 右键菜单、`WithTooltip` 悬停延迟提示与 `ShowToast` 自动消失通知。
+  - 富控件与零依赖解码：`TextArea` 多行编辑器（自动换行、上下行保持 X、中文 IME、选区、剪贴板、滚轮滚动）、`SelectableText`、`Views.Image` + 零依赖 `PngDecoder`（支持灰阶/RGB/调色板+tRNS/RGBA 全 5 种滤波器）、`Views.Canvas` 以及万行 `VirtualList<T>`（恒定 O(可见行数) 挂载与自动回收）。
+- **M7（`Luno.Gpu` + `Luno.Vulkan` + `Luno.Raster`）**：
+  - `Scene.Differ` 增量脏矩形局部重绘接入 `VulkanSurfaceRenderer`（`LoadOp.Load` + `CmdClearAttachments` + 裁剪 Scissor）与 `CpuSurfaceRenderer`，静止场景零绘制。
+  - `VulkanScenePass` 启用嵌入式 `fragment_dual.delta` 双源混合管线，实现 DirectWrite ClearType 亚像素文字渲染。
+  - `Effect.BackdropBlur` 实时毛玻璃后处理：GPU 3-pass（`DOWN → BLUR H → BLUR V`）与 CPU `RasterRenderer.DrawBackdropBlur` 逐像素对齐。
+- **M8（`Luno.Platform` + `Luno.Windows` + `Luno` + `Luno.Example`）**：
+  - `IFileDialogs`（`comdlg32.dll` `GetOpenFileNameW`/`GetSaveFileNameW`）、`ITrayIcon`（`shell32.dll` `Shell_NotifyIconW` 托盘与气泡通知）、文件拖拽（`WM_DROPFILES` / `DragAcceptFiles` / `DragQueryFileW`）以及无边框自定义标题栏（`WM_NCHITTEST` 6 DIP 缩放边缘 + `BeginDragMove`/`Minimize`/`ToggleMaximize`）。
+  - 升级 `examples/Luno.Example` 为 4 标签页完整桌面示例（新增毛玻璃弹窗、多行编辑、10,000 行虚拟列表、PNG 解码图片、Canvas、原生文件对话框与文件拖拽），并新增根目录 `README.md` 与 MIT `LICENSE`。
+
+验证结果（RTX 5070 Ti）：
+
+- 全部 8 套测试 **205 项全过**（`tools/verify/test.ps1`，0 警告 0 错误）：`Luno.Gpu.Tests` 7、`Luno.Raster.Tests` 10、`Luno.Reactive.Tests` 77、`Luno.Scene.Tests` 53、`Luno.Text.Tests` 5、`Luno.Ui.Tests` 23、`Luno.Vulkan.Tests` 19、`Luno.Windows.Tests` 11。
+- 逐像素对比（RTX 5070 Ti）：毛玻璃 `BackdropBlur` `maxDiff=1/255, over2=0/53760`；增量脏矩形 `gpuMaxDiff=0/255, cpuMaxDiff=0/255`；ClearType 亚像素双源混合 `maxDiff=1/255, over2=0/84000`。
+- `Luno.Example` NativeAOT（`win-x64`，单文件 **2.63 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo`（148 帧正常退出），并目视核对毛玻璃弹窗、10,000 行虚拟列表与浅色图形/PNG 页全部截图。

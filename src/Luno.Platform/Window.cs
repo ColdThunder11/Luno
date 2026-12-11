@@ -138,6 +138,15 @@ public interface IWindow : IDisposable
 
     /// <summary>Whether the window is maximized.</summary>
     bool IsMaximized { get; }
+
+    /// <summary>Starts a native OS window drag move (for frameless custom titlebars).</summary>
+    void BeginDragMove();
+
+    /// <summary>Minimizes the window.</summary>
+    void Minimize();
+
+    /// <summary>Toggles between maximized and restored states.</summary>
+    void ToggleMaximize();
 }
 
 /// <summary>Receives window events from the backend. Every method runs on the
@@ -173,6 +182,9 @@ public abstract class WindowHandler
 
     /// <summary>Called when the window came back from maximized.</summary>
     public virtual void Unmaximized() { }
+
+    /// <summary>Called when the user drops files from the OS file manager onto the window.</summary>
+    public virtual void FilesDropped(string[] paths) { }
 
     /// <summary>Delivers input on the window's surface, and changes of it. It returns
     /// false for most events; for a paced Frame it returns true when the content will

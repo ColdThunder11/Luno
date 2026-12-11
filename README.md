@@ -1,0 +1,115 @@
+# Luno
+
+**Luno** 是一个使用纯 C#（.NET 10，原生支持 **NativeAOT**）编写的 Windows 桌面 UI 框架，参考 [MyGo](https://github.com/mygo) 的核心架构思想，**零第三方绑定库依赖**——所有 Win32、COM、DirectWrite、IMM32、Vulkan 1.3、`comdlg32` 与 `shell32` 调用均为手写 `[LibraryImport]` / 函数指针绑定。
+
+---
+
+## 核心特性
+
+- **双渲染后端与逐像素对齐**
+  - **Vulkan 1.3 GPU 渲染器**（`Luno.Vulkan`）：全屏实例化渲染管线、Oklab 感知均匀渐变、连续曲率超椭圆圆角、外/内柔和阴影、毛玻璃背景模糊（`BackdropBlur` 三遍 GPU 降采样+高斯模糊）、ClearType 亚像素双源混合、以及基于 `Scene.Differ` 的脏矩形局部重绘。
+  - **CPU 软光栅渲染器**（`Luno.Raster`）：多线程分带并行光栅化，与 Vulkan 输出误差 ≤ 1/255，支持无 GPU 环境下自动回退，内置零依赖 `PngEncoder` / `PngDecoder`。
+- **细粒度响应式与保留式 UI 树**
+  - **Luno.Reactive**：无毛刺（glitch-free）的 `Signal<T>`、`Memo<T>`、`Effect`、`Owner` 作用域、`Selector` 与 `Store`，视图函数仅执行一次，数据变化只更新绑定节点。
+  - **Luno.Ui**：Flexbox 布局（含 `FlexWrap`、`Absolute` 定位、`ZIndex`）、保留式元素树、Tab 焦点遍历、以及丰富的内置控件：
+    - 基础控件：`Button`、`PrimaryButton`、`Checkbox`、`Switch`、`Slider`、`ProgressBar`、`Tabs`、`Badge`、`Card`、`ScrollView`、`Show`、`ForEach`
+    - 文本与富控件：`TextInput`（单行/密码）、`TextArea`（多行编辑）、`SelectableText`、`Image`、`Canvas`、`VirtualList<T>`（轻松承载 10,000+ 行，仅挂载可见窗口）
+    - 浮层系统：`Dialog`（模态毛玻璃弹窗）、`Select`（下拉选择）、`ContextMenu`（右键菜单）、`Tooltip`（悬浮提示）、`Toast`（自动消失通知）
+- **原生文本与动画系统**
+  - **DirectWrite COM 引擎**（`Luno.Windows`）：完整支持中英文混排、字体回退、彩色 Emoji、ClearType 亚像素光栅化、以及 **IMM32 中文输入法**内联预编辑与候选窗跟随。
+  - **动画系统**：`Easing` 贝塞尔缓动、`Spring` 物理阻尼弹簧（支持中途打断并保留动量）、`FrameClock`（静止自动归零重绘）、`AnimatedFloat` / `AnimatedColor`（Oklab 色彩插值）、`StyleTransition`、`EnterStyle` / `ExitStyle`（离场幽灵动画）与 `ReduceMotion` 无障碍模式。
+- **Windows 桌面集成**
+  - 系统剪贴板（Unicode）、原生文件打开/保存对话框（`comdlg32.dll`）、文件拖拽（`WM_DROPFILES`）、系统托盘图标与气泡通知（`shell32.dll`）、以及无边框自定义标题栏（`WM_NCHITTEST` 边缘缩放与拖拽移动）。
+
+---
+
+## 模块结构
+
+| 模块 | 职责 |
+| --- | --- |
+| `src/Luno.Core` | 基础几何与色彩类型（`Color`、`Rect`、`IntRect`、`Oklab`、System32 DLL 固定） |
+| `src/Luno.Reactive` | 细粒度响应式信号图（`Signal` / `Memo` / `Effect` / `Owner` / `Store`） |
+| `src/Luno.Scene` | 渲染无关的显示列表（`Scene`、`Op`、`Atlas`、`Differ` 增量脏矩形、阴影与模糊参数） |
+| `src/Luno.Text` | 平台无关文本排版、换行、光标、命中测试与选区引擎 |
+| `src/Luno.Raster` | 多线程 CPU 软光栅渲染器 + 零依赖 PNG 编解码器 |
+| `src/Luno.Gpu` | GPU 场景合批（`SceneBuilder`）与 224 字节 `GpuInstance` 布局 |
+| `src/Luno.Vulkan` | 手写 Vulkan 1.3 渲染器（含内嵌 SPIR-V 着色器、毛玻璃与双源混合） |
+| `src/Luno.Platform` | 跨平台窗口、表面、输入、剪贴板、文件对话框与托盘抽象接口 |
+| `src/Luno.Windows` | Win32 窗口、DirectWrite COM、IMM32 输入法、文件对话框与系统托盘实现 |
+| `src/Luno.Ui` | 保留式 UI 框架、Flex 布局、动画引擎、浮层与全套桌面控件 |
+| `src/Luno` | 应用入口与静态门面（`App.Run`、`App.NewWindow`、`App.FileDialogs` 等） |
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- Windows 10 / 11 (x64)
+- [.NET 10 SDK](https://dotnet.microsoft.com/)（NativeAOT 发布需安装 Visual Studio C++ 桌面开发工具链）
+
+### 运行完整示例
+
+```powershell
+# 默认以 Vulkan 硬件加速启动（无 GPU 时自动回退到 CPU 光栅）
+dotnet run --project examples/Luno.Example/Luno.Example.csproj
+
+# 强制使用 CPU 光栅渲染器
+dotnet run --project examples/Luno.Example/Luno.Example.csproj -- --cpu
+```
+
+### 运行全量单元测试（8 个测试项目）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/verify/test.ps1
+```
+
+### NativeAOT 原生发布
+
+```powershell
+dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r win-x64 -p:PublishAot=true
+```
+
+---
+
+## 最小代码片段
+
+```csharp
+using Luno;
+using Luno.Platform;
+using Luno.Reactive;
+using Luno.Ui;
+using Luno.Windows.Text;
+using static Luno.Ui.Views;
+
+Signal<int> count = Reactive.NewSignal(0);
+Signal<bool> openDialog = Reactive.NewSignal(false);
+
+var host = new UiWindowHost(
+    buildView: () => Column(
+        Label(() => $"当前计数：{count.Get()}").FontSize(26f).FontWeight(FontWeight.Bold),
+        Row(
+            PrimaryButton("+1", () => count.Update(n => n + 1)),
+            Button("打开毛玻璃弹窗", () => openDialog.Set(true))
+        ).Gap(10f),
+        Dialog(openDialog, "Luno 弹窗", () => Label("支持 BackdropBlur 毛玻璃与 Esc 关闭。"))
+    ).Padding(24f).Gap(16f),
+    textEngine: new DirectWriteEngine(),
+    clipboard: App.Clipboard,
+    postToMain: App.Post);
+```
+
+---
+
+## 路线与文档
+
+- 架构设计与迁移笔记：[docs/PLAN.md](docs/PLAN.md)、[docs/PORTING.md](docs/PORTING.md)
+- 当前桌面端已完整支持 **Windows (Vulkan + CPU + DirectWrite + Win32)**；跨平台抽象（`Luno.Platform` / `Luno.Text`）已解耦，后续可扩展 macOS（Cocoa / CoreText / Metal 或 MoltenVK）与 Linux 后端。
+
+---
+
+## 致谢与许可证
+
+Luno 的响应式架构、显示列表与渲染器设计深受 [MyGo](https://github.com/mygo)（MIT License）启发，并以符合 C# 惯用风格的方式重新实现。
+
+本项目采用 **[MIT License](LICENSE)** 开源。

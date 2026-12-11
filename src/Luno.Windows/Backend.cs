@@ -32,6 +32,9 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     private ExceptionDispatchInfo? _pending;
     private ITheme? _theme;
     private IClipboard? _clipboard;
+    private IFileDialogs? _fileDialogs;
+    private uint _nextTrayId = 1;
+    private readonly Dictionary<uint, Win32TrayIcon> _trayIcons = [];
 
     internal readonly Dictionary<nint, Window> Windows = [];
     internal readonly Dictionary<nint, Surface> Surfaces = [];
@@ -52,6 +55,18 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     public ITheme Theme => _theme ??= new Theme();
 
     public IClipboard Clipboard => _clipboard ??= new Win32Clipboard(() => _appHwnd);
+
+    public IFileDialogs FileDialogs => _fileDialogs ??= new Win32FileDialogs();
+
+    public ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null)
+    {
+        uint id = _nextTrayId++;
+        var icon = new Win32TrayIcon(this, _appHwnd, id, tooltip, onClick, onRightClick);
+        _trayIcons[id] = icon;
+        return icon;
+    }
+
+    internal void RemoveTrayIcon(uint id) => _trayIcons.Remove(id);
 
     public void Init(AppHandler handler, AppOptions options)
     {
@@ -163,6 +178,15 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
             return;
         }
         _exiting = true;
+        if (_trayIcons.Count > 0)
+        {
+            var icons = new Win32TrayIcon[_trayIcons.Count];
+            ((ICollection<Win32TrayIcon>)_trayIcons.Values).CopyTo(icons, 0);
+            foreach (var icon in icons)
+            {
+                icon.Dispose();
+            }
+        }
         // A copy: destroying a window takes it out of the table.
         var windows = new Window[Windows.Count];
         ((ICollection<Window>)Windows.Values).CopyTo(windows, 0);
@@ -268,6 +292,12 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
                 return true;
             case Msg.AppRun:
                 RunPosted();
+                return true;
+            case Msg.AppTray:
+                if (_trayIcons.TryGetValue((uint)wParam, out var tray))
+                {
+                    tray.HandleCallback(lParam);
+                }
                 return true;
             case Msg.SettingChange:
                 {

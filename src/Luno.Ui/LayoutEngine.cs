@@ -76,6 +76,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         else if (el.Kind == ElementKind.Box && el.Children.Count > 0)
         {
             bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+            bool isWrap = isRow && (s.FlexWrap ?? false);
             bool isScroll = (s.Overflow ?? Overflow.Visible) == Overflow.Scroll;
             float gap = s.Gap ?? 0f;
             int visibleCount = 0;
@@ -83,57 +84,111 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             float mainSum = 0f;
             float crossMax = 0f;
 
-            // Measure non-growing children first to determine remaining main space for flex-grow children.
-            float totalGrow = 0f;
-            for (int i = 0; i < el.Children.Count; i++)
+            if (isWrap)
             {
-                Element child = el.Children[i];
-                if (!child.IsVisible) continue;
-                visibleCount++;
-                totalGrow += child.Style.FlexGrow ?? 0f;
-            }
-            float totalGap = visibleCount > 1 ? gap * (visibleCount - 1) : 0f;
-            float remainingMain = isScroll ? Unbounded : MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap);
+                float lineW = 0f;
+                float lineH = 0f;
+                float totalH = 0f;
+                float maxLineW = 0f;
+                bool anyOnLine = false;
 
-            for (int i = 0; i < el.Children.Count; i++)
+                for (int i = 0; i < el.Children.Count; i++)
+                {
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting) continue;
+                    if (child.Style.Position == PositionMode.Absolute)
+                    {
+                        Measure(child, innerAvailW, innerAvailH, textProps);
+                        continue;
+                    }
+                    Edges cm = child.Style.Margin ?? Edges.Zero;
+                    (float cw, float ch) = Measure(child, MathF.Max(0f, innerAvailW - cm.Horizontal), MathF.Max(0f, innerAvailH - cm.Vertical), textProps);
+                    float outerW = cw + cm.Horizontal;
+                    float outerH = ch + cm.Vertical;
+
+                    if (anyOnLine && lineW + gap + outerW > innerAvailW + 0.5f)
+                    {
+                        if (lineW > maxLineW) maxLineW = lineW;
+                        totalH += lineH + gap;
+                        lineW = outerW;
+                        lineH = outerH;
+                    }
+                    else
+                    {
+                        lineW = anyOnLine ? lineW + gap + outerW : outerW;
+                        if (outerH > lineH) lineH = outerH;
+                        anyOnLine = true;
+                    }
+                }
+                if (anyOnLine)
+                {
+                    if (lineW > maxLineW) maxLineW = lineW;
+                    totalH += lineH;
+                }
+                contentW = maxLineW;
+                contentH = totalH;
+                el.ScrollContentWidth = contentW;
+                el.ScrollContentHeight = contentH;
+            }
+            else
             {
-                Element child = el.Children[i];
-                if (!child.IsVisible) continue;
-                Edges cm = child.Style.Margin ?? Edges.Zero;
-                float childAvailW = isScroll && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
-                float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
-                if (!isScroll && isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                // Measure non-growing children first to determine remaining main space for flex-grow children.
+                float totalGrow = 0f;
+                for (int i = 0; i < el.Children.Count; i++)
                 {
-                    childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting) continue;
+                    if (child.Style.Position == PositionMode.Absolute)
+                    {
+                        Measure(child, innerAvailW, innerAvailH, textProps);
+                        continue;
+                    }
+                    visibleCount++;
+                    totalGrow += child.Style.FlexGrow ?? 0f;
                 }
-                else if (!isScroll && !isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                float totalGap = visibleCount > 1 ? gap * (visibleCount - 1) : 0f;
+                float remainingMain = isScroll ? Unbounded : MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap);
+
+                for (int i = 0; i < el.Children.Count; i++)
                 {
-                    childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                    Edges cm = child.Style.Margin ?? Edges.Zero;
+                    float childAvailW = isScroll && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
+                    float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
+                    if (!isScroll && isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                    {
+                        childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
+                    }
+                    else if (!isScroll && !isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                    {
+                        childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
+                    }
+
+                    (float cw, float ch) = Measure(child, childAvailW, childAvailH, textProps);
+                    float outerW = cw + cm.Horizontal;
+                    float outerH = ch + cm.Vertical;
+                    if (isRow)
+                    {
+                        mainSum += outerW;
+                        if (outerH > crossMax) crossMax = outerH;
+                        if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerW);
+                    }
+                    else
+                    {
+                        mainSum += outerH;
+                        if (outerW > crossMax) crossMax = outerW;
+                        if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerH);
+                    }
                 }
 
-                (float cw, float ch) = Measure(child, childAvailW, childAvailH, textProps);
-                float outerW = cw + cm.Horizontal;
-                float outerH = ch + cm.Vertical;
-                if (isRow)
-                {
-                    mainSum += outerW;
-                    if (outerH > crossMax) crossMax = outerH;
-                    if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerW);
-                }
-                else
-                {
-                    mainSum += outerH;
-                    if (outerW > crossMax) crossMax = outerW;
-                    if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerH);
-                }
+                mainSum += totalGap;
+                contentW = isRow ? mainSum : crossMax;
+                contentH = isRow ? crossMax : mainSum;
+                el.ScrollContentWidth = contentW;
+                el.ScrollContentHeight = contentH;
+                _ = totalGrow;
             }
-
-            mainSum += totalGap;
-            contentW = isRow ? mainSum : crossMax;
-            contentH = isRow ? crossMax : mainSum;
-            el.ScrollContentWidth = contentW;
-            el.ScrollContentHeight = contentH;
-            _ = totalGrow;
         }
         else
         {
@@ -179,6 +234,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         if (count == 0) return;
 
         bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+        bool isWrap = isRow && (s.FlexWrap ?? false);
         bool isScroll = (s.Overflow ?? Overflow.Visible) == Overflow.Scroll;
         float gap = s.Gap ?? 0f;
         Align defaultAlign = s.AlignItems ?? Align.Stretch;
@@ -191,13 +247,34 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         int visCount = 0;
         for (int i = 0; i < count; i++)
         {
-            if (el.Children[i].IsVisible) visIdx[visCount++] = i;
-            else el.Children[i].LayoutRect = default;
+            Element ch = el.Children[i];
+            if (!ch.IsVisible)
+            {
+                ch.LayoutRect = default;
+            }
+            else if (ch.IsExiting)
+            {
+                // Keep ghost element at its last laid-out rect while exiting.
+            }
+            else if (ch.Style.Position == PositionMode.Absolute)
+            {
+                ArrangeAbsolute(ch, innerX, innerY, innerW, innerH, textProps);
+            }
+            else
+            {
+                visIdx[visCount++] = i;
+            }
         }
         if (visCount == 0)
         {
             el.ScrollX = 0f;
             el.ScrollY = 0f;
+            return;
+        }
+
+        if (isWrap)
+        {
+            ArrangeWrappedRow(el, visIdx[..visCount], innerX, innerY, innerW, gap, defaultAlign, isScroll, textProps);
             return;
         }
 
@@ -395,6 +472,86 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             Align.End => MathF.Max(marginStart, crossAvail - marginEnd - childCross),
             _ => marginStart,
         };
+
+    private void ArrangeAbsolute(Element child, float parentX, float parentY, float parentW, float parentH, InheritedText inherited)
+    {
+        Style cs = child.Style;
+        float w = cs.Width ?? (cs.Left.HasValue && cs.Right.HasValue
+            ? MathF.Max(0f, parentW - cs.Left.Value - cs.Right.Value)
+            : child.MeasuredSize.Width);
+        float h = cs.Height ?? (cs.Top.HasValue && cs.Bottom.HasValue
+            ? MathF.Max(0f, parentH - cs.Top.Value - cs.Bottom.Value)
+            : child.MeasuredSize.Height);
+        w = ClampBounds(w, cs.MinWidth, cs.MaxWidth);
+        h = ClampBounds(h, cs.MinHeight, cs.MaxHeight);
+
+        float x = cs.Left.HasValue ? parentX + cs.Left.Value
+            : cs.Right.HasValue ? parentX + parentW - cs.Right.Value - w
+            : parentX;
+        float y = cs.Top.HasValue ? parentY + cs.Top.Value
+            : cs.Bottom.HasValue ? parentY + parentH - cs.Bottom.Value - h
+            : parentY;
+
+        Arrange(child, new Rect(x, y, w, h), inherited);
+    }
+
+    private void ArrangeWrappedRow(
+        Element el,
+        ReadOnlySpan<int> visIdx,
+        float innerX, float innerY, float innerW,
+        float gap, Align defaultAlign, bool isScroll,
+        InheritedText textProps)
+    {
+        float scrollOffX = isScroll ? el.ScrollX : 0f;
+        float scrollOffY = isScroll ? el.ScrollY : 0f;
+        float lineY = 0f;
+        int lineStart = 0;
+
+        while (lineStart < visIdx.Length)
+        {
+            float lineW = 0f;
+            float lineH = 0f;
+            int lineEnd = lineStart;
+
+            while (lineEnd < visIdx.Length)
+            {
+                Element ch = el.Children[visIdx[lineEnd]];
+                Edges cm = ch.Style.Margin ?? Edges.Zero;
+                float ow = ch.MeasuredSize.Width + cm.Horizontal;
+                float oh = ch.MeasuredSize.Height + cm.Vertical;
+                if (lineEnd > lineStart && lineW + gap + ow > innerW + 0.5f)
+                {
+                    break;
+                }
+                lineW = lineEnd > lineStart ? lineW + gap + ow : ow;
+                if (oh > lineH) lineH = oh;
+                lineEnd++;
+            }
+
+            float cursorX = 0f;
+            for (int i = lineStart; i < lineEnd; i++)
+            {
+                Element ch = el.Children[visIdx[i]];
+                Edges cm = ch.Style.Margin ?? Edges.Zero;
+                Align align = ch.Style.AlignSelf ?? defaultAlign;
+                float cw = ch.MeasuredSize.Width;
+                float chH = align == Align.Stretch && !ch.Style.Height.HasValue
+                    ? MathF.Max(0f, lineH - cm.Vertical)
+                    : ch.MeasuredSize.Height;
+                float cy = ComputeCrossOffset(align, lineH, chH, cm.Top, cm.Bottom);
+                Arrange(ch, new Rect(innerX + cursorX + cm.Left - scrollOffX, innerY + lineY + cy - scrollOffY, cw, chH), textProps);
+                cursorX += cw + cm.Horizontal + gap;
+            }
+
+            lineY += lineH + gap;
+            lineStart = lineEnd;
+        }
+
+        if (isScroll)
+        {
+            el.ScrollContentHeight = MathF.Max(0f, lineY - gap);
+        }
+    }
 
     private static float ClampUpper(float value, float? max) =>
         max.HasValue ? MathF.Min(value, max.Value) : value;

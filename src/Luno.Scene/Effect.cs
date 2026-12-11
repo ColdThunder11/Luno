@@ -32,6 +32,13 @@ namespace Luno.Scene;
 /// </summary>
 public class Effect
 {
+    /// <summary>Built-in frosted-glass backdrop blur effect executed natively by Vulkan and Raster renderers.</summary>
+    public static readonly Effect BackdropBlur = new()
+    {
+        Name = "backdrop_blur",
+        Backdrop = true,
+    };
+
     /// <summary>Name names the effect in errors.</summary>
     public string Name = "";
 

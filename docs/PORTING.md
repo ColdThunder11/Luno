@@ -32,7 +32,7 @@ Luno 的大部分算法库移植自 MyGo（`D:\Code\mygo`，MIT 许可）。移�
 ## 基类库没有的才自己写
 
 - **领域类型**：`Rect`、`IntRect`、`Color`、`Affine`、`Op`、`Scene` 等。它们是 Luno 的模型，不是 Go 的复制品。
-  `Color`、`Rect` 不用 `System.Drawing`：那是 GDI+ 的 NuGet 包，只在 Windows 上能用，WebAssembly 用不了，
+  `Color`、`Rect` 不用 `System.Drawing`：那是 GDI+ 的 NuGet 包且非跨平台，
   所以 WPF、Avalonia、MAUI 也都自带一份。
 - **`Affine` 不用 `Matrix3x2`**：它是带透视项的 3×3 投影矩阵，`Matrix3x2` 表达不了。
 - **平台绑定**：Win32、Vulkan、DirectWrite 的 P/Invoke 全部手写，这是项目的硬约束（不依赖绑定库）。

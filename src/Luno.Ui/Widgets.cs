@@ -512,6 +512,50 @@ public static class Views
         return el;
     }
 
+    /// <summary>Multiline text editor with wrapping, vertical scroll, Up/Down nav, IME, and clipboard.</summary>
+    public static Element TextArea(Signal<string> value, string placeholder = "")
+    {
+        var el = new Element(ElementKind.Box);
+        _ = new TextAreaController(el, value, placeholder);
+        return el;
+    }
+
+    /// <summary>Read-only text supporting click/drag/double-click selection and Ctrl+C copy.</summary>
+    public static Element SelectableText(string content) => RichWidgets.CreateSelectableText(() => content);
+
+    /// <summary>Reactive read-only selectable text.</summary>
+    public static Element SelectableText(Func<string> reactiveContent) => RichWidgets.CreateSelectableText(reactiveContent);
+
+    /// <summary>Renders a <see cref="Scene.Image"/> (e.g. decoded via <c>PngDecoder</c>) with optional corner radius.</summary>
+    public static Element Image(Scene.Image image, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateImage(image, pixelated, grayscale);
+
+    /// <summary>Custom drawing surface emitting directly into <see cref="Scene.Scene"/>.</summary>
+    public static Element Canvas(Action<Scene.Scene, Rect, float> draw) =>
+        RichWidgets.CreateCanvas(draw);
+
+    /// <summary>Fixed-row-height virtualized scrolling list mounting only visible rows.</summary>
+    public static Element VirtualList<TItem>(
+        Func<IReadOnlyList<TItem>> items,
+        float rowHeight,
+        Func<TItem, int, Element> rowBuilder,
+        int overscan = 2) =>
+        RichWidgets.CreateVirtualList(items, rowHeight, rowBuilder, overscan);
+
+    /// <summary>Modal dialog overlay mounted onto <see cref="UiTree.OverlayRoot"/> while <paramref name="open"/> is true.</summary>
+    public static Element Dialog(
+        Signal<bool> open,
+        string title,
+        Func<Element> body,
+        Func<Element>? footer = null,
+        float maxWidth = 440f,
+        bool backdropBlur = true) =>
+        Overlays.Dialog(open, title, body, footer, maxWidth, backdropBlur);
+
+    /// <summary>Dropdown selector popping its option menu onto <see cref="UiTree.OverlayRoot"/>.</summary>
+    public static Element Select(Signal<int> selectedIndex, string[] options, string placeholder = "请选择...") =>
+        Overlays.Select(selectedIndex, options, placeholder);
+
     /// <summary>Segmented tab strip bound to an active tab index signal.</summary>
     public static Element Tabs(Signal<int> activeIndex, params string[] labels)
     {
@@ -566,13 +610,15 @@ public static class Views
 
     /// <summary>
     /// Conditionally mounts either <paramref name="whenTrue"/> or <paramref name="whenFalse"/>
-    /// inside a retained slot container. Unmounted branches have their reactive owners disposed.
+    /// inside a retained slot container. If an unmounted branch defines <see cref="Element.ExitStyle"/>
+    /// and a transition, it plays its exit animation as a non-interactive ghost before disposing.
     /// </summary>
     public static Element Show(Func<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null)
     {
         var host = new Element(ElementKind.Box);
         bool? lastState = null;
-        Owner? branchOwner = null;
+        Owner? activeOwner = null;
+        Element? activeNode = null;
 
         host.RunInScope(scope =>
         {
@@ -582,21 +628,48 @@ public static class Views
                 if (lastState == show) return;
                 lastState = show;
 
-                branchOwner?.Dispose();
-                branchOwner = null;
-                host.ClearChildren();
+                Element? retiringNode = activeNode;
+                Owner? retiringOwner = activeOwner;
+                activeNode = null;
+                activeOwner = null;
+
+                if (retiringNode is not null)
+                {
+                    if (retiringNode.ExitStyle is not null && retiringNode.Style.Transition.HasValue)
+                    {
+                        Element ghost = retiringNode;
+                        Owner? ghostOwner = retiringOwner;
+                        ghost.BeginExit(() =>
+                        {
+                            host.Remove(ghost);
+                            ghostOwner?.Dispose();
+                            if (host.Children.Count == 0)
+                            {
+                                host.Visible(false);
+                            }
+                        });
+                    }
+                    else
+                    {
+                        host.Remove(retiringNode);
+                        retiringOwner?.Dispose();
+                    }
+                }
 
                 Func<Element>? builder = show ? whenTrue : whenFalse;
                 if (builder is null)
                 {
-                    host.Visible(false);
+                    if (host.Children.Count == 0)
+                    {
+                        host.Visible(false);
+                    }
                     return;
                 }
 
                 host.Visible(true);
                 Owner branch = null!;
                 scope.Run(() => branch = Reactive.Reactive.NewOwner());
-                branchOwner = branch;
+                activeOwner = branch;
                 Element? built = null;
                 UiTree? tree = host.Tree;
                 if (tree is not null)
@@ -609,6 +682,7 @@ public static class Views
                 }
                 if (built is not null)
                 {
+                    activeNode = built;
                     host.Add(built);
                 }
             });

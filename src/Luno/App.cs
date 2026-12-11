@@ -28,6 +28,13 @@ public static class App
     /// <summary>The system clipboard.</summary>
     public static IClipboard Clipboard => Backend.Clipboard;
 
+    /// <summary>Native open/save file dialogs.</summary>
+    public static IFileDialogs FileDialogs => Backend.FileDialogs;
+
+    /// <summary>Creates a system tray notification icon.</summary>
+    public static ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null) =>
+        Backend.CreateTrayIcon(tooltip, onClick, onRightClick);
+
     /// <summary>Prepares the platform, then runs the event loop until the app
     /// quits. A handler's exception ends the loop and is thrown here. Do not
     /// rely on Run returning at exit: a platform whose loop is not blocking

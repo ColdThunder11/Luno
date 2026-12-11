@@ -1,10 +1,11 @@
-// Luno.Example — comprehensive yet clean showcase of Luno's desktop UI stack:
-//   - Fine-grained Luno.Reactive signals, memos, Show, and keyed ForEach
-//   - Retained Luno.Ui layout (Flexbox + ScrollView), focus/Tab traversal, cursors
-//   - Chinese IME + caret + selection + Win32 Clipboard in TextInput (and password field)
-//   - Core controls: Button, PrimaryButton, Checkbox, Switch, Slider, ProgressBar, Tabs, Badge, Card
-//   - Dark & Light theme switching + Oklab gradients, continuous corners, soft shadows
-//   - Vulkan hardware renderer by default with CPU (Luno.Raster) fallback (--cpu), NativeAOT ready
+// Luno.Example — comprehensive showcase of Luno's desktop UI stack (M1–M8):
+//   - Fine-grained Luno.Reactive signals, memos, Show (with ExitStyle), and keyed ForEach
+//   - Retained Luno.Ui Flexbox (Wrap, Absolute, ZIndex), ScrollView, VirtualList (10,000 items)
+//   - Chinese IME + caret + selection + Win32 Clipboard in TextInput & multiline TextArea
+//   - Overlays: frosted-glass BackdropBlur Dialog, Select dropdown, ContextMenu, Tooltip, Toast
+//   - Rich visuals: Oklab gradients, Spring physics, PngDecoder Image, custom Canvas
+//   - Windows desktop integration: Native OpenFile dialog (comdlg32), File Drop (WM_DROPFILES)
+//   - Vulkan 1.3 hardware renderer with dirty-rect partial repaint & ClearType + CPU fallback (--cpu)
 //
 // Usage:
 //   Luno.Example [--cpu] [--demo <dir>] [--exit-after <ms>] [--log <path>]
@@ -13,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -90,18 +92,21 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<Theme> theme = Reactive.Reactive.NewSignal(Theme.Dark);
         Signal<int> activeTab = Reactive.Reactive.NewSignal(0);
         Signal<string> rendererName = Reactive.Reactive.NewSignal(forceCpu ? "CPU (Luno.Raster)" : "Vulkan");
+        Signal<bool> dialogOpen = Reactive.Reactive.NewSignal(false);
+        Signal<int> renderPreset = Reactive.Reactive.NewSignal(0);
+        Signal<string> fileStatus = Reactive.Reactive.NewSignal("可将文件拖拽到窗口，或点击“打开文件...”测试原生对话框");
 
         // Tab 0: Todo list + Chinese IME TextInput
         int nextId = 4;
         Signal<List<TodoItem>> todos = Reactive.Reactive.NewSignal(new List<TodoItem>
         {
-            new(1, "完成 M1–M3：Vulkan 渲染管线、CPU 逐像素对齐与 DirectWrite 中英文混排", Reactive.Reactive.NewSignal(true)),
-            new(2, "完成 M4：保留式 Luno.Ui 元素树、Flex 布局与细粒度信号绑定", Reactive.Reactive.NewSignal(true)),
-            new(3, "体验 M5：中文输入法（IMM32）、剪贴板、焦点导航与滚动列表", Reactive.Reactive.NewSignal(false)),
+            new(1, "M1–M5：Vulkan 渲染管线、DirectWrite 中英文混排、保留式 UI 与中文 IME", Reactive.Reactive.NewSignal(true)),
+            new(2, "M6–M7：毛玻璃弹窗、万行虚拟列表、增量脏矩形重绘与 ClearType 双源混合", Reactive.Reactive.NewSignal(true)),
+            new(3, "M8：原生文件对话框、文件拖拽、无边框标题栏与系统托盘图标", Reactive.Reactive.NewSignal(false)),
         });
         _todos = todos;
         Signal<string> draft = Reactive.Reactive.NewSignal("");
-        Signal<int> filter = Reactive.Reactive.NewSignal(0); // 0=全部, 1=未完成, 2=已完成
+        Signal<int> filter = Reactive.Reactive.NewSignal(0);
 
         Memo<int> doneCount = Reactive.Reactive.NewMemo(() =>
         {
@@ -139,36 +144,80 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         void RemoveTodo(int id)
         {
             List<TodoItem> cur = todos.Peek();
-            var next = cur.Where(t => t.Id != id).ToList();
-            todos.Set(next);
+            todos.Set(cur.Where(t => t.Id != id).ToList());
         }
 
-        // Tab 1: Controls & Settings
+        // Tab 1: Controls, Overlays & Desktop Integration
         Signal<bool> autoSave = Reactive.Reactive.NewSignal(true);
-        Signal<bool> notifications = Reactive.Reactive.NewSignal(false);
-        Signal<float> volume = Reactive.Reactive.NewSignal(68f);
-        Signal<string> secret = Reactive.Reactive.NewSignal("luno-native-aot");
-        Signal<string> clipStatus = Reactive.Reactive.NewSignal("点击按钮测试系统剪贴板（Unicode 中英文）");
+        Signal<bool> notifications = Reactive.Reactive.NewSignal(true);
+        Signal<float> volume = Reactive.Reactive.NewSignal(72f);
+        Signal<string> clipStatus = Reactive.Reactive.NewSignal("右键窗口任意处可弹出 ContextMenu，悬停按钮查看 Tooltip");
 
-        // Tab 2: Graphics, Spring Animation & Counter
+        // Tab 2: Multiline TextArea + SelectableText + 10,000-row VirtualList
+        Signal<string> notes = Reactive.Reactive.NewSignal(
+            "欢迎体验 Luno TextArea 多行编辑器！\n支持中文输入法（IMM32）、自动换行、方向键上下跨行保持列位置、滚轮滚动与 Ctrl+C/V 剪贴板。");
+        var virtualRows = new string[10_000];
+        for (int i = 0; i < virtualRows.Length; i++)
+        {
+            virtualRows[i] = $"虚拟列表条目 #{i + 1:D5} · O(可见行数) 恒定节点挂载，10,000 行丝滑滚动";
+        }
+        Signal<IReadOnlyList<string>> vlistSource = Reactive.Reactive.NewSignal<IReadOnlyList<string>>(virtualRows);
+
+        // Tab 3: Graphics, PngDecoder Image, Canvas, Spring Animation & Counter
         Signal<int> counter = Reactive.Reactive.NewSignal(3);
         Signal<bool> springRight = Reactive.Reactive.NewSignal(false);
+        Scene.Image badgeImage = BuildProceduralPngImage();
 
         ITextEngine textEngine = OperatingSystem.IsWindows() ? new DirectWriteEngine() : new StubTextEngine();
         Func<ISurface, ISurfaceRenderer?>? gpuFactory = forceCpu ? null : TryCreateVulkanRenderer;
 
+        IWindow? mainWindow = null;
+        UiWindowHost? hostRef = null;
+
+        void ShowNotice(string msg, ToastKind kind = ToastKind.Info)
+        {
+            if (hostRef is not null)
+            {
+                Overlays.ShowToast(hostRef.Tree, msg, kind);
+            }
+        }
+
         var host = new UiWindowHost(
             buildView: () => BuildAppView(
-                theme, activeTab, rendererName,
+                theme, activeTab, rendererName, dialogOpen, renderPreset, fileStatus,
                 todos, filteredTodos, doneCount, draft, filter, AddTodo, RemoveTodo,
-                autoSave, notifications, volume, secret, clipStatus,
-                counter, springRight),
+                autoSave, notifications, volume, clipStatus,
+                notes, vlistSource,
+                counter, springRight, badgeImage,
+                () => mainWindow,
+                ShowNotice),
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
             gpuRendererFactory: gpuFactory,
             postToMain: App.Post);
+        hostRef = host;
         _host = host;
+
+        // Right-click ContextMenu anywhere on the surface!
+        host.Tree.SecondaryClick += (_, x, y) =>
+        {
+            Overlays.ShowContextMenu(host.Tree, x, y,
+                new MenuItem("切换深色 / 浅色主题", () => theme.Update(t => t.IsDark ? Theme.Light : Theme.Dark)),
+                new MenuItem("打开毛玻璃弹窗 (Dialog)", () => dialogOpen.Set(true)),
+                MenuItem.Separator,
+                new MenuItem("弹出成功 Toast 通知", () => ShowNotice("已触发右键菜单通知", ToastKind.Success)));
+        };
+
+        // File drag-and-drop (M8 WM_DROPFILES)
+        host.FilesReceived += paths =>
+        {
+            string summary = paths.Length == 1
+                ? $"已拖入文件：{Path.GetFileName(paths[0])}"
+                : $"已拖入 {paths.Length} 个文件：{Path.GetFileName(paths[0])} 等";
+            fileStatus.Set(summary);
+            ShowNotice(summary, ToastKind.Success);
+        };
 
         bool labelSynced = false;
         host.FramePresented += () =>
@@ -182,12 +231,13 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
 
         IWindow window = App.NewWindow(new WindowOptions
         {
-            Title = "Luno Example · 纯 C# 桌面 UI 框架示例",
-            Width = 780,
-            Height = 580,
+            Title = "Luno Example · 纯 C# 桌面 UI 框架完整示例",
+            Width = 840,
+            Height = 620,
             Center = true,
             Surface = true,
         }, host);
+        mainWindow = window;
 
         host.Attach(window);
 
@@ -208,14 +258,21 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                 }
                 SaveSnapshot(host.Tree, window.Surface!, Path.Combine(demoDir, "example-tab0-todo.png"));
 
-                // 2. Switch to Controls & Settings tab + Light theme snapshot
+                // 2. Switch to Tab 1 + open frosted-glass BackdropBlur Dialog!
                 activeTab.Set(1);
-                SaveSnapshot(host.Tree, window.Surface!, Path.Combine(demoDir, "example-tab1-controls.png"));
+                dialogOpen.Set(true);
+                SettleAndSnapshot(host.Tree, window.Surface!, Path.Combine(demoDir, "example-tab1-dialog.png"));
+                dialogOpen.Set(false);
+                Settle(host.Tree, window.Surface!);
 
-                // 3. Switch to Graphics tab + Light theme snapshot
+                // 3. Tab 2: Multiline TextArea + 10,000-row VirtualList
                 activeTab.Set(2);
+                SettleAndSnapshot(host.Tree, window.Surface!, Path.Combine(demoDir, "example-tab2-vlist.png"));
+
+                // 4. Tab 3: Graphics, PngDecoder Image, Canvas, Spring + Light theme
+                activeTab.Set(3);
                 theme.Set(Theme.Light);
-                SaveSnapshot(host.Tree, window.Surface!, Path.Combine(demoDir, "example-tab2-light.png"));
+                SettleAndSnapshot(host.Tree, window.Surface!, Path.Combine(demoDir, "example-tab3-light.png"));
 
                 // Return to Dark Tab 0 for any live Vulkan window capture
                 theme.Set(Theme.Dark);
@@ -238,6 +295,9 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<Theme> theme,
         Signal<int> activeTab,
         Signal<string> rendererName,
+        Signal<bool> dialogOpen,
+        Signal<int> renderPreset,
+        Signal<string> fileStatus,
         Signal<List<TodoItem>> todos,
         Memo<IReadOnlyList<TodoItem>> filteredTodos,
         Memo<int> doneCount,
@@ -248,15 +308,18 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<bool> autoSave,
         Signal<bool> notifications,
         Signal<float> volume,
-        Signal<string> secret,
         Signal<string> clipStatus,
+        Signal<string> notes,
+        Signal<IReadOnlyList<string>> vlistSource,
         Signal<int> counter,
-        Signal<bool> springRight)
+        Signal<bool> springRight,
+        Scene.Image badgeImage,
+        Func<IWindow?> getWindow,
+        Action<string, ToastKind> showNotice)
     {
         return Column(
             // Top bar
             Row(
-                // Brand badge
                 Row(Label("L").FontSize(18f).FontWeight(FontWeight.Bold).Color(new Color(255, 255, 255, 255)).NoWrap())
                     .Size(36f, 36f)
                     .Radius(10f)
@@ -270,7 +333,7 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                         .FontSize(18f)
                         .FontWeight(FontWeight.Bold)
                         .BindStyle(el => el.Color(theme.Get().Text)),
-                    Label("纯 C# .NET 10 NativeAOT · DirectWrite · Vulkan / CPU")
+                    Label("纯 C# .NET 10 NativeAOT · DirectWrite · Vulkan 1.3 / CPU")
                         .FontSize(12f)
                         .NoWrap()
                         .BindStyle(el => el.Color(theme.Get().TextMuted))
@@ -280,18 +343,23 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
 
                 Badge(() => rendererName.Get()),
 
+                Button("毛玻璃弹窗", () => dialogOpen.Set(true))
+                    .WithTooltip("打开带有实时 BackdropBlur 的模态弹窗"),
+
                 Button(
                     () => theme.Get().IsDark ? "☀ 浅色" : "☾ 深色",
                     () => theme.Update(t => t.IsDark ? Theme.Light : Theme.Dark))
+                    .WithTooltip("一键切换深色 / 浅色主题")
                     .WithTag("theme-toggle")
-            ).Gap(12f).AlignItems(Align.Center),
+            ).Gap(10f).AlignItems(Align.Center),
 
             // Navigation tabs
             Row(
-                Tabs(activeTab, "任务清单 (IME)", "控件与设置", "图形与排版").WithTag("main-tabs"),
+                Tabs(activeTab, "任务清单 (IME)", "控件与桌面集成", "多行编辑与万行列表", "图形与弹簧动画").WithTag("main-tabs"),
                 Spacer(),
-                Label("Tab 切焦点 · Enter 提交 · Ctrl+C/V 剪贴板")
+                Label("右键弹出菜单")
                     .FontSize(12f)
+                    .NoWrap()
                     .BindStyle(el => el.Color(theme.Get().TextMuted))
             ).Gap(12f).AlignItems(Align.Center),
 
@@ -303,14 +371,40 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                     .FlexGrow(1f),
                 Show(
                     () => activeTab.Get() == 1,
-                    () => BuildControlsTab(theme, autoSave, notifications, volume, secret, clipStatus))
+                    () => BuildControlsTab(theme, autoSave, notifications, volume, renderPreset, clipStatus, fileStatus, dialogOpen, getWindow, showNotice))
                     .FlexGrow(1f),
                 Show(
                     () => activeTab.Get() == 2,
-                    () => BuildGraphicsTab(theme, counter, springRight))
+                    () => BuildRichTab(theme, notes, vlistSource))
+                    .FlexGrow(1f),
+                Show(
+                    () => activeTab.Get() == 3,
+                    () => BuildGraphicsTab(theme, counter, springRight, badgeImage))
                     .FlexGrow(1f)
-            ).FlexGrow(1f)
-        ).Padding(22f).Gap(16f);
+            ).FlexGrow(1f),
+
+            // Modal Dialog mounted on OverlayRoot with frosted-glass BackdropBlur!
+            Dialog(
+                dialogOpen,
+                "毛玻璃模态弹窗 (BackdropBlur)",
+                body: () => Column(
+                    Label("此弹窗渲染在独立的 OverlayRoot 图层，背景实时执行 3-pass 高斯模糊（Vulkan GPU 与 CPU 软光栅逐像素一致）。")
+                        .FontSize(14f)
+                        .BindStyle(el => el.Color(theme.Get().Text)),
+                    Label("支持点击遮罩或按 Esc 键关闭，并伴随进/离场动画。")
+                        .FontSize(13f)
+                        .BindStyle(el => el.Color(theme.Get().TextMuted))
+                ).Gap(8f),
+                footer: () => Row(
+                    Spacer(),
+                    Button("关闭", () => dialogOpen.Set(false)),
+                    PrimaryButton("确认并提示", () =>
+                    {
+                        dialogOpen.Set(false);
+                        showNotice("弹窗操作已确认！", ToastKind.Success);
+                    })
+                ).Gap(10f))
+        ).Padding(22f).Gap(14f);
     }
 
     private static Element BuildTodoTab(
@@ -324,7 +418,6 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Action<int> removeTodo)
     {
         return Card(
-            // Input bar
             Row(
                 TextInput(draft, placeholder: "输入新任务（支持中文输入法、选区、Ctrl+C/V、回车添加）...", onSubmit: s => addTodo(s))
                     .FlexGrow(1f)
@@ -334,7 +427,6 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                     .WithTag("todo-add")
             ).Gap(10f),
 
-            // Filter + Progress bar
             Row(
                 Tabs(filter, "全部", "未完成", "已完成"),
                 Spacer(),
@@ -350,7 +442,6 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                 return total == 0 ? 0f : (float)doneCount.Get() / total;
             }, height: 7f),
 
-            // Scrollable keyed list via ScrollView + ForEach
             ScrollView(
                 ForEach(
                     () => filteredTodos.Get(),
@@ -387,25 +478,32 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<bool> autoSave,
         Signal<bool> notifications,
         Signal<float> volume,
-        Signal<string> secret,
-        Signal<string> clipStatus)
+        Signal<int> renderPreset,
+        Signal<string> clipStatus,
+        Signal<string> fileStatus,
+        Signal<bool> dialogOpen,
+        Func<IWindow?> getWindow,
+        Action<string, ToastKind> showNotice)
     {
         return Card(
-            Label("交互控件与系统剪贴板")
+            Label("交互控件、浮层与 Windows 桌面集成")
                 .FontSize(16f)
                 .FontWeight(FontWeight.SemiBold)
                 .BindStyle(el => el.Color(theme.Get().Text)),
 
             Row(
                 Switch(autoSave, "自动保存工作区"),
-                Switch(notifications, "桌面完成提示")
-            ).Gap(20f),
+                Switch(notifications, "Toast 通知提示"),
+                Spacer(),
+                Label("预设：").FontSize(13f).NoWrap().BindStyle(el => el.Color(theme.Get().TextMuted)),
+                Select(renderPreset, ["高性能 Vulkan", "省电局部重绘", "纯 CPU 软光栅"]).Width(175f)
+            ).Gap(14f).AlignItems(Align.Center),
 
             Divider(),
 
             Column(
                 Row(
-                    Label("渲染缩放 / 音量滑块（支持拖拽与 ← → 方向键）")
+                    Label("滑块与进度条（支持鼠标拖拽与 ← → 方向键）")
                         .FontSize(13.5f)
                         .BindStyle(el => el.Color(theme.Get().Text)),
                     Spacer(),
@@ -418,28 +516,29 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
             Divider(),
 
             Column(
-                Label("密码输入框（禁用输入法候选窗与复制剪切）")
-                    .FontSize(13.5f)
-                    .BindStyle(el => el.Color(theme.Get().Text)),
-                TextInput(secret, placeholder: "输入密码...", isPassword: true)
-            ).Gap(8f),
-
-            Divider(),
-
-            Column(
                 Row(
-                    Button("写入中文到剪贴板", () =>
+                    PrimaryButton("打开毛玻璃弹窗", () => dialogOpen.Set(true)),
+                    Button("弹出 Toast", () => showNotice("这是一条自动消失的 Toast 通知", ToastKind.Info)),
+                    Button("打开文件...", () =>
+                    {
+                        string? picked = App.FileDialogs.OpenFile(getWindow(), "选择文件", "所有文件 (*.*)|*.*|PNG 图片 (*.png)|*.png");
+                        if (picked is not null)
+                        {
+                            fileStatus.Set("已选择文件：" + picked);
+                            showNotice("已选择：" + Path.GetFileName(picked), ToastKind.Success);
+                        }
+                    }).WithTooltip("调用原生 Win32 comdlg32.dll 文件对话框"),
+                    Button("复制剪贴板", () =>
                     {
                         const string sample = "来自 Luno.Example 的中文剪贴板内容 · 2026";
                         App.Clipboard.WriteText(sample);
                         clipStatus.Set("已写入剪贴板：" + sample);
-                    }),
-                    Button("读取系统剪贴板", () =>
-                    {
-                        string got = App.Clipboard.ReadText();
-                        clipStatus.Set(string.IsNullOrEmpty(got) ? "剪贴板为空" : "剪贴板内容：" + got);
+                        showNotice("已写入系统剪贴板", ToastKind.Success);
                     })
-                ).Gap(10f),
+                ).Wrap().Gap(10f),
+                Label(() => fileStatus.Get())
+                    .FontSize(12.5f)
+                    .BindStyle(el => el.Color(theme.Get().Accent)),
                 Label(() => clipStatus.Get())
                     .FontSize(12.5f)
                     .BindStyle(el => el.Color(theme.Get().TextMuted))
@@ -447,66 +546,148 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         ).FlexGrow(1f);
     }
 
-    private static Element BuildGraphicsTab(Signal<Theme> theme, Signal<int> counter, Signal<bool> springRight)
+    private static Element BuildRichTab(
+        Signal<Theme> theme,
+        Signal<string> notes,
+        Signal<IReadOnlyList<string>> vlistSource)
     {
         return Column(
-            // Oklab gradient showcase banner with smooth enter fade+slide
-            Column(
-                Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 物理弹簧动画")
-                    .FontSize(18f)
-                    .FontWeight(FontWeight.Bold)
-                    .Color(new Color(255, 255, 255, 255)),
-                Label("同一份 Scene 显示列表同时驱动 Vulkan GPU 与 CPU 软光栅，动画静止后自动回到 0 重绘。")
-                    .FontSize(13.5f)
-                    .Color(new Color(235, 242, 255, 235))
+            Card(
+                Row(
+                    Label("多行编辑器 (TextArea · 支持中文 IME 与滚动)")
+                        .FontSize(14.5f)
+                        .FontWeight(FontWeight.SemiBold)
+                        .BindStyle(el => el.Color(theme.Get().Text)),
+                    Spacer(),
+                    SelectableText("可拖拽选区并 Ctrl+C 复制的只读文本")
+                        .Width(250f)
+                        .FontSize(12.5f)
+                        .BindStyle(el => el.Color(theme.Get().Accent))
+                ).Gap(10f),
+                TextArea(notes, placeholder: "输入多行笔记...").Height(104f)
+            ).Padding(16f).Gap(10f),
+
+            Card(
+                Row(
+                    Label("10,000 行虚拟列表 (VirtualList)")
+                        .FontSize(14.5f)
+                        .FontWeight(FontWeight.SemiBold)
+                        .BindStyle(el => el.Color(theme.Get().Text)),
+                    Spacer(),
+                    Badge("仅挂载可见窗口 +2 行")
+                ).Gap(10f),
+                VirtualList(
+                    () => vlistSource.Get(),
+                    rowHeight: 34f,
+                    (text, idx) => Row(
+                        Badge($"#{idx + 1}"),
+                        Label(text)
+                            .FontSize(13f)
+                            .NoWrap()
+                            .BindStyle(el => el.Color(theme.Get().Text))
+                    )
+                    .Gap(10f)
+                    .Padding(4f, 10f)
+                    .Radius(8f)
+                    .AlignItems(Align.Center)
+                    .BindStyle(el =>
+                    {
+                        Theme t = theme.Get();
+                        el.Background(idx % 2 == 0 ? t.Surface : t.CardBackground);
+                    }))
+                    .FlexGrow(1f)
+                    .MinHeight(180f)
+            ).Padding(16f).Gap(10f).FlexGrow(1f)
+        ).Gap(12f).FlexGrow(1f);
+    }
+
+    private static Element BuildGraphicsTab(
+        Signal<Theme> theme,
+        Signal<int> counter,
+        Signal<bool> springRight,
+        Scene.Image badgeImage)
+    {
+        return Column(
+            Row(
+                Column(
+                    Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 零依赖 PNG 解码")
+                        .FontSize(17f)
+                        .FontWeight(FontWeight.Bold)
+                        .Color(new Color(255, 255, 255, 255)),
+                    Label("Vulkan 1.3 GPU 与 CPU 软光栅逐像素一致，支持脏矩形增量重绘与 ClearType 双源混合。")
+                        .FontSize(13f)
+                        .Color(new Color(235, 242, 255, 235))
+                ).Gap(6f).FlexGrow(1f),
+
+                // Procedural PNG encoded with PngEncoder & decoded with PngDecoder!
+                Image(badgeImage).Size(64f, 64f).Radius(14f).FlexShrink(0f)
             )
-            .Padding(22f)
-            .Gap(8f)
+            .Padding(20f)
+            .Gap(16f)
             .Radius(18f)
+            .AlignItems(Align.Center)
             .Gradient(new Color(38, 86, 208, 255), new Color(156, 56, 152, 255), 130f)
             .Shadow(0f, 12f, 30f, new Color(0, 0, 0, 120))
             .Enter(e => { e.Opacity = 0f; e.TranslateY = 10f; })
             .Transition(AnimationSpec.Smooth),
 
-            // Interactive Spring Physics demo + mini counter
             Card(
                 Row(
                     Column(
-                        Label("阻尼弹簧动画（Spring.Bouncy）")
+                        Label("阻尼弹簧动画（Spring.Bouncy）与自定义 Canvas")
                             .FontSize(15f)
                             .FontWeight(FontWeight.SemiBold)
                             .BindStyle(el => el.Color(theme.Get().Text)),
-                        Label("支持中途打断并保留动量，点击切换目标位置")
+                        Label("支持中途打断并保留动量；右侧为 Views.Canvas 直接绘制的场景条形图")
                             .FontSize(12.5f)
                             .BindStyle(el => el.Color(theme.Get().TextMuted))
-                    ).Gap(2f),
-                    Spacer(),
+                    ).Gap(2f).FlexGrow(1f),
                     PrimaryButton("切换弹簧位置", () => springRight.Update(v => !v)).WithTag("spring-btn")
                 ).Gap(12f).AlignItems(Align.Center),
 
                 Row(
-                    Row(Label("Spring").FontSize(13f).FontWeight(FontWeight.Bold).Color(new Color(255, 255, 255, 255)).NoWrap())
-                        .Size(92f, 34f)
-                        .Radius(17f)
-                        .Justify(Justify.Center)
-                        .AlignItems(Align.Center)
-                        .Transition(AnimationSpec.Bouncy)
-                        .BindStyle(el =>
+                    Row(
+                        Row(Label("Spring").FontSize(13f).FontWeight(FontWeight.Bold).Color(new Color(255, 255, 255, 255)).NoWrap())
+                            .Size(88f, 34f)
+                            .Radius(17f)
+                            .Justify(Justify.Center)
+                            .AlignItems(Align.Center)
+                            .Transition(AnimationSpec.Bouncy)
+                            .BindStyle(el =>
+                            {
+                                Theme t = theme.Get();
+                                bool right = springRight.Get();
+                                el.Background(right ? t.Success : t.Accent)
+                                  .Translate(right ? 210f : 0f, 0f);
+                            })
+                    )
+                    .FlexGrow(1f)
+                    .Padding(6f)
+                    .Radius(22f)
+                    .BindStyle(el =>
+                    {
+                        Theme t = theme.Get();
+                        el.Background(t.Surface).Border(1f, t.BorderSubtle);
+                    }),
+
+                    // Custom Canvas bar chart
+                    Canvas((scene, rect, scale) =>
+                    {
+                        float[] bars = [0.45f, 0.82f, 0.60f, 0.95f, 0.72f];
+                        float bw = (rect.W - 24f) / bars.Length;
+                        for (int i = 0; i < bars.Length; i++)
                         {
-                            Theme t = theme.Get();
-                            bool right = springRight.Get();
-                            el.Background(right ? t.Success : t.Accent)
-                              .Translate(right ? 260f : 0f, 0f);
-                        })
-                )
-                .Padding(6f)
-                .Radius(22f)
-                .BindStyle(el =>
-                {
-                    Theme t = theme.Get();
-                    el.Background(t.Surface)
-                      .Border(1f, t.BorderSubtle);
-                }),
+                            float h = (rect.H - 12f) * bars[i];
+                            scene.Ops.Add(new Scene.Op
+                            {
+                                Kind = Scene.OpKind.Fill,
+                                Rect = new Rect((rect.X + 4f + i * (bw + 4f)) * scale, (rect.Y + rect.H - 6f - h) * scale, bw * scale, h * scale),
+                                Radii = new Vector4(4f * scale),
+                                Color = new Color((byte)(64 + i * 24), (byte)(145 + i * 16), 250, 230),
+                            });
+                        }
+                    }).Size(180f, 48f).Radius(10f).BindStyle(el => el.Background(theme.Get().Surface))
+                ).Gap(14f).AlignItems(Align.Center),
 
                 Divider(),
 
@@ -516,7 +697,7 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                             .FontSize(14.5f)
                             .FontWeight(FontWeight.SemiBold)
                             .BindStyle(el => el.Color(theme.Get().Text)),
-                        Label("视图函数仅运行一次，点击仅重绘数字节点")
+                        Label("视图函数仅运行一次，点击仅通过脏矩形重绘数字区域")
                             .FontSize(12f)
                             .BindStyle(el => el.Color(theme.Get().TextMuted))
                     ).Gap(2f),
@@ -533,6 +714,34 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         ).Gap(14f).FlexGrow(1f);
     }
 
+    private static Scene.Image BuildProceduralPngImage()
+    {
+        const int w = 64, h = 64;
+        byte[] rgba = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float nx = (x - 31.5f) / 28f;
+                float ny = (y - 31.5f) / 28f;
+                float d = MathF.Sqrt(nx * nx + ny * ny);
+                int off = (y * w + x) * 4;
+                rgba[off] = (byte)Math.Clamp((int)(70 + x * 2.5f), 0, 255);
+                rgba[off + 1] = (byte)Math.Clamp((int)(120 + (64 - y) * 1.8f), 0, 255);
+                rgba[off + 2] = 250;
+                rgba[off + 3] = 255;
+                if (d < 0.72f && d > 0.44f)
+                {
+                    rgba[off] = 255;
+                    rgba[off + 1] = 255;
+                    rgba[off + 2] = 255;
+                }
+            }
+        }
+        byte[] png = PngEncoder.EncodeRgba(w, h, rgba);
+        return PngDecoder.Decode(png);
+    }
+
     private static void ClickElement(UiTree tree, Element el)
     {
         float x = el.LayoutRect.X + el.LayoutRect.W * 0.5f;
@@ -540,6 +749,26 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = x, Y = y });
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = x, Y = y, Button = 0 });
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = x, Y = y, Button = 0 });
+    }
+
+    private static void Settle(UiTree tree, ISurface surface)
+    {
+        SurfaceSize sz = surface.Size();
+        float scale = sz.Scale > 0 ? (float)sz.Scale : 1f;
+        var scene = new Scene.Scene();
+        tree.Paint(scene, (float)sz.Width, (float)sz.Height, scale);
+        for (int i = 0; i < 6; i++)
+        {
+            tree.AdvanceTime(0.15);
+            scene = new Scene.Scene();
+            tree.Paint(scene, (float)sz.Width, (float)sz.Height, scale);
+        }
+    }
+
+    private static void SettleAndSnapshot(UiTree tree, ISurface surface, string path)
+    {
+        Settle(tree, surface);
+        SaveSnapshot(tree, surface, path);
     }
 
     private static void SaveSnapshot(UiTree tree, ISurface surface, string path)

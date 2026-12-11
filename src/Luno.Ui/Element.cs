@@ -90,6 +90,10 @@ public sealed class Element
     public Style? FocusedStyle { get; private set; }
     public Style? DisabledStyle { get; private set; }
     public Style? EnterStyle { get; private set; }
+    public Style? ExitStyle { get; private set; }
+
+    internal bool IsExiting { get; private set; }
+    internal Action? ExitCompleteCallback { get; private set; }
 
     /// <summary>Computed bounding box in window DIP coordinates after layout.</summary>
     public Rect LayoutRect { get; internal set; }
@@ -133,6 +137,7 @@ public sealed class Element
     public Action<bool>? FocusChangedHandler { get; private set; }
     public Action<Scene.Scene, Element, float, float>? CustomPaintHandler { get; private set; }
     public Func<Rect>? GetCaretRectHandler { get; private set; }
+    internal Func<float, float, bool>? ScrollWheelHandler { get; set; }
 
     public string TextContent
     {
@@ -334,6 +339,19 @@ public sealed class Element
     public Element MaxHeight(float height) { Style.MaxHeight = height; MarkLayoutDirty(); return this; }
     public Element FlexGrow(float grow = 1f) { Style.FlexGrow = grow; MarkLayoutDirty(); return this; }
     public Element FlexShrink(float shrink) { Style.FlexShrink = shrink; MarkLayoutDirty(); return this; }
+    public Element Wrap(bool wrap = true) { Style.FlexWrap = wrap; MarkLayoutDirty(); return this; }
+    public Element Absolute(float? left = null, float? top = null, float? right = null, float? bottom = null)
+    {
+        Style.Position = PositionMode.Absolute;
+        Style.Left = left;
+        Style.Top = top;
+        Style.Right = right;
+        Style.Bottom = bottom;
+        MarkLayoutDirty();
+        return this;
+    }
+    public Element ZIndex(int zIndex) { Style.ZIndex = zIndex; MarkPaintDirty(); return this; }
+    public Element BackdropBlur(float radiusDip) { Style.BackdropBlur = radiusDip; MarkPaintDirty(); return this; }
     public Element Overflow(Overflow overflow) { Style.Overflow = overflow; MarkPaintDirty(); return this; }
     public Element Visible(bool visible) { if (Style.Visible != visible) { Style.Visible = visible; MarkLayoutDirty(); } return this; }
 
@@ -370,6 +388,31 @@ public sealed class Element
         configure(EnterStyle);
         MarkPaintDirty();
         return this;
+    }
+    public Element Exit(Action<Style> configure)
+    {
+        ExitStyle ??= new Style();
+        configure(ExitStyle);
+        MarkPaintDirty();
+        return this;
+    }
+
+    internal void BeginExit(Action onComplete)
+    {
+        IsExiting = true;
+        IsHovered = false;
+        IsPressed = false;
+        IsFocused = false;
+        ExitCompleteCallback = onComplete;
+        MarkLayoutDirty();
+    }
+
+    internal void CompleteExit()
+    {
+        Action? cb = ExitCompleteCallback;
+        ExitCompleteCallback = null;
+        IsExiting = false;
+        cb?.Invoke();
     }
     public Element Cursor(Cursor cursor) { Style.Cursor = cursor; return this; }
     public Element Focusable(bool focusable = true) { IsFocusable = focusable; IsInteractive = true; return this; }

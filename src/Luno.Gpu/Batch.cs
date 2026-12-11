@@ -24,6 +24,37 @@ public enum BatchClass : byte
     Glyph = 4,
     Subpixel = 5,
     Image = 6,
+    BackdropBlur = 7,
+}
+
+/// <summary>Parameters for a 3-pass (Down + BlurH + BlurV) GPU/CPU backdrop blur.</summary>
+public readonly record struct BackdropSpec(
+    int OriginX,
+    int OriginY,
+    int LimitX,
+    int LimitY,
+    int TexWidth,
+    int TexHeight,
+    int Down,
+    int Radius,
+    float Sigma)
+{
+    public static BackdropSpec Compute(Luno.Core.Rect rect, float blurRadiusPx, int frameW, int frameH)
+    {
+        int down = blurRadiusPx >= 12f ? 2 : 1;
+        float sigma = MathF.Max(0.5f, (blurRadiusPx * 0.5f) / down);
+        int radius = Math.Clamp((int)MathF.Ceiling(3f * sigma), 1, 24);
+        int pad = radius * down + down;
+
+        int x0 = Math.Clamp((int)MathF.Floor(rect.X) - pad, 0, Math.Max(0, frameW - 1));
+        int y0 = Math.Clamp((int)MathF.Floor(rect.Y) - pad, 0, Math.Max(0, frameH - 1));
+        int x1 = Math.Clamp((int)MathF.Ceiling(rect.X + rect.W) + pad, x0 + 1, Math.Max(x0 + 1, frameW));
+        int y1 = Math.Clamp((int)MathF.Ceiling(rect.Y + rect.H) + pad, y0 + 1, Math.Max(y0 + 1, frameH));
+
+        int texW = Math.Max(1, (x1 - x0 + down - 1) / down);
+        int texH = Math.Max(1, (y1 - y0 + down - 1) / down);
+        return new BackdropSpec(x0, y0, Math.Max(0, frameW - 1), Math.Max(0, frameH - 1), texW, texH, down, radius, sigma);
+    }
 }
 
 /// <summary>A contiguous range of <see cref="GpuInstance"/> sharing scissor, image, and blend state.</summary>
@@ -38,4 +69,5 @@ public struct Batch
     public bool Opaque;
     public BatchClass Class;
     public bool Continuous;
+    public BackdropSpec Backdrop;
 }

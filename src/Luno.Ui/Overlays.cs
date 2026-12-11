@@ -1,0 +1,418 @@
+// Overlay & popup widgets rendered on UiTree.OverlayRoot (above clipping containers):
+// Dialog (modal), Select (dropdown), ContextMenu, Tooltip, and Toast notifications.
+
+using System;
+using System.Collections.Generic;
+using Luno.Core;
+using Luno.Platform;
+using Luno.Reactive;
+using Luno.Text;
+
+namespace Luno.Ui;
+
+public enum ToastKind : byte
+{
+    Info = 0,
+    Success = 1,
+    Danger = 2,
+}
+
+public readonly record struct MenuItem(string Label, Action? OnClick = null, bool Disabled = false, bool IsSeparator = false)
+{
+    public static readonly MenuItem Separator = new(string.Empty, null, false, true);
+}
+
+public static class Overlays
+{
+    private static readonly Dictionary<UiTree, Element> ActiveMenus = [];
+    private static readonly Dictionary<UiTree, Element> ToastStacks = [];
+
+    /// <summary>Opens a floating context menu at (<paramref name="xDip"/>, <paramref name="yDip"/>) inside <paramref name="tree"/>.</summary>
+    public static void ShowContextMenu(UiTree tree, float xDip, float yDip, params MenuItem[] items)
+    {
+        DismissContextMenu(tree);
+        if (items.Length == 0) return;
+
+        float menuW = 196f;
+        float estH = 12f;
+        foreach (MenuItem it in items) estH += it.IsSeparator ? 9f : 32f;
+
+        float x = xDip;
+        float y = yDip;
+        if (tree.ViewportWidth > 0f && x + menuW > tree.ViewportWidth - 8f)
+            x = MathF.Max(8f, tree.ViewportWidth - menuW - 8f);
+        if (tree.ViewportHeight > 0f && y + estH > tree.ViewportHeight - 8f)
+            y = MathF.Max(8f, tree.ViewportHeight - estH - 8f);
+
+        Element backdrop = new Element(ElementKind.Box)
+            .Absolute(left: 0f, top: 0f, right: 0f, bottom: 0f)
+            .ZIndex(900)
+            .OnPointerDown(_ => DismissContextMenu(tree))
+            .OnKeyDown(e =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    DismissContextMenu(tree);
+                    e.Handled = true;
+                }
+            });
+
+        Element panel = Views.Column()
+            .Absolute(left: x, top: y)
+            .Width(menuW)
+            .Padding(6f)
+            .Gap(2f)
+            .Radius(12f)
+            .ZIndex(901)
+            .Enter(e => { e.Opacity = 0f; e.TranslateY = -4f; })
+            .Transition(AnimationSpec.Fast)
+            .OnPointerDown(e => e.Handled = true)
+            .BindStyle(el =>
+            {
+                Theme t = tree.Theme.Get();
+                el.Background(t.CardBackground)
+                  .Border(1f, t.Border)
+                  .Shadow(0f, 10f, 28f, t.Shadow);
+            });
+
+        foreach (MenuItem item in items)
+        {
+            if (item.IsSeparator)
+            {
+                panel.Add(Views.Divider().Margin(4f, 6f));
+                continue;
+            }
+            MenuItem captured = item;
+            Element row = Views.Row(
+                    Views.Label(captured.Label).FontSize(13.5f).NoWrap())
+                .Padding(6f, 10f)
+                .Radius(7f)
+                .Cursor(Cursor.Pointer)
+                .Disabled(captured.Disabled)
+                .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
+                .BindStyle(el =>
+                {
+                    Theme t = tree.Theme.Get();
+                    el.Color(t.Text)
+                      .Hover(h => h.Background = t.SurfaceHover)
+                      .Pressed(p => p.Background = t.SurfacePressed);
+                })
+                .OnClick(() =>
+                {
+                    DismissContextMenu(tree);
+                    captured.OnClick?.Invoke();
+                });
+            panel.Add(row);
+        }
+
+        backdrop.Add(panel);
+        ActiveMenus[tree] = backdrop;
+        tree.OverlayRoot.Add(backdrop);
+        tree.Focus(backdrop);
+    }
+
+    public static void DismissContextMenu(UiTree tree)
+    {
+        if (ActiveMenus.TryGetValue(tree, out Element? existing))
+        {
+            ActiveMenus.Remove(tree);
+            tree.OverlayRoot.Remove(existing);
+        }
+    }
+
+    /// <summary>Shows a transient auto-dismissing toast banner in the bottom-right corner.</summary>
+    public static void ShowToast(UiTree tree, string message, ToastKind kind = ToastKind.Info, double durationSeconds = 2.6)
+    {
+        if (!ToastStacks.TryGetValue(tree, out Element? stack) || stack.Parent != tree.OverlayRoot)
+        {
+            stack = Views.Column()
+                .Absolute(right: 20f, bottom: 20f)
+                .Gap(8f)
+                .AlignItems(Align.End)
+                .ZIndex(950);
+            ToastStacks[tree] = stack;
+            tree.OverlayRoot.Add(stack);
+        }
+
+        Element toast = Views.Row(
+                Views.Label(message).FontSize(13.5f).FontWeight(FontWeight.Medium).NoWrap())
+            .Padding(10f, 16f)
+            .Radius(11f)
+            .Enter(e => { e.Opacity = 0f; e.TranslateY = 12f; })
+            .Exit(e => { e.Opacity = 0f; e.TranslateY = 8f; })
+            .Transition(AnimationSpec.Normal)
+            .BindStyle(el =>
+            {
+                Theme t = tree.Theme.Get();
+                Color accent = kind switch
+                {
+                    ToastKind.Success => t.Success,
+                    ToastKind.Danger => t.Danger,
+                    _ => t.Accent,
+                };
+                el.Background(t.CardBackground)
+                  .Border(1.5f, new Color(accent.R, accent.G, accent.B, 170))
+                  .Color(t.Text)
+                  .Shadow(0f, 8f, 22f, t.Shadow);
+            });
+
+        stack.Add(toast);
+        tree.Clock.ScheduleAfter(durationSeconds, () =>
+        {
+            if (toast.Parent == stack)
+            {
+                toast.BeginExit(() => stack.Remove(toast));
+            }
+        });
+    }
+
+    /// <summary>Attaches a hover tooltip to <paramref name="target"/> rendered in <see cref="UiTree.OverlayRoot"/>.</summary>
+    public static Element WithTooltip(this Element target, string text, double delaySeconds = 0.42)
+    {
+        int timerId = 0;
+        Element? tip = null;
+
+        void Hide()
+        {
+            if (target.Tree is { } t && timerId != 0)
+            {
+                t.Clock.CancelTimer(timerId);
+            }
+            timerId = 0;
+            if (tip is not null && target.Tree is { } tr)
+            {
+                tr.OverlayRoot.Remove(tip);
+                tip = null;
+            }
+        }
+
+        Action? prevEnter = target.PointerEnterHandler;
+        Action? prevLeave = target.PointerLeaveHandler;
+        Action<PointerEvent>? prevDown = target.PointerDownHandler;
+
+        target.OnPointerEnter(() =>
+        {
+            prevEnter?.Invoke();
+            if (target.Tree is not { } tree) return;
+            Hide();
+            timerId = tree.Clock.ScheduleAfter(delaySeconds, () =>
+            {
+                timerId = 0;
+                if (!target.IsHovered || target.Tree is null) return;
+                Rect r = target.LayoutRect;
+                float x = r.X;
+                float y = r.Y + r.H + 6f;
+                if (tree.ViewportHeight > 0f && y + 32f > tree.ViewportHeight)
+                {
+                    y = MathF.Max(6f, r.Y - 34f);
+                }
+                if (tree.ViewportWidth > 0f && x + 220f > tree.ViewportWidth)
+                {
+                    x = MathF.Max(6f, tree.ViewportWidth - 220f);
+                }
+
+                tip = Views.Row(Views.Label(text).FontSize(12f).NoWrap())
+                    .Absolute(left: x, top: y)
+                    .Padding(5f, 10f)
+                    .Radius(7f)
+                    .ZIndex(980)
+                    .Enter(e => { e.Opacity = 0f; e.TranslateY = -3f; })
+                    .Transition(AnimationSpec.Fast)
+                    .BindStyle(el =>
+                    {
+                        Theme th = tree.Theme.Get();
+                        el.Background(th.CardBackground)
+                          .Border(1f, th.Border)
+                          .Color(th.Text)
+                          .Shadow(0f, 6f, 16f, th.Shadow);
+                    });
+                tree.OverlayRoot.Add(tip);
+            });
+        });
+
+        target.OnPointerLeave(() =>
+        {
+            prevLeave?.Invoke();
+            Hide();
+        });
+
+        target.OnPointerDown(pe =>
+        {
+            Hide();
+            prevDown?.Invoke(pe);
+        });
+
+        return target;
+    }
+
+    /// <summary>Mounts a modal dialog overlay onto <see cref="UiTree.OverlayRoot"/> while <paramref name="open"/> is true.</summary>
+    public static Element Dialog(
+        Signal<bool> open,
+        string title,
+        Func<Element> body,
+        Func<Element>? footer = null,
+        float maxWidth = 440f,
+        bool backdropBlur = true)
+    {
+        // Lightweight anchor element in the normal tree whose Reactive effect manages the overlay layer.
+        var anchor = new Element(ElementKind.Box).Visible(false);
+        Element? activeOverlay = null;
+        Owner? overlayOwner = null;
+
+        anchor.RunInScope(scope =>
+        {
+            Reactive.Reactive.OnCleanup(() =>
+            {
+                if (activeOverlay is not null && anchor.Tree is { } tr)
+                {
+                    tr.OverlayRoot.Remove(activeOverlay);
+                }
+                overlayOwner?.Dispose();
+                activeOverlay = null;
+                overlayOwner = null;
+            });
+
+            Reactive.Reactive.NewEffect(() =>
+            {
+                bool isOpen = open.Get();
+                UiTree? tree = anchor.Tree;
+                if (tree is null) return;
+
+                if (!isOpen)
+                {
+                    if (activeOverlay is not null)
+                    {
+                        Element closing = activeOverlay;
+                        Owner? closingOwner = overlayOwner;
+                        activeOverlay = null;
+                        overlayOwner = null;
+                        closing.BeginExit(() =>
+                        {
+                            tree.OverlayRoot.Remove(closing);
+                            closingOwner?.Dispose();
+                        });
+                    }
+                    return;
+                }
+
+                if (activeOverlay is not null) return;
+
+                Owner own = null!;
+                scope.Run(() => own = Reactive.Reactive.NewOwner());
+                overlayOwner = own;
+
+                Element overlay = null!;
+                UiBuildScope.Run(tree, () => own.Run(() =>
+                {
+                    Element card = Views.Card(
+                        Views.Row(
+                            Views.Label(title)
+                                .FontSize(17f)
+                                .FontWeight(FontWeight.Bold)
+                                .BindStyle(el => el.Color(tree.Theme.Get().Text)),
+                            Views.Spacer(),
+                            Views.Button("×", () => open.Set(false))
+                                .Padding(4f, 10f)
+                                .WithTag("dialog-close")
+                        ).Gap(10f),
+                        Views.Divider(),
+                        body()
+                    )
+                    .Width(maxWidth)
+                    .Enter(e => { e.Opacity = 0f; e.Scale = 0.94f; e.TranslateY = 8f; })
+                    .Exit(e => { e.Opacity = 0f; e.Scale = 0.96f; })
+                    .Transition(AnimationSpec.Snappy)
+                    .OnPointerDown(e => e.Handled = true)
+                    .WithTag("dialog-card");
+
+                    if (footer is not null)
+                    {
+                        card.Add(Views.Divider());
+                        card.Add(footer());
+                    }
+
+                    overlay = Views.Column(card)
+                        .Absolute(left: 0f, top: 0f, right: 0f, bottom: 0f)
+                        .Justify(Justify.Center)
+                        .AlignItems(Align.Center)
+                        .Padding(24f)
+                        .ZIndex(800)
+                        .Background(new Color(8, 12, 22, 148))
+                        .Enter(e => e.Opacity = 0.02f)
+                        .Exit(e => e.Opacity = 0f)
+                        .Transition(AnimationSpec.Fast)
+                        .Focusable(true)
+                        .WithTag("dialog-backdrop")
+                        .OnPointerDown(e =>
+                        {
+                            if (!e.Handled) open.Set(false);
+                        })
+                        .OnKeyDown(e =>
+                        {
+                            if (e.Key == Key.Escape)
+                            {
+                                open.Set(false);
+                                e.Handled = true;
+                            }
+                        });
+
+                    if (backdropBlur)
+                    {
+                        overlay.BackdropBlur(8f);
+                    }
+                }));
+
+                activeOverlay = overlay;
+                tree.OverlayRoot.Add(overlay);
+                tree.Focus(overlay);
+            });
+        });
+
+        return anchor;
+    }
+
+    /// <summary>Dropdown selector widget that pops its option list onto <see cref="UiTree.OverlayRoot"/>.</summary>
+    public static Element Select(Signal<int> selectedIndex, string[] options, string placeholder = "请选择...")
+    {
+        Element trigger = Views.Row(
+                Views.Label(() =>
+                {
+                    int idx = selectedIndex.Get();
+                    return idx >= 0 && idx < options.Length ? options[idx] : placeholder;
+                }).FontSize(13.5f).NoWrap().FlexGrow(1f),
+                Views.Label("▾").FontSize(12f).NoWrap())
+            .Padding(8f, 12f)
+            .Gap(8f)
+            .MinWidth(150f)
+            .Radius(10f)
+            .Cursor(Cursor.Pointer)
+            .Focusable(true)
+            .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
+            .BindStyle(el =>
+            {
+                Theme t = el.Tree?.Theme.Get() ?? Theme.Dark;
+                el.Background(t.Surface)
+                  .Border(1f, t.Border)
+                  .Color(t.Text)
+                  .Hover(h => h.Background = t.SurfaceHover)
+                  .Focused(f => { f.BorderWidth = 1.5f; f.BorderColor = t.Accent; });
+            });
+
+        trigger.OnClick(() =>
+        {
+            if (trigger.Tree is not { } tree) return;
+            var menuItems = new MenuItem[options.Length];
+            int current = selectedIndex.Peek();
+            for (int i = 0; i < options.Length; i++)
+            {
+                int idx = i;
+                string prefix = idx == current ? "✓ " : "   ";
+                menuItems[i] = new MenuItem(prefix + options[i], () => selectedIndex.Set(idx));
+            }
+            Rect r = trigger.LayoutRect;
+            ShowContextMenu(tree, r.X, r.Y + r.H + 4f, menuItems);
+        });
+
+        return trigger;
+    }
+}

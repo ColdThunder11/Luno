@@ -51,6 +51,7 @@ internal sealed unsafe class Window : IWindow
             throw new InvalidOperationException("luno: cannot create a window");
         }
         backend.Windows.Add(Hwnd, this);
+        Win32.DragAcceptFiles(Hwnd, 1);
         PlaceInitially();
         if (!options.Closable)
         {
@@ -83,6 +84,8 @@ internal sealed unsafe class Window : IWindow
 
     /// <summary>The window shows nothing of the system's around what it draws.</summary>
     private bool Captionless => _options.Frameless;
+
+    internal bool IsFrameless => Captionless;
 
     public nint Handle => Hwnd;
 
@@ -314,6 +317,34 @@ internal sealed unsafe class Window : IWindow
         Win32.SetForegroundWindow(Hwnd);
     }
 
+    public void BeginDragMove()
+    {
+        if (!_movable || _closed)
+        {
+            return;
+        }
+        Win32.ReleaseCapture();
+        Win32.SendMessageW(Hwnd, Msg.NcLButtonDown, (nuint)Ht.Caption, 0);
+    }
+
+    public void Minimize()
+    {
+        if (_closed)
+        {
+            return;
+        }
+        Win32.ShowWindow(Hwnd, ShowCmd.Minimize);
+    }
+
+    public void ToggleMaximize()
+    {
+        if (_closed)
+        {
+            return;
+        }
+        Win32.ShowWindow(Hwnd, IsMaximized ? ShowCmd.Restore : ShowCmd.ShowMaximized);
+    }
+
     public DipRect Bounds
     {
         get
@@ -479,6 +510,21 @@ internal sealed unsafe class Window : IWindow
                     return true;
                 }
                 break;
+            case Msg.NcHitTest:
+                if (Captionless && IsResizable && !IsMaximized)
+                {
+                    nint ht = HitTestFramelessBorder(lParam);
+                    if (ht != Ht.Client)
+                    {
+                        result = ht;
+                        return true;
+                    }
+                }
+                break;
+            case Msg.DropFiles:
+                HandleDropFiles((nint)wParam);
+                result = 0;
+                return true;
             case Msg.EraseBkgnd:
                 {
                     // The surface's own background, around it while it does not fill the window yet.
@@ -562,5 +608,57 @@ internal sealed unsafe class Window : IWindow
             _surface.Send(_state == WindowState.Minimized ? SurfaceEventKind.Hidden : SurfaceEventKind.Shown);
         }
         _handler.Resized();
+    }
+
+    internal nint HitTestFramelessBorder(nint lParam)
+    {
+        int x = (short)(lParam & 0xFFFF);
+        int y = (short)((lParam >> 16) & 0xFFFF);
+        RECT wr = Win32.WindowRect(Hwnd);
+        int border = Math.Max(4, Dpi.ToPx(6, Dpi.Of(Hwnd)));
+        bool left = x >= wr.Left && x < wr.Left + border;
+        bool right = x <= wr.Right && x >= wr.Right - border;
+        bool top = y >= wr.Top && y < wr.Top + border;
+        bool bottom = y <= wr.Bottom && y >= wr.Bottom - border;
+        if (top && left) return Ht.TopLeft;
+        if (top && right) return Ht.TopRight;
+        if (bottom && left) return Ht.BottomLeft;
+        if (bottom && right) return Ht.BottomRight;
+        if (left) return Ht.Left;
+        if (right) return Ht.Right;
+        if (top) return Ht.Top;
+        if (bottom) return Ht.Bottom;
+        return Ht.Client;
+    }
+
+    private void HandleDropFiles(nint hDrop)
+    {
+        if (hDrop == 0) return;
+        try
+        {
+            uint count = Win32.DragQueryFileW(hDrop, 0xFFFFFFFFu, null, 0);
+            if (count == 0) return;
+            var paths = new string[count];
+            for (uint i = 0; i < count; i++)
+            {
+                uint chars = Win32.DragQueryFileW(hDrop, i, null, 0);
+                if (chars == 0)
+                {
+                    paths[i] = string.Empty;
+                    continue;
+                }
+                char[] buf = new char[chars + 1];
+                fixed (char* p = buf)
+                {
+                    uint copied = Win32.DragQueryFileW(hDrop, i, p, (uint)buf.Length);
+                    paths[i] = new string(p, 0, (int)copied);
+                }
+            }
+            _handler.FilesDropped(paths);
+        }
+        finally
+        {
+            Win32.DragFinish(hDrop);
+        }
     }
 }

@@ -64,6 +64,10 @@ internal sealed class ElementTransitionState(Element owner) : IAnimationTicker
     private ScalarTrack _ty;
     private ScalarTrack _scale;
 
+    public bool IsActive =>
+        _bgProgress.IsActive || _borderProgress.IsActive || _textProgress.IsActive
+        || _opacity.IsActive || _radius.IsActive || _tx.IsActive || _ty.IsActive || _scale.IsActive;
+
     public ResolvedVisuals Resolve(
         in ResolvedVisuals target,
         in StyleTransition transition,

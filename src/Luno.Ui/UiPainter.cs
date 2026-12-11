@@ -13,6 +13,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
     public void Paint(
         Scene.Scene scene,
         Element root,
+        Element? overlayRoot,
         float viewportWidthDip,
         float viewportHeightDip,
         float scale,
@@ -26,6 +27,10 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         scene.Background = clearColor;
 
         PaintElement(scene, root, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText);
+        if (overlayRoot is not null && overlayRoot.Children.Count > 0)
+        {
+            PaintElement(scene, overlayRoot, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText);
+        }
     }
 
     private void PaintElement(Scene.Scene scene, Element el, float scale, float parentOpacity, float offsetX, float offsetY, InheritedText inherited)
@@ -34,14 +39,16 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         if (!el.IsVisible) return;
 
         Style baseStyle = el.Style;
-        Style? focusOverlay = !el.IsDisabled && el.IsFocused ? el.FocusedStyle : null;
-        Style? stateOverlay = el.IsDisabled
-            ? el.DisabledStyle
-            : el.IsPressed
-                ? el.PressedStyle
-                : el.IsHovered
-                    ? el.HoverStyle
-                    : null;
+        Style? focusOverlay = !el.IsDisabled && !el.IsExiting && el.IsFocused ? el.FocusedStyle : null;
+        Style? stateOverlay = el.IsExiting
+            ? el.ExitStyle
+            : el.IsDisabled
+                ? el.DisabledStyle
+                : el.IsPressed
+                    ? el.PressedStyle
+                    : el.IsHovered
+                        ? el.HoverStyle
+                        : null;
 
         float targetOpacity = stateOverlay?.Opacity ?? focusOverlay?.Opacity ?? baseStyle.Opacity ?? (el.IsDisabled ? 0.52f : 1f);
         InheritedText textProps = inherited.Resolve(baseStyle);
@@ -86,6 +93,16 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             }
             el.TransitionState ??= new ElementTransitionState(el);
             visuals = el.TransitionState.Resolve(in visuals, in transition, enter, el.Tree);
+            if (el.IsExiting && !el.TransitionState.IsActive)
+            {
+                el.CompleteExit();
+                return;
+            }
+        }
+        else if (el.IsExiting)
+        {
+            el.CompleteExit();
+            return;
         }
 
         float opacity = Math.Clamp(parentOpacity * visuals.Opacity, 0f, 1f);
@@ -94,12 +111,17 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         textProps = textProps with { Color = visuals.TextColor };
 
         Rect layoutRect = el.LayoutRect;
-        if (layoutRect.W <= 0f || layoutRect.H <= 0f) return;
+        bool hasArea = layoutRect.W > 0f && layoutRect.H > 0f;
+        Overflow overflow = baseStyle.Overflow ?? Overflow.Visible;
+        if (!hasArea && (el.Children.Count == 0 || overflow is Overflow.Hidden or Overflow.Scroll))
+        {
+            return;
+        }
 
         float totalOffX = offsetX + visuals.TranslateX;
         float totalOffY = offsetY + visuals.TranslateY;
         var dipRect = new Rect(layoutRect.X + totalOffX, layoutRect.Y + totalOffY, layoutRect.W, layoutRect.H);
-        if (MathF.Abs(visuals.Scale - 1f) > 1e-4f)
+        if (hasArea && MathF.Abs(visuals.Scale - 1f) > 1e-4f)
         {
             float scaledW = dipRect.W * visuals.Scale;
             float scaledH = dipRect.H * visuals.Scale;
@@ -118,7 +140,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
 
         // 1. Box shadow (outer)
         BoxShadow? shadow = stateOverlay?.Shadow ?? focusOverlay?.Shadow ?? baseStyle.Shadow;
-        if (shadow is { Inset: false } sh && sh.Color.A > 0)
+        if (hasArea && shadow is { Inset: false } sh && sh.Color.A > 0)
         {
             float spreadPx = sh.Spread * scale;
             var shadowRect = new Rect(
@@ -140,6 +162,27 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             });
         }
 
+        // 1b. Backdrop blur effect (M7 frosted glass)
+        float backdropBlur = stateOverlay?.BackdropBlur ?? focusOverlay?.BackdropBlur ?? baseStyle.BackdropBlur ?? 0f;
+        if (hasArea && backdropBlur > 0.1f)
+        {
+            int effectIdx = scene.Effects.Count;
+            scene.Effects.Add(new EffectOp
+            {
+                Effect = Effect.BackdropBlur,
+                Blur = backdropBlur * scale,
+            });
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Effect,
+                Rect = pxRect,
+                Radii = radiiPx,
+                Continuous = radius.Continuous,
+                Start = effectIdx,
+                Opacity = opacity,
+            });
+        }
+
         // 2. Background fill and/or border
         Color bg = visuals.Background;
         GradientFill? grad = stateOverlay?.Gradient ?? focusOverlay?.Gradient ?? baseStyle.Gradient;
@@ -149,7 +192,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         bool hasFill = grad.HasValue || bg.A > 0;
         bool hasBorder = borderW > 0f && borderColor.A > 0;
 
-        if (hasFill || hasBorder)
+        if (hasArea && (hasFill || hasBorder))
         {
             var op = new Op
             {
@@ -175,7 +218,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
 
         // 3. Inset shadow (inside box)
-        if (shadow is { Inset: true } insetSh && insetSh.Color.A > 0)
+        if (hasArea && shadow is { Inset: true } insetSh && insetSh.Color.A > 0)
         {
             float spreadPx = insetSh.Spread * scale;
             var holeRect = new Rect(
@@ -199,8 +242,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
 
         // 4. Optional clip
-        Overflow overflow = baseStyle.Overflow ?? Overflow.Visible;
-        bool clipped = overflow is Overflow.Hidden or Overflow.Scroll;
+        bool clipped = hasArea && overflow is Overflow.Hidden or Overflow.Scroll;
         if (clipped)
         {
             scene.Ops.Add(new Op
@@ -213,7 +255,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
 
         // 5. Text content, custom paint, or children
-        if (el.Kind == ElementKind.Text && !string.IsNullOrEmpty(el.TextContent))
+        if (hasArea && el.Kind == ElementKind.Text && !string.IsNullOrEmpty(el.TextContent))
         {
             Edges pad = baseStyle.Padding ?? Edges.Zero;
             float bw = baseStyle.BorderWidth ?? 0f;
@@ -231,16 +273,68 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         }
         else
         {
-            for (int i = 0; i < el.Children.Count; i++)
+            int childCount = el.Children.Count;
+            if (childCount > 0)
             {
-                PaintElement(scene, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps);
+                bool anyExiting = false;
+                for (int i = 0; i < childCount; i++)
+                {
+                    if (el.Children[i].IsExiting)
+                    {
+                        anyExiting = true;
+                        break;
+                    }
+                }
+
+                if (!HasCustomZIndex(el.Children))
+                {
+                    if (anyExiting)
+                    {
+                        Element[] snapshot = new Element[childCount];
+                        for (int i = 0; i < childCount; i++) snapshot[i] = el.Children[i];
+                        for (int i = 0; i < snapshot.Length; i++)
+                        {
+                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps);
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < childCount; i++)
+                        {
+                            PaintElement(scene, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps);
+                        }
+                    }
+                }
+                else
+                {
+                    int[] order = SortedChildOrder(el.Children);
+                    if (anyExiting)
+                    {
+                        Element[] snapshot = new Element[order.Length];
+                        for (int i = 0; i < order.Length; i++) snapshot[i] = el.Children[order[i]];
+                        for (int i = 0; i < snapshot.Length; i++)
+                        {
+                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps);
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < order.Length; i++)
+                        {
+                            PaintElement(scene, el.Children[order[i]], scale, opacity, totalOffX, totalOffY, textProps);
+                        }
+                    }
+                }
             }
         }
 
-        el.CustomPaintHandler?.Invoke(scene, el, scale, opacity);
+        if (hasArea)
+        {
+            el.CustomPaintHandler?.Invoke(scene, el, scale, opacity);
+        }
 
         // 6. Scrollbar thumb overlay for scrollable containers
-        if (overflow == Overflow.Scroll)
+        if (hasArea && overflow == Overflow.Scroll)
         {
             Edges pad = baseStyle.Padding ?? Edges.Zero;
             float bw = baseStyle.BorderWidth ?? 0f;
@@ -285,5 +379,35 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             cy - dy * halfLen,
             cx + dx * halfLen,
             cy + dy * halfLen);
+    }
+
+    internal static bool HasCustomZIndex(System.Collections.Generic.IReadOnlyList<Element> children)
+    {
+        for (int i = 0; i < children.Count; i++)
+        {
+            if ((children[i].Style.ZIndex ?? 0) != 0) return true;
+        }
+        return false;
+    }
+
+    internal static int[] SortedChildOrder(System.Collections.Generic.IReadOnlyList<Element> children)
+    {
+        int n = children.Count;
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        // Stable insertion sort by ZIndex (preserving tree order on equal ZIndex).
+        for (int i = 1; i < n; i++)
+        {
+            int idx = order[i];
+            int z = children[idx].Style.ZIndex ?? 0;
+            int j = i - 1;
+            while (j >= 0 && (children[order[j]].Style.ZIndex ?? 0) > z)
+            {
+                order[j + 1] = order[j];
+                j--;
+            }
+            order[j + 1] = idx;
+        }
+        return order;
     }
 }

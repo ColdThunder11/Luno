@@ -563,6 +563,323 @@ internal static class Program
             Assert.Equal(opsVisible, s3.Ops.Count, "caret solid immediately after typing ");
         });
 
+        Test.Run("FlexWrap wraps row items onto multiple lines cleanly", () =>
+        {
+            using var tree = new UiTree(() =>
+                Box(
+                    Row(
+                        Box().Size(80f, 24f).WithTag("a"),
+                        Box().Size(80f, 24f).WithTag("b"),
+                        Box().Size(80f, 24f).WithTag("c")
+                    ).Wrap().Gap(10f).Width(180f)
+                )
+            );
+            tree.Layout(300f, 200f);
+
+            Rect a = tree.FindByTag("a")!.LayoutRect;
+            Rect b = tree.FindByTag("b")!.LayoutRect;
+            Rect c = tree.FindByTag("c")!.LayoutRect;
+
+            Assert.Near(0f, a.X, 0.5f, "a.X ");
+            Assert.Near(0f, a.Y, 0.5f, "a.Y ");
+            Assert.Near(90f, b.X, 0.5f, "b.X ");
+            Assert.Near(0f, b.Y, 0.5f, "b.Y ");
+            Assert.Near(0f, c.X, 0.5f, "c wrapped to line 2 X ");
+            Assert.Near(34f, c.Y, 0.5f, "c wrapped to line 2 Y ");
+        });
+
+        Test.Run("Absolute positioning and ZIndex control paint order and reverse hit-testing", () =>
+        {
+            string clicked = "";
+            using var tree = new UiTree(() =>
+                Box(
+                    Box().Absolute(left: 10f, top: 10f).Size(80f, 80f).ZIndex(10)
+                        .Background(new Color(200, 50, 50, 255))
+                        .OnClick(() => clicked = "front")
+                        .WithTag("front"),
+                    Box().Absolute(left: 10f, top: 10f).Size(80f, 80f).ZIndex(1)
+                        .Background(new Color(50, 50, 200, 255))
+                        .OnClick(() => clicked = "back")
+                        .WithTag("back"),
+                    Box().Absolute(right: 12f, bottom: 14f).Size(40f, 20f).WithTag("corner")
+                ).Size(200f, 150f)
+            );
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 200f, 150f, 1f);
+
+            Rect corner = tree.FindByTag("corner")!.LayoutRect;
+            Assert.Near(148f, corner.X, 0.5f, "right-anchored X ");
+            Assert.Near(116f, corner.Y, 0.5f, "bottom-anchored Y ");
+
+            // Higher ZIndex paints LAST (on top) and receives clicks FIRST.
+            Assert.Equal(2, scene.Ops.Count, "two colored boxes painted ");
+            Assert.Equal(new Color(50, 50, 200, 255), scene.Ops[0].Color, "back painted first ");
+            Assert.Equal(new Color(200, 50, 50, 255), scene.Ops[1].Color, "front painted second ");
+
+            Click(tree, 40f, 40f);
+            Assert.Equal("front", clicked, "higher ZIndex wins hit-test ");
+        });
+
+        Test.Run("ExitStyle keeps Views.Show ghost element alive until exit animation finishes", () =>
+        {
+            Signal<bool> shown = Reactive.Reactive.NewSignal(true);
+            int clicks = 0;
+            bool cleanedUp = false;
+
+            using var tree = new UiTree(() =>
+                Box(
+                    Show(() => shown.Get(), () =>
+                    {
+                        Reactive.Reactive.OnCleanup(() => cleanedUp = true);
+                        return Box()
+                            .Size(100f, 40f)
+                            .Background(new Color(40, 120, 220, 255))
+                            .Exit(e => { e.Opacity = 0f; e.TranslateY = 16f; })
+                            .Transition(AnimationSpec.Tween(0.2f, Easing.Linear))
+                            .OnClick(() => clicks++)
+                            .WithTag("ghost");
+                    })
+                ).Size(200f, 100f)
+            );
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.True(tree.FindByTag("ghost") is not null, "initially mounted");
+
+            // Hide triggers ExitStyle ghost retention: still painted, ignores clicks, not yet disposed.
+            shown.Set(false);
+            scene = new Scene.Scene();
+            tree.Paint(scene, 200f, 100f, 1f); // starts exit transition
+            tree.AdvanceTime(0.1);
+            scene = new Scene.Scene();
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.True(tree.FindByTag("ghost") is not null, "ghost retained mid-exit");
+            Assert.True(!cleanedUp, "owner not disposed mid-exit");
+            Assert.True(scene.Ops.Count == 1 && scene.Ops[0].Opacity > 0.25f && scene.Ops[0].Opacity < 0.75f, "ghost fading out");
+
+            Click(tree, 50f, 20f);
+            Assert.Equal(0, clicks, "exiting ghost ignores clicks ");
+
+            // After full duration, exit finishes, ghost is removed and scope disposed.
+            tree.AdvanceTime(0.15);
+            scene = new Scene.Scene();
+            tree.Paint(scene, 200f, 100f, 1f);
+            Assert.True(tree.FindByTag("ghost") is null, "ghost removed after exit");
+            Assert.True(cleanedUp, "owner cleaned up after exit");
+        });
+
+        Test.Run("Dialog mounts on OverlayRoot with BackdropBlur and closes on Escape", () =>
+        {
+            Signal<bool> open = Reactive.Reactive.NewSignal(false);
+            using var tree = new UiTree(() =>
+                Column(
+                    Label("Main Content"),
+                    Dialog(open, "确认操作", () => Label("确定要继续吗？"), backdropBlur: true)
+                ).Size(500f, 400f)
+            );
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 500f, 400f, 1f);
+            Assert.Equal(0, tree.OverlayRoot.Children.Count, "closed dialog has no overlay ");
+
+            open.Set(true);
+            scene = new Scene.Scene();
+            tree.Paint(scene, 500f, 400f, 1f);
+            tree.AdvanceTime(0.08); // fade-in above 0 opacity
+            scene = new Scene.Scene();
+            tree.Paint(scene, 500f, 400f, 1f);
+            Assert.Equal(1, tree.OverlayRoot.Children.Count, "open dialog mounted on OverlayRoot ");
+            bool hasBlur = false;
+            foreach (Scene.Op op in scene.Ops)
+            {
+                if (op.Kind == Scene.OpKind.Effect && op.Start >= 0 && op.Start < scene.Effects.Count &&
+                    scene.Effects[op.Start].Effect == Scene.Effect.BackdropBlur)
+                    hasBlur = true;
+            }
+            Assert.True(hasBlur, "dialog emits BackdropBlur effect op");
+
+            // Pressing Escape closes the dialog signal.
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Escape });
+            Assert.True(!open.Get(), "Escape closed dialog");
+            tree.Paint(scene, 500f, 400f, 1f); // start exit transition
+            tree.AdvanceTime(0.35);
+            tree.Paint(scene, 500f, 400f, 1f);
+            Assert.Equal(0, tree.OverlayRoot.Children.Count, "overlay removed after exit ");
+        });
+
+        Test.Run("Select dropdown, ContextMenu, Tooltip, and Toast operate on OverlayRoot", () =>
+        {
+            Signal<int> selected = Reactive.Reactive.NewSignal(0);
+            string menuPicked = "";
+            using var tree = new UiTree(() =>
+                Column(
+                    Select(selected, ["默认蓝", "翡翠绿", "琥珀橙"]).Width(180f).WithTag("sel"),
+                    Button("悬停提示", () => { }).WithTooltip("这是悬浮提示", delaySeconds: 0.2).WithTag("tipBtn")
+                ).Padding(20f).Gap(12f)
+            );
+            tree.Layout(400f, 300f);
+
+            // 1. Select dropdown
+            Element sel = tree.FindByTag("sel")!;
+            Click(tree, sel.LayoutRect.X + 40f, sel.LayoutRect.Y + 16f);
+            tree.Layout(400f, 300f);
+            Assert.True(tree.OverlayRoot.Children.Count >= 1, "select popup opened");
+            // Click 2nd option inside dropdown menu (panel starts right below sel, padding 6, row ~32px -> 2nd row ~54px below)
+            Click(tree, sel.LayoutRect.X + 40f, sel.LayoutRect.Y + sel.LayoutRect.H + 4f + 6f + 34f + 12f);
+            Assert.Equal(1, selected.Get(), "select picked second option ");
+
+            // 2. ContextMenu
+            Overlays.ShowContextMenu(tree, 40f, 40f,
+                new MenuItem("复制", () => menuPicked = "copy"),
+                MenuItem.Separator,
+                new MenuItem("删除", () => menuPicked = "delete"));
+            tree.Layout(400f, 300f);
+            Click(tree, 70f, 40f + 6f + 14f);
+            Assert.Equal("copy", menuPicked, "context menu item invoked ");
+
+            // 3. Tooltip on hover delay
+            Element tipBtn = tree.FindByTag("tipBtn")!;
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = tipBtn.LayoutRect.X + 10f, Y = tipBtn.LayoutRect.Y + 10f });
+            int beforeTip = tree.OverlayRoot.Children.Count;
+            tree.AdvanceTime(0.25);
+            Assert.Equal(beforeTip + 1, tree.OverlayRoot.Children.Count, "tooltip appeared after delay ");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = 390f, Y = 290f });
+            Assert.Equal(beforeTip, tree.OverlayRoot.Children.Count, "tooltip hidden on pointer leave ");
+
+            // 4. Toast auto-dismiss
+            Overlays.ShowToast(tree, "已保存设置", ToastKind.Success, durationSeconds: 0.5);
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 400f, 300f, 1f);
+            Element toastStack = tree.OverlayRoot.Children[^1];
+            Assert.Equal(1, toastStack.Children.Count, "toast mounted ");
+            tree.AdvanceTime(0.55); // trigger exit
+            tree.Paint(scene, 400f, 300f, 1f);
+            tree.AdvanceTime(0.4); // finish exit animation
+            tree.Paint(scene, 400f, 300f, 1f);
+            Assert.Equal(0, toastStack.Children.Count, "toast auto-dismissed after exit ");
+        });
+
+        Test.Run("TextArea edits multiline text, handles Up/Down, IME, and clipboard", () =>
+        {
+            var clip = new MemoryClipboard();
+            Signal<string> text = Reactive.Reactive.NewSignal("Alpha\nBeta");
+            using var tree = new UiTree(() =>
+                Column(
+                    TextArea(text, "请输入多行文本...").Size(260f, 120f).WithTag("ta")
+                ).Padding(10f),
+                clipboard: clip
+            );
+            tree.Layout(320f, 180f);
+            Element ta = tree.FindByTag("ta")!;
+            Click(tree, ta.LayoutRect.X + 100f, ta.LayoutRect.Y + 40f);
+
+            // Enter inserts newline, IME commits Chinese text
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Enter });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "中文第三行" });
+            Assert.Equal("Alpha\nBeta\n中文第三行", text.Get(), "multiline Enter + CJK ");
+
+            // Ctrl+A, Ctrl+C copies entire multiline text
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = Modifiers.Ctrl });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = Modifiers.Ctrl });
+            Assert.Equal("Alpha\nBeta\n中文第三行", clip.ReadText(), "TextArea Ctrl+C ");
+
+            // Up arrow moves caret up a line without modifying text
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Right });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Up });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "!" });
+            Assert.True(text.Get().Contains("Beta!"), $"Up arrow navigated to line 2: {text.Get()}");
+        });
+
+        Test.Run("SelectableText copies selected range and Image/Canvas emit custom ops", () =>
+        {
+            var clip = new MemoryClipboard();
+            var bitmap = Scene.Scene.NewImageRGBA(4, 4, new byte[4 * 4 * 4]);
+            bool canvasPainted = false;
+
+            using var tree = new UiTree(() =>
+                Column(
+                    SelectableText("Selectable Luno Text").WithTag("st"),
+                    Image(bitmap).Size(32f, 24f),
+                    Canvas((scene, rect, scale) =>
+                    {
+                        canvasPainted = true;
+                        scene.Ops.Add(new Scene.Op
+                        {
+                            Kind = Scene.OpKind.Fill,
+                            Rect = new Rect(rect.X * scale, rect.Y * scale, rect.W * scale, rect.H * scale),
+                            Color = new Color(10, 200, 120, 255),
+                        });
+                    }).Size(40f, 20f)
+                ).Padding(10f).Gap(8f),
+                clipboard: clip
+            );
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 300f, 200f, 1f);
+            Assert.True(canvasPainted, "Canvas custom paint ran");
+            bool hasImageOp = false;
+            foreach (Scene.Op op in scene.Ops)
+            {
+                if (op.Kind == Scene.OpKind.Image && op.Image == bitmap)
+                    hasImageOp = true;
+            }
+            Assert.True(hasImageOp, "Views.Image emitted OpKind.Image");
+
+            Element st = tree.FindByTag("st")!;
+            Click(tree, st.LayoutRect.X + 10f, st.LayoutRect.Y + 8f);
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = Modifiers.Ctrl });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = Modifiers.Ctrl });
+            Assert.Equal("Selectable Luno Text", clip.ReadText(), "SelectableText Ctrl+A/C ");
+        });
+
+        Test.Run("VirtualList mounts only visible rows out of 10,000 items and updates on scroll", () =>
+        {
+            var items = new int[10_000];
+            for (int i = 0; i < items.Length; i++) items[i] = i;
+            Signal<IReadOnlyList<int>> source = Reactive.Reactive.NewSignal<IReadOnlyList<int>>(items);
+
+            int createdCount = 0;
+            int disposedCount = 0;
+            using var tree = new UiTree(() =>
+                VirtualList(() => source.Get(), rowHeight: 32f, (item, idx) =>
+                {
+                    createdCount++;
+                    Reactive.Reactive.OnCleanup(() => disposedCount++);
+                    return Row(Label($"Row #{item}")).Height(32f).WithTag($"row-{idx}");
+                }, overscan: 2).Size(300f, 160f).WithTag("vlist")
+            );
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 320f, 200f, 1f);
+            tree.Paint(scene, 320f, 200f, 1f);
+
+            // Viewport 160px / 32px = 5 visible rows + 2 overscan = ~7-12 rows mounted, NOT 10,000!
+            Assert.True(createdCount >= 5 && createdCount <= 16, $"initial mounted rows expected 5..16, got {createdCount}");
+            Assert.True(tree.FindByTag("row-0") is not null, "row 0 mounted");
+            Assert.True(tree.FindByTag("row-500") is null, "row 500 not mounted");
+
+            // Scroll down by 640px (20 rows)
+            Element vlist = tree.FindByTag("vlist")!;
+            tree.DispatchEvent(new SurfaceEvent
+            {
+                Kind = SurfaceEventKind.PointerMove,
+                X = vlist.LayoutRect.X + 50f,
+                Y = vlist.LayoutRect.Y + 50f,
+            });
+            tree.DispatchEvent(new SurfaceEvent
+            {
+                Kind = SurfaceEventKind.PointerScroll,
+                X = vlist.LayoutRect.X + 50f,
+                Y = vlist.LayoutRect.Y + 50f,
+                DY = 640.0,
+            });
+            tree.Layout(320f, 200f);
+
+            Assert.True(disposedCount > 0, "scrolled-out rows were disposed");
+            Assert.True(tree.FindByTag("row-0") is null, "row 0 unmounted after scroll");
+            Assert.True(tree.FindByTag("row-20") is not null, "row 20 mounted after scroll");
+        });
+
         return Test.Exit();
     }
 
