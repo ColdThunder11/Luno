@@ -214,6 +214,8 @@ internal static class Program
                 {
                     Assert.Equal(152, sizeof(OPENFILENAMEW), "OPENFILENAMEW x64 size ");
                     Assert.Equal(976, sizeof(NOTIFYICONDATAW), "NOTIFYICONDATAW x64 size ");
+                    Assert.Equal(32, sizeof(ICONINFO), "ICONINFO x64 size ");
+                    Assert.Equal(32, sizeof(FLASHWINFO), "FLASHWINFO x64 size ");
                 }
             }
             string filter = Win32FileDialogs.BuildFilterBuffer("PNG (*.png)|*.png|All (*.*)|*.*");
@@ -221,8 +223,17 @@ internal static class Program
             using var backend = new WindowsBackend();
             Assert.True(backend.FileDialogs is not null, "backend.FileDialogs available");
             Assert.True(backend.Notifications.IsSupported, "Windows notifications supported");
+            Assert.True(backend.AppIcon is not null, "backend.AppIcon available");
             Assert.Equal(Niif.Warning | Niif.NoSound, Win32NotificationCenter.MapInfoFlags(NotificationIcon.Warning, silent: true), "warning + silent flags ");
             Assert.Equal(Niif.Error, Win32NotificationCenter.MapInfoFlags(NotificationIcon.Error, silent: false), "error flags ");
+
+            // Verify badge rendering and native 32-bit alpha HICON creation/destruction on Windows.
+            byte[] badge = Win32AppIcon.RenderBadgeRgba("3", 24);
+            Assert.Equal(24 * 24 * 4, badge.Length, "badge RGBA byte length ");
+            Assert.True(badge.Any(b => b == 235), "badge red circle rendered");
+            nint hIcon = Win32AppIcon.CreateAlphaIconFromRgba(badge, 24, 24, 24);
+            Assert.True(hIcon != 0, "native 32-bit alpha HICON created");
+            Assert.True(Win32.DestroyIcon(hIcon) != 0, "HICON destroyed cleanly");
         });
 
         return Test.Exit();

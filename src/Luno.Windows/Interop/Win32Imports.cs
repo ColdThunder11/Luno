@@ -238,6 +238,24 @@ internal static unsafe partial class Win32
     [LibraryImport("user32.dll")]
     internal static partial nint LoadIconW(nint instance, nint name);
 
+    [LibraryImport("user32.dll")]
+    internal static partial nint CreateIconIndirect(ICONINFO* iconInfo);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int DestroyIcon(nint hIcon);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int FlashWindowEx(FLASHWINFO* pwfi);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint RegisterWindowMessageW(char* lpString);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial nint CreateDIBSection(nint hdc, BITMAPINFOHEADER* pbmi, uint usage, void** ppvBits, nint hSection, uint offset);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial nint CreateBitmap(int width, int height, uint planes, uint bitCount, void* bits);
+
     [LibraryImport("gdi32.dll")]
     internal static partial int SetDIBitsToDevice(nint dc, int x, int y, uint width, uint height, int sourceX, int sourceY, uint start, uint lines, void* bits, BITMAPINFOHEADER* info, uint usage);
 
@@ -252,6 +270,9 @@ internal static unsafe partial class Win32
 
     [LibraryImport("ole32.dll")]
     internal static partial int CoInitializeEx(void* reserved, uint coinit);
+
+    [LibraryImport("ole32.dll")]
+    internal static partial int CoCreateInstance(Guid* rclsid, nint pUnkOuter, uint dwClsContext, Guid* riid, nint* ppv);
 
     [LibraryImport("dwmapi.dll")]
     internal static partial int DwmSetWindowAttribute(nint hwnd, int attribute, void* value, int size);

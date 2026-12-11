@@ -34,6 +34,9 @@ public static class App
     /// <summary>Native OS system notification center.</summary>
     public static INotificationCenter Notifications => Backend.Notifications;
 
+    /// <summary>Unified Windows taskbar icon / macOS Dock icon controller (custom icon, badge, progress, attention).</summary>
+    public static IAppIcon Icon => Backend.AppIcon;
+
     /// <summary>Convenience helper that sends a native OS system notification.</summary>
     public static bool Notify(string title, string body, NotificationIcon icon = NotificationIcon.Info, bool silent = false, string? id = null) =>
         Notifications.Show(new Notification(id ?? Guid.NewGuid().ToString("N"), title, body, icon, silent));

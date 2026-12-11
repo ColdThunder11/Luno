@@ -35,6 +35,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     private IClipboard? _clipboard;
     private IFileDialogs? _fileDialogs;
     private MacOSNotificationCenter? _notifications;
+    private MacOSDockIcon? _appIcon;
 
     internal static MacOSBackend? Current => _current;
 
@@ -43,6 +44,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     public IClipboard Clipboard => _clipboard ??= new MacOSClipboard();
     public IFileDialogs FileDialogs => _fileDialogs ??= new MacOSFileDialogs();
     public INotificationCenter Notifications => _notifications ??= new MacOSNotificationCenter();
+    public IAppIcon AppIcon => _appIcon ??= new MacOSDockIcon();
 
     public void Init(AppHandler handler, AppOptions options)
     {
@@ -182,6 +184,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _appIcon?.Dispose();
         foreach (MacOSTrayIcon icon in _trayIcons.ToArray()) icon.Dispose();
         foreach (MacOSWindow win in _windows.ToArray()) win.Dispose();
         if (_wakeSource != 0)

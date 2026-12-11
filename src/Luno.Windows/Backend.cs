@@ -34,7 +34,9 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     private IClipboard? _clipboard;
     private IFileDialogs? _fileDialogs;
     private Win32NotificationCenter? _notifications;
+    private Win32AppIcon? _appIcon;
     private string _appName = "Luno";
+    internal uint TaskbarButtonCreatedMsg;
     private uint _nextTrayId = 1;
     private readonly Dictionary<uint, Win32TrayIcon> _trayIcons = [];
 
@@ -62,6 +64,10 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
 
     public INotificationCenter Notifications => _notifications ??= new Win32NotificationCenter(this, () => _appHwnd, () => _appName);
 
+    public IAppIcon AppIcon => _appIcon ??= new Win32AppIcon(this);
+
+    internal Win32AppIcon? ActiveAppIcon => _appIcon;
+
     public ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null)
     {
         uint id = _nextTrayId++;
@@ -81,6 +87,10 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
         // Fails when the process is already aware, as a manifest made it.
         Win32.SetProcessDpiAwarenessContext(DpiAwareness.PerMonitorV2);
         RegisterClasses();
+        fixed (char* tbMsg = "TaskbarButtonCreated")
+        {
+            TaskbarButtonCreatedMsg = Win32.RegisterWindowMessageW(tbMsg);
+        }
         fixed (char* name = AppClass)
         {
             _appHwnd = Win32.CreateWindow(0, name, null, Style.Overlapped, 0, 0, 0, 0, 0);
@@ -184,6 +194,7 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
         }
         _exiting = true;
         _notifications?.Dispose();
+        _appIcon?.Dispose();
         if (_trayIcons.Count > 0)
         {
             var icons = new Win32TrayIcon[_trayIcons.Count];

@@ -170,6 +170,14 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<int> counter = Reactive.Reactive.NewSignal(3);
         Signal<bool> springRight = Reactive.Reactive.NewSignal(false);
         Scene.Image badgeImage = BuildProceduralPngImage();
+        int badgeNum = 0;
+        bool taskbarProgressOn = false;
+
+        // Apply custom RGBA icon to Windows Taskbar / macOS Dock immediately!
+        if (badgeImage.Pix is { } iconPix)
+        {
+            App.Icon.SetIcon(iconPix, badgeImage.W, badgeImage.H);
+        }
 
         ITextEngine textEngine = OperatingSystem.IsWindows()
             ? new DirectWriteEngine()
@@ -197,7 +205,29 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                 notes, vlistSource,
                 counter, springRight, badgeImage,
                 () => mainWindow,
-                ShowNotice),
+                ShowNotice,
+                onCycleBadge: () =>
+                {
+                    badgeNum = (badgeNum + 1) % 5;
+                    string label = badgeNum == 0 ? string.Empty : badgeNum == 4 ? "99+" : badgeNum.ToString();
+                    App.Icon.SetBadge(label);
+                    clipStatus.Set(label.Length == 0 ? "已清除任务栏/Dock 角标" : $"已设置任务栏/Dock 角标：{label}");
+                },
+                onToggleTaskbarProgress: () =>
+                {
+                    taskbarProgressOn = !taskbarProgressOn;
+                    if (taskbarProgressOn)
+                    {
+                        double frac = volume.Peek() / 100.0;
+                        App.Icon.SetProgress(AppIconProgressState.Normal, frac);
+                        clipStatus.Set($"任务栏/Dock 进度条已开启：{Math.Round(frac * 100)}%");
+                    }
+                    else
+                    {
+                        App.Icon.SetProgress(AppIconProgressState.None);
+                        clipStatus.Set("已清除任务栏/Dock 进度条");
+                    }
+                }),
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
@@ -331,7 +361,9 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<bool> springRight,
         Scene.Image badgeImage,
         Func<IWindow?> getWindow,
-        Action<string, ToastKind> showNotice)
+        Action<string, ToastKind> showNotice,
+        Action onCycleBadge,
+        Action onToggleTaskbarProgress)
     {
         return Column(
             // Top bar
@@ -387,7 +419,7 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                     .FlexGrow(1f),
                 Show(
                     () => activeTab.Get() == 1,
-                    () => BuildControlsTab(theme, autoSave, notifications, volume, renderPreset, clipStatus, fileStatus, dialogOpen, getWindow, showNotice))
+                    () => BuildControlsTab(theme, autoSave, notifications, volume, renderPreset, clipStatus, fileStatus, dialogOpen, getWindow, showNotice, onCycleBadge, onToggleTaskbarProgress))
                     .FlexGrow(1f),
                 Show(
                     () => activeTab.Get() == 2,
@@ -499,7 +531,9 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
         Signal<string> fileStatus,
         Signal<bool> dialogOpen,
         Func<IWindow?> getWindow,
-        Action<string, ToastKind> showNotice)
+        Action<string, ToastKind> showNotice,
+        Action onCycleBadge,
+        Action onToggleTaskbarProgress)
     {
         return Card(
             Label("交互控件、浮层与 Windows 桌面集成")
@@ -544,6 +578,10 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
                             id: "luno-demo-notify");
                         clipStatus.Set(ok ? "已发送原生系统通知（请查看屏幕右下角/通知中心）" : "当前环境未接受系统通知");
                     }).WithTooltip("发送 Windows Action Center / macOS 通知中心原生横幅"),
+                    Button("任务栏/Dock 角标", onCycleBadge)
+                        .WithTooltip("循环设置 Windows 任务栏叠加角标 / macOS Dock 角标"),
+                    Button("任务栏/Dock 进度", onToggleTaskbarProgress)
+                        .WithTooltip("按当前滑块百分比切换 Windows 任务栏 / macOS Dock 进度条"),
                     Button("打开文件...", () =>
                     {
                         string? picked = App.FileDialogs.OpenFile(getWindow(), "选择文件", "所有文件 (*.*)|*.*|PNG 图片 (*.png)|*.png");

@@ -83,6 +83,9 @@ public interface IBackend
     /// <summary>Native OS system notification center.</summary>
     INotificationCenter Notifications { get; }
 
+    /// <summary>Unified Windows taskbar icon / macOS Dock icon controller.</summary>
+    IAppIcon AppIcon { get; }
+
     /// <summary>Creates a system tray notification icon.</summary>
     ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null);
 }

@@ -439,6 +439,15 @@ internal static unsafe class ObjC
     public static CGPoint SendPoint(nint t, nint s, CGPoint p, nint view) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, CGPoint, nint, CGPoint>)_msgSend)(t, s, p, view);
 
+    public static CGSize SendSize(nint t, nint s) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, CGSize>)_msgSend)(t, s);
+
+    public static nint SendColorRGBA(nint cls, nint s, double r, double g, double b, double a) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, double, double, double, double, nint>)_msgSend)(cls, s, r, g, b, a);
+
+    public static nint SendInitWithCGImage(nint t, nint s, nint cgImage, CGSize size) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, nint, CGSize, nint>)_msgSend)(t, s, cgImage, size);
+
     public static CGRect SendRect(nint t, nint s)
     {
         if (RuntimeInformation.ProcessArchitecture == Architecture.X64)

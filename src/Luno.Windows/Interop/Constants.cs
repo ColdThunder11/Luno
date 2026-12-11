@@ -26,6 +26,7 @@ internal static class Msg
     public const uint Paint = 0x000F;
     public const uint SetCursor = 0x0020;
     public const uint WindowPosChanging = 0x0046;
+    public const uint SetIcon = 0x0080;
     public const uint NCCalcSize = 0x0083;
     public const uint NcHitTest = 0x0084;
     public const uint NcLButtonDown = 0x00A1;
@@ -121,6 +122,25 @@ internal static class Nin
 {
     public const uint BalloonTimeout = 0x0404;   // WM_USER + 4
     public const uint BalloonUserClick = 0x0405; // WM_USER + 5
+}
+
+internal static class Flashw
+{
+    public const uint Stop = 0x00000000;
+    public const uint Caption = 0x00000001;
+    public const uint Tray = 0x00000002;
+    public const uint All = Caption | Tray;
+    public const uint Timer = 0x00000004;
+    public const uint TimerNoFg = 0x0000000C;
+}
+
+internal static class Tbpf
+{
+    public const uint NoProgress = 0x0;
+    public const uint Indeterminate = 0x1;
+    public const uint Normal = 0x2;
+    public const uint Error = 0x4;
+    public const uint Paused = 0x8;
 }
 
 /// <summary>Window styles.</summary>
@@ -512,4 +532,26 @@ internal unsafe struct NOTIFYICONDATAW
     public uint InfoFlags;
     public Guid GuidItem;
     public nint BalloonIcon;
+}
+
+/// <summary>ICONINFO (32 bytes on x64).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ICONINFO
+{
+    public int IsIcon;
+    public uint XHotspot;
+    public uint YHotspot;
+    public nint MaskBitmap;
+    public nint ColorBitmap;
+}
+
+/// <summary>FLASHWINFO (32 bytes on x64).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct FLASHWINFO
+{
+    public uint Size;
+    public nint Hwnd;
+    public uint Flags;
+    public uint Count;
+    public uint Timeout;
 }

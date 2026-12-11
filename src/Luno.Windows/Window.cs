@@ -52,6 +52,7 @@ internal sealed unsafe class Window : IWindow
         }
         backend.Windows.Add(Hwnd, this);
         Win32.DragAcceptFiles(Hwnd, 1);
+        backend.ActiveAppIcon?.ApplyToWindow(Hwnd);
         PlaceInitially();
         if (!options.Closable)
         {
@@ -423,6 +424,12 @@ internal sealed unsafe class Window : IWindow
     /// run, with result as what the app returns when it is true.</summary>
     internal bool Message(uint message, nuint wParam, nint lParam, out nint result)
     {
+        if (message != 0 && message == _backend.TaskbarButtonCreatedMsg)
+        {
+            _backend.ActiveAppIcon?.ApplyToWindow(Hwnd);
+            result = 0;
+            return true;
+        }
         switch (message)
         {
             case Msg.Close:

@@ -95,6 +95,10 @@ internal static class Program
             Assert.Equal("display notification \"内容\\\\测试 换行\" with title \"Luno \\\"提醒\\\"\" sound name \"default\"", script, "applescript with sound ");
             string silentScript = MacOSNotificationCenter.BuildAppleScript("Title", "Body", silent: true);
             Assert.Equal("display notification \"Body\" with title \"Title\"", silentScript, "silent applescript ");
+
+            using var macBackend = new MacOSBackend();
+            Assert.True(macBackend.AppIcon is not null, "macOS AppIcon (Dock) available");
+            Assert.True(macBackend.Notifications is not null, "macOS Notifications available");
         });
 
         if (OperatingSystem.IsMacOS())

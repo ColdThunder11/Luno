@@ -55,3 +55,44 @@ public interface INotificationCenter
     /// <summary>Dismisses all active notifications created by this app.</summary>
     void RemoveAll();
 }
+
+/// <summary>Progress state displayed on the Windows taskbar button or macOS Dock icon.</summary>
+public enum AppIconProgressState : byte
+{
+    None = 0,
+    Normal = 1,
+    Indeterminate = 2,
+    Paused = 3,
+    Error = 4,
+}
+
+/// <summary>Urgency level for requesting user attention on the taskbar or Dock.</summary>
+public enum AttentionKind : byte
+{
+    /// <summary>Brief notification (Windows: flash until focused; macOS: single Dock bounce).</summary>
+    Informational = 0,
+    /// <summary>Persistent notification (Windows: continuous flash; macOS: repeated Dock bounce until focused).</summary>
+    Critical = 1,
+}
+
+/// <summary>
+/// Unified cross-platform controller for the Windows taskbar button icon and macOS Dock tile icon:
+/// custom RGBA icon, badge label, progress indicator, and attention flash/bounce.
+/// </summary>
+public interface IAppIcon
+{
+    /// <summary>Sets the taskbar / Dock icon from straight RGBA8888 pixels (width × height × 4). Pass empty span to restore default.</summary>
+    void SetIcon(ReadOnlySpan<byte> rgbaPixels, int width, int height);
+
+    /// <summary>Sets a short badge text (e.g. "3", "99+", "•") on the Windows taskbar overlay or macOS Dock badge. Null or empty clears it.</summary>
+    void SetBadge(string? label);
+
+    /// <summary>Displays or clears a progress bar on the Windows taskbar button or macOS Dock tile (value in [0, 1]).</summary>
+    void SetProgress(AppIconProgressState state, double value = 0.0);
+
+    /// <summary>Requests user attention via Windows taskbar flash or macOS Dock bounce.</summary>
+    void RequestAttention(AttentionKind kind = AttentionKind.Informational);
+
+    /// <summary>Stops any active taskbar flash or Dock bounce.</summary>
+    void CancelAttention();
+}
