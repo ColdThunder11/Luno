@@ -1,0 +1,301 @@
+// Ported from MyGo (MIT), internal/windows/app.go: the Windows backend. A
+// window procedure handles the windows of every class; the windows are found
+// by their HWND.
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using Luno.Platform;
+using Microsoft.Win32;
+using Luno.Windows.Interop;
+
+namespace Luno.Windows;
+
+/// <summary>The Windows (Win32) implementation of <see cref="IBackend"/>.</summary>
+public sealed unsafe class WindowsBackend : IBackend, IDisposable
+{
+    /// <summary>The platform's name.</summary>
+    public string Name => "windows";
+
+    private AppHandler _handler = null!;
+    private nint _appHwnd; // the hidden window that takes the app's messages
+    private bool _running;
+    // exiting tells that the windows are destroyed with the default procedure alone.
+    private bool _exiting;
+    private int _signaled;
+    private readonly object _postedGate = new();
+    private List<Action>? _posted;
+
+    // The exception a handler threw inside a window procedure, which Run rethrows.
+    private ExceptionDispatchInfo? _pending;
+    private ITheme? _theme;
+
+    internal readonly Dictionary<nint, Window> Windows = [];
+    internal readonly Dictionary<nint, Surface> Surfaces = [];
+    internal readonly uint ThreadId = Win32.GetCurrentThreadId();
+
+    internal const string AppClass = "LunoApp";
+    internal const string WindowClass = "LunoWindow";
+    internal const string SurfaceClass = "LunoSurface";
+
+    private static WindowsBackend? _current;
+    private static bool _classesRegistered;
+
+    /// <summary>The backend whose windows are on screen.</summary>
+    internal static WindowsBackend? Current => _current;
+
+    public bool IsMainThread => Win32.GetCurrentThreadId() == ThreadId;
+
+    public ITheme Theme => _theme ??= new Theme();
+
+    public void Init(AppHandler handler, AppOptions options)
+    {
+        _handler = handler;
+        _current = this;
+        Win32.CoInitializeEx(null, Ole.CoinitApartmentThreaded);
+        // Fails when the process is already aware, as a manifest made it.
+        Win32.SetProcessDpiAwarenessContext(DpiAwareness.PerMonitorV2);
+        RegisterClasses();
+        fixed (char* name = AppClass)
+        {
+            _appHwnd = Win32.CreateWindow(0, name, null, Style.Overlapped, 0, 0, 0, 0, 0);
+        }
+        if (_appHwnd == 0)
+        {
+            throw new InvalidOperationException("luno: cannot create the application window");
+        }
+    }
+
+    /// <summary>Runs the event loop until Quit: a handler's exception ends it,
+    /// and is thrown here.</summary>
+    public void Run()
+    {
+        _running = true;
+        Win32.Post(_appHwnd, Msg.AppReady, 0, 0);
+        if (_posted is { Count: > 0 })
+        {
+            Win32.Post(_appHwnd, Msg.AppRun, 0, 0);
+        }
+        while (Win32.GetMessage(out var message))
+        {
+            Win32.Dispatch(in message);
+            if (_pending is { } pending)
+            {
+                _running = false;
+                pending.Throw();
+            }
+        }
+        _running = false;
+    }
+
+    /// <summary>Ends the event loop: Run returns afterwards.</summary>
+    public void Quit()
+    {
+        Win32.PostQuitMessage(0);
+    }
+
+    /// <summary>Wakes the event loop from any thread; calls coalesce.</summary>
+    public void Signal()
+    {
+        if (_appHwnd == 0 || Interlocked.CompareExchange(ref _signaled, 1, 0) != 0)
+        {
+            return;
+        }
+        Win32.Post(_appHwnd, Msg.AppDispatch, 0, 0);
+    }
+
+    /// <summary>Runs an action on the main thread, from any thread.</summary>
+    public void Post(Action action)
+    {
+        lock (_postedGate)
+        {
+            bool first = _posted is null || _posted.Count == 0;
+            (_posted ??= []).Add(action);
+            if (first && _appHwnd != 0 && _running)
+            {
+                Win32.Post(_appHwnd, Msg.AppRun, 0, 0);
+            }
+        }
+    }
+
+    private void RunPosted()
+    {
+        List<Action>? posted;
+        lock (_postedGate)
+        {
+            posted = _posted;
+            _posted = null;
+        }
+        if (posted is null)
+        {
+            return;
+        }
+        foreach (var action in posted)
+        {
+            action();
+        }
+    }
+
+    /// <summary>Creates a window.</summary>
+    public IWindow NewWindow(WindowOptions options, WindowHandler handler)
+    {
+        return new Window(this, options, handler);
+    }
+
+    /// <summary>Destroys the windows still there, the application window
+    /// last. It runs before the process exits, so that Windows does not call
+    /// into the backend while the runtime shuts down.</summary>
+    public void Dispose()
+    {
+        if (_exiting || _appHwnd == 0 || Win32.GetCurrentThreadId() != ThreadId)
+        {
+            return;
+        }
+        _exiting = true;
+        // A copy: destroying a window takes it out of the table.
+        var windows = new Window[Windows.Count];
+        ((ICollection<Window>)Windows.Values).CopyTo(windows, 0);
+        foreach (var window in windows)
+        {
+            Win32.DestroyWindow(window.Hwnd);
+        }
+        Win32.DestroyWindow(_appHwnd);
+        _appHwnd = 0;
+    }
+
+    /// <summary>Keeps the first exception a handler threw, for Run.</summary>
+    internal void Failed(Exception exception)
+    {
+        _pending ??= ExceptionDispatchInfo.Capture(exception);
+    }
+
+    private static void RegisterClasses()
+    {
+        if (_classesRegistered)
+        {
+            return;
+        }
+        nint cursor = Win32.LoadCursorW(0, Resource.CursorArrow);
+        nint icon = Win32.LoadIconW(0, Resource.IconApplication);
+        fixed (char* app = AppClass)
+        fixed (char* window = WindowClass)
+        fixed (char* surface = SurfaceClass)
+        {
+            Register(app, cursor, icon);
+            Register(window, cursor, icon);
+            // The surface paints itself whole: it erases nothing, and sets its cursor as the content asks.
+            Register(surface, cursor, icon);
+        }
+        _classesRegistered = true;
+
+        static void Register(char* name, nint cursor, nint icon)
+        {
+            WNDCLASSEXW wc = new()
+            {
+                Style = 0x0003, // CS_HREDRAW | CS_VREDRAW
+                WndProc = &WndProc,
+                Instance = Win32.Instance,
+                Cursor = cursor,
+                Icon = icon,
+                IconSmall = icon,
+                ClassName = name,
+            };
+            wc.Size = (uint)sizeof(WNDCLASSEXW);
+            if (Win32.RegisterClassExW(&wc) == 0)
+            {
+                throw new InvalidOperationException("luno: cannot register the window class");
+            }
+        }
+    }
+
+    // Win32 calls it with stdcall, which is the only convention on x64 and arm64.
+    [UnmanagedCallersOnly]
+    private static nint WndProc(nint hwnd, uint message, nuint wParam, nint lParam)
+    {
+        var backend = _current;
+        if (backend == null || backend._exiting)
+        {
+            return Win32.DefWindowProcW(hwnd, message, wParam, lParam);
+        }
+        try
+        {
+            if (hwnd == backend._appHwnd && backend.AppMessage(message, wParam, lParam, out nint result))
+            {
+                return result;
+            }
+            if (backend.Windows.TryGetValue(hwnd, out var window) && window.Message(message, wParam, lParam, out result))
+            {
+                return result;
+            }
+            if (backend.Surfaces.TryGetValue(hwnd, out var surface) && surface.Message(message, wParam, lParam, out result))
+            {
+                return result;
+            }
+        }
+        catch (Exception e)
+        {
+            backend.Failed(e);
+        }
+        return Win32.DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    /// <summary>Handles the messages of the application window. It returns
+    /// false to let the default procedure run too.</summary>
+    private bool AppMessage(uint message, nuint wParam, nint lParam, out nint result)
+    {
+        result = 0;
+        switch (message)
+        {
+            case Msg.AppReady:
+                _handler.Ready();
+                return true;
+            case Msg.AppDispatch:
+                Interlocked.Exchange(ref _signaled, 0);
+                _handler.Dispatch();
+                return true;
+            case Msg.AppWake:
+                return true;
+            case Msg.AppRun:
+                RunPosted();
+                return true;
+            case Msg.SettingChange:
+                {
+                    string setting = lParam != 0 ? new string((char*)lParam) : string.Empty;
+                    if (setting == "ImmersiveColorSet")
+                    {
+                        _handler.ThemeChanged();
+                    }
+                    else if (setting == "intl")
+                    {
+                        // The display languages or the regional formats.
+                        _handler.LocaleChanged();
+                    }
+                    return false;
+                }
+            case Msg.DisplayChange:
+                _handler.DisplaysChanged();
+                return false;
+            case Msg.QueryEndSession:
+                result = 1;
+                return true;
+            case Msg.EndSession:
+                if (wParam != 0)
+                {
+                    _handler.QuitRequested();
+                }
+                return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>The system's appearance, from the user's preferences.</summary>
+internal sealed class Theme : ITheme
+{
+    private const string PersonalizeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+    /// <summary>Whether the system's apps are in their dark appearance.</summary>
+    public bool IsDark => Registry.GetValue(PersonalizeKey, "AppsUseLightTheme", null) is int light && light == 0;
+}

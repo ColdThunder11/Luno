@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Luno.Core</RootNamespace>
+    <AssemblyName>Luno.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

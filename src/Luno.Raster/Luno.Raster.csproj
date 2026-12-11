@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Luno.Raster</RootNamespace>
+    <AssemblyName>Luno.Raster</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />
+  </ItemGroup>
+</Project>

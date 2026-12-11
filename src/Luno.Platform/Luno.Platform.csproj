@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Luno.Platform</RootNamespace>
+    <AssemblyName>Luno.Platform</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+  </ItemGroup>
+</Project>

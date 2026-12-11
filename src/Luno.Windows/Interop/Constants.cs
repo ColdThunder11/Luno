@@ -1,0 +1,297 @@
+// Ported from MyGo (MIT), internal/windows/win32.go: the messages, styles
+// and structures of Win32 that the backend uses.
+
+using System.Runtime.InteropServices;
+
+namespace Luno.Windows.Interop;
+
+/// <summary>Window messages.</summary>
+internal static class Msg
+{
+    public const uint Destroy = 0x0002;
+    public const uint Move = 0x0003;
+    public const uint Size = 0x0005;
+    public const uint Activate = 0x0006;
+    public const uint SetFocus = 0x0007;
+    public const uint KillFocus = 0x0008;
+    public const uint Close = 0x0010;
+    public const uint QueryEndSession = 0x0011;
+    public const uint Quit = 0x0012;
+    public const uint EraseBkgnd = 0x0014;
+    public const uint EndSession = 0x0016;
+    public const uint ShowWindow = 0x0018;
+    public const uint SettingChange = 0x001A;
+    public const uint GetMinMaxInfo = 0x0024;
+    public const uint Paint = 0x000F;
+    public const uint WindowPosChanging = 0x0046;
+    public const uint NCCalcSize = 0x0083;
+    public const uint DisplayChange = 0x007E;
+    public const uint Timer = 0x0113;
+    public const uint DpiChanged = 0x02E0;
+
+    /// <summary>WM_APP: the app's own messages start here.</summary>
+    public const uint App = 0x8000;
+    public const uint AppDispatch = App + 1;
+    public const uint AppWake = App + 2;
+    public const uint AppReady = App + 4;
+    public const uint AppRun = App + 10;
+}
+
+/// <summary>Window styles.</summary>
+internal static class Style
+{
+    public const uint Overlapped = 0x00000000;
+    public const uint Popup = 0x80000000;
+    public const uint Child = 0x40000000;
+    public const uint Visible = 0x10000000;
+    public const uint Maximize = 0x01000000;
+    public const uint ClipSiblings = 0x04000000;
+    public const uint ClipChildren = 0x02000000;
+    public const uint Caption = 0x00C00000;
+    public const uint SysMenu = 0x00080000;
+    public const uint ThickFrame = 0x00040000;
+    public const uint MinimizeBox = 0x00020000;
+    public const uint MaximizeBox = 0x00010000;
+    public const uint OverlappedWindow = Overlapped | Caption | SysMenu | ThickFrame | MinimizeBox | MaximizeBox;
+
+    public const uint ExTopmost = 0x00000008;
+    public const uint ExToolWindow = 0x00000080;
+    public const uint ExAppWindow = 0x00040000;
+    public const uint ExNoActivate = 0x08000000;
+
+    public const int Index = -16;       // GWL_STYLE
+    public const int ExIndex = -20;     // GWL_EXSTYLE
+}
+
+/// <summary>ShowWindow's commands.</summary>
+internal static class ShowCmd
+{
+    public const int Hide = 0;
+    public const int Shownormal = 1;
+    public const int ShowMinimized = 2;
+    public const int ShowMaximized = 3;
+    public const int ShowNoActivate = 4;
+    public const int Show = 5;
+    public const int Minimize = 6;
+    public const int Restore = 9;
+}
+
+/// <summary>SetWindowPos's flags.</summary>
+internal static class Swp
+{
+    public const uint NoSize = 0x0001;
+    public const uint NoMove = 0x0002;
+    public const uint NoZOrder = 0x0004;
+    public const uint NoActivate = 0x0010;
+    public const uint FrameChanged = 0x0020;
+    public const uint ShowWindow = 0x0040;
+    public const uint HideWindow = 0x0080;
+}
+
+/// <summary>The windows ordered before all others: HWND_TOPMOST and the like.</summary>
+internal static class HwndOrder
+{
+    public static readonly nint Topmost = -1;
+    public static readonly nint NoTopmost = -2;
+}
+
+internal static class MonitorDefault
+{
+    public const uint ToNull = 0;
+    public const uint ToPrimary = 1;
+    public const uint ToNearest = 2;
+}
+
+internal static class Dwm
+{
+    public const int AttributeCloak = 13;
+    public const int AttributeUseImmersiveDarkMode = 20;
+}
+
+/// <summary>Miscellaneous Win32 values.</summary>
+/// <summary>The low word of WM_ACTIVATE's wParam.</summary>
+internal static class Activation
+{
+    public const int Inactive = 0;
+    public const int ClickActive = 2;
+}
+
+/// <summary>The kind of a WM_SIZE: the state the window is in.</summary>
+internal static class WindowState
+{
+    public const int Restored = 0;
+    public const int Minimized = 1;
+    public const int Maximized = 2;
+}
+
+/// <summary>RedrawWindow's flags.</summary>
+internal static class Redraw
+{
+    public const uint Invalidate = 0x0001;
+    public const uint UpdateNow = 0x0100;
+}
+
+/// <summary>Shared resources Windows hands out by identifier.</summary>
+internal static class Resource
+{
+    public const int IconApplication = 32512;
+    public const int CursorArrow = 32512;
+}
+
+/// <summary>OLE's values.</summary>
+internal static class Ole
+{
+    public const uint CoinitApartmentThreaded = 0x2;
+}
+
+/// <summary>MONITOR_DPI_TYPE.</summary>
+internal static class MonitorDpi
+{
+    public const int Effective = 0;
+}
+
+/// <summary>DPI_AWARENESS_CONTEXT handles.</summary>
+internal static class DpiAwareness
+{
+    public static readonly nint PerMonitorV2 = -4;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct RECT
+{
+    public int Left, Top, Right, Bottom;
+
+    public readonly int Width => Right - Left;
+    public readonly int Height => Bottom - Top;
+
+    public RECT(int left, int top, int right, int bottom)
+    {
+        Left = left;
+        Top = top;
+        Right = right;
+        Bottom = bottom;
+    }
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct POINT
+{
+    public int X, Y;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct SIZE
+{
+    public int Width, Height;
+}
+
+/// <summary>MSG, 48 bytes on x64.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct MSG
+{
+    public nint Hwnd;
+    public uint Message;
+    public nuint WParam;
+    public nint LParam;
+    public uint Time;
+    public POINT Point;
+    public uint Private;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct WNDCLASSEXW
+{
+    public uint Size;
+    public uint Style;
+    public delegate* unmanaged<nint, uint, nuint, nint, nint> WndProc;
+    public int ClassExtra;
+    public int WindowExtra;
+    public nint Instance;
+    public nint Icon;
+    public nint Cursor;
+    public nint Background;
+    public char* MenuName;
+    public char* ClassName;
+    public nint IconSmall;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct PAINTSTRUCT
+{
+    public nint DC;
+    public int Erase;
+    public RECT Paint;
+    public int Restore;
+    public int IncUpdate;
+    private fixed byte Reserved[32];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct MINMAXINFO
+{
+    public POINT Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct WINDOWPOS
+{
+    public nint Hwnd;
+    public nint InsertAfter;
+    public int X, Y, Width, Height;
+    public uint Flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct MONITORINFO
+{
+    public uint Size;
+    public RECT Monitor;
+    public RECT Work;
+    public uint Flags;
+}
+
+/// <summary>BITMAPINFOHEADER alone: a 32-bit DIB with no color table.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct BITMAPINFOHEADER
+{
+    public uint Size;
+    public int Width;
+    public int Height;
+    public ushort Planes;
+    public ushort BitCount;
+    public uint Compression;
+    public uint SizeImage;
+    public int XPelsPerMeter;
+    public int YPelsPerMeter;
+    public uint ColorsUsed;
+    public uint ColorsImportant;
+}
+
+/// <summary>MONITORINFOEXW: MONITORINFO, then the device's name; 104 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct MONITORINFOEXW
+{
+    public uint Size;
+    public RECT Monitor;
+    public RECT Work;
+    public uint Flags;
+    public fixed ushort Device[32];
+}
+
+/// <summary>DEVMODEW, of a display: 220 bytes. Its unions are laid out for a
+/// display, which is the larger of each.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct DEVMODEW
+{
+    private fixed ushort DeviceName[32];
+    public ushort SpecVersion, DriverVersion, Size, DriverExtra;
+    public uint Fields;
+    public int PositionX, PositionY;
+    public uint Orientation, FixedOutput;
+    public short Color, Duplex, YResolution, TTOption, Collate;
+    private fixed ushort FormName[32];
+    public ushort LogPixels;
+    public uint BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency;
+    public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2;
+    public uint PanningWidth, PanningHeight;
+}

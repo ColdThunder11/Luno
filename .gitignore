@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+publish/
+*.user
+*.suo
+*.got.png
+# scratch of the working session, and what tools/verify leaves behind
+.scratch/
+tools/verify/*.exe
+tools/verify/*.obj

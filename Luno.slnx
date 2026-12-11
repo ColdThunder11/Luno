@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/examples/">
+    <Project Path="examples/Luno.Spike/Luno.Spike.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Luno.Core/Luno.Core.csproj" />
+    <Project Path="src/Luno.Gpu/Luno.Gpu.csproj" />
+    <Project Path="src/Luno.Platform/Luno.Platform.csproj" />
+    <Project Path="src/Luno.Raster/Luno.Raster.csproj" />
+    <Project Path="src/Luno.Reactive/Luno.Reactive.csproj" />
+    <Project Path="src/Luno.Scene/Luno.Scene.csproj" />
+    <Project Path="src/Luno.Text/Luno.Text.csproj" />
+    <Project Path="src/Luno.Ui/Luno.Ui.csproj" />
+    <Project Path="src/Luno.Vulkan/Luno.Vulkan.csproj" />
+    <Project Path="src/Luno.Windows/Luno.Windows.csproj" />
+    <Project Path="src/Luno/Luno.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj" />
+    <Project Path="tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj" />
+    <Project Path="tests/Luno.Testing/Luno.Testing.csproj" />
+    <Project Path="tests/Luno.Vulkan.Tests/Luno.Vulkan.Tests.csproj" />
+  </Folder>
+</Solution>

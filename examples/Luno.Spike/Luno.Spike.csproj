@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Luno.Spike</RootNamespace>
+    <AssemblyName>Luno.Spike</AssemblyName>
+    <AssemblyTitle>Luno spike</AssemblyTitle>
+    <Product>Luno</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Luno\Luno.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Vulkan\Luno.Vulkan.csproj" />
+  </ItemGroup>
+</Project>

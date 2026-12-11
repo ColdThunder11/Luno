@@ -1,0 +1,299 @@
+// Ported from MyGo (MIT), internal/windows/win32.go. Win32 is called through
+// source-generated imports, without a binding library, and the system's own
+// libraries load from the system directory (Luno.Core.SystemDlls).
+
+using System;
+using System.Runtime.InteropServices;
+using Luno.Core;
+
+namespace Luno.Windows.Interop;
+
+internal static unsafe partial class Win32
+{
+    static Win32()
+    {
+        SystemDlls.Pin(typeof(Win32).Assembly);
+        Instance = GetModuleHandleW(null);
+    }
+
+    /// <summary>The executable's module, which the windows belong to.</summary>
+    public static readonly nint Instance;
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetModuleHandleW(char* name);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int SetProcessDpiAwarenessContext(nint value);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetDpiForWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetDpiForSystem();
+
+    [LibraryImport("user32.dll")]
+    internal static partial int AdjustWindowRectExForDpi(RECT* rect, uint style, int menu, uint exStyle, uint dpi);
+
+    [LibraryImport("user32.dll")]
+    internal static partial ushort RegisterClassExW(WNDCLASSEXW* wc);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint CreateWindowExW(uint exStyle, char* className, char* title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, void* param);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint DefWindowProcW(nint hwnd, uint msg, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int DestroyWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetMessageW(out MSG msg, nint hwnd, uint min, uint max);
+
+    [LibraryImport("user32.dll")]
+    private static partial int TranslateMessage(in MSG msg);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint DispatchMessageW(in MSG msg);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int PostMessageW(nint hwnd, uint msg, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    internal static partial void PostQuitMessage(int code);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ShowWindow(nint hwnd, int command);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsWindowVisible(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsIconic(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsZoomed(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int GetWindowRect(nint hwnd, RECT* rect);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int GetClientRect(nint hwnd, RECT* rect);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ClientToScreen(nint hwnd, POINT* point);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int SetWindowTextW(nint hwnd, char* text);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextW(nint hwnd, char* text, int max);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextLengthW(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetWindowLongPtrW(nint hwnd, int index);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint SetWindowLongPtrW(nint hwnd, int index, nint value);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int SetForegroundWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int InvalidateRect(nint hwnd, RECT* rect, int erase);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int RedrawWindow(nint hwnd, RECT* rect, nint region, uint flags);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint BeginPaint(nint hwnd, PAINTSTRUCT* paint);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int EndPaint(nint hwnd, PAINTSTRUCT* paint);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint MonitorFromPoint(POINT point, uint flags);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int GetMonitorInfoW(nint monitor, MONITORINFO* info);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nuint SetTimer(nint hwnd, nuint id, uint milliseconds, void* procedure);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int KillTimer(nint hwnd, nuint id);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetDC(nint hwnd);
+
+    /// <summary>A DC with the flags given: DCX_CACHE (0x2) gives one of the
+    /// window's client area that does not leave out its child windows, as
+    /// GetDC does for a window with WS_CLIPCHILDREN.</summary>
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetDCEx(nint hwnd, nint region, uint flags);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int ExcludeClipRect(nint dc, int left, int top, int right, int bottom);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ReleaseDC(nint hwnd, nint dc);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int FillRect(nint dc, RECT* rect, nint brush);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint SetFocus(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint LoadCursorW(nint instance, nint name);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint LoadIconW(nint instance, nint name);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int SetDIBitsToDevice(nint dc, int x, int y, uint width, uint height, int sourceX, int sourceY, uint start, uint lines, void* bits, BITMAPINFOHEADER* info, uint usage);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial nint CreateSolidBrush(uint color);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int DeleteObject(nint handle);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int GdiFlush();
+
+    [LibraryImport("ole32.dll")]
+    internal static partial int CoInitializeEx(void* reserved, uint coinit);
+
+    [LibraryImport("dwmapi.dll")]
+    internal static partial int DwmSetWindowAttribute(nint hwnd, int attribute, void* value, int size);
+
+    [LibraryImport("dwmapi.dll")]
+    internal static partial int DwmFlush();
+
+    [LibraryImport("shcore.dll")]
+    internal static partial int GetDpiForMonitor(nint monitor, int type, uint* dpiX, uint* dpiY);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetSystemMenu(nint hwnd, int revert);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int EnableMenuItem(nint menu, uint item, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial int EnumDisplaySettingsW(char* deviceName, uint modeNumber, DEVMODEW* mode);
+
+    /// <summary>The monitor's work area and device name, for a monitor
+    /// GetMonitorInfoW filled; false when it has none.</summary>
+    internal static MONITORINFOEXW MonitorInfo(nint monitor)
+    {
+        MONITORINFOEXW info = new()
+        {
+            Size = (uint)sizeof(MONITORINFOEXW),
+        };
+        GetMonitorInfoW(monitor, (MONITORINFO*)&info);
+        return info;
+    }
+
+    /// <summary>The refresh rate of the display mode a monitor is in, in Hz;
+    /// 0 when it is not known.</summary>
+    internal static uint RefreshRate(nint monitor)
+    {
+        MONITORINFOEXW info = MonitorInfo(monitor);
+        DEVMODEW mode = new()
+        {
+            Size = (ushort)sizeof(DEVMODEW),
+        };
+        // A fixed buffer of a local is a pointer already.
+        return EnumDisplaySettingsW((char*)info.Device, 0xFFFFFFFF, &mode) != 0 ? mode.DisplayFrequency : 0;
+    }
+
+    /// <summary>Enables or grays the close command of the window's menu.</summary>
+    internal static void EnableClose(nint hwnd, bool enabled)
+    {
+        nint menu = GetSystemMenu(hwnd, 0);
+        if (menu != 0)
+        {
+            EnableMenuItem(menu, 0xF060, enabled ? 0u : 0x3u); // SC_CLOSE, MF_BYCOMMAND, with MF_GRAYED | MF_DISABLED
+        }
+    }
+
+    /// <summary>Creates a window of this process's instance, without a menu
+    /// and with no creation parameter.</summary>
+    internal static nint CreateWindow(uint exStyle, char* className, char* title, uint style, int x, int y, int width, int height, nint parent)
+    {
+        return CreateWindowExW(exStyle, className, title, style, x, y, width, height, parent, 0, Instance, null);
+    }
+
+    /// <summary>Posts a message without waiting for it to be handled.</summary>
+    internal static void Post(nint hwnd, uint message, nuint wParam, nint lParam)
+    {
+        PostMessageW(hwnd, message, wParam, lParam);
+    }
+
+    /// <summary>Takes the next message of the thread. It returns false when
+    /// the loop ends, and fills message otherwise.</summary>
+    internal static bool GetMessage(out MSG message)
+    {
+        return GetMessageW(out message, 0, 0, 0) > 0;
+    }
+
+    /// <summary>Translates the message's keystrokes, then hands it to its
+    /// window's procedure.</summary>
+    internal static void Dispatch(in MSG message)
+    {
+        TranslateMessage(in message);
+        DispatchMessageW(in message);
+    }
+
+    /// <summary>The window's title.</summary>
+    internal static string WindowText(nint hwnd)
+    {
+        int length = GetWindowTextLengthW(hwnd);
+        if (length == 0)
+        {
+            return string.Empty;
+        }
+        var buffer = new char[length + 1];
+        fixed (char* p = buffer)
+        {
+            return new string(p, 0, GetWindowTextW(hwnd, p, buffer.Length));
+        }
+    }
+
+    /// <summary>The window's rectangle on the screen, in pixels.</summary>
+    internal static RECT WindowRect(nint hwnd)
+    {
+        RECT r;
+        GetWindowRect(hwnd, &r);
+        return r;
+    }
+
+    /// <summary>The window's client area, in pixels: its right and bottom are
+    /// its width and height.</summary>
+    internal static RECT ClientRect(nint hwnd)
+    {
+        RECT r;
+        GetClientRect(hwnd, &r);
+        return r;
+    }
+
+    /// <summary>Sets the window's title; text holds no zero.</summary>
+    internal static void SetWindowText(nint hwnd, string text)
+    {
+        fixed (char* p = text)
+        {
+            SetWindowTextW(hwnd, p);
+        }
+    }
+}

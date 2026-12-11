@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Luno.Reactive.Tests</RootNamespace>
+    <AssemblyName>Luno.Reactive.Tests</AssemblyName>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Luno.Reactive\Luno.Reactive.csproj" />
+    <ProjectReference Include="..\Luno.Testing\Luno.Testing.csproj" />
+  </ItemGroup>
+</Project>

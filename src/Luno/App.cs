@@ -1,0 +1,67 @@
+// The app's entry point: the platform's backend, started once.
+
+using Luno.Platform;
+
+namespace Luno;
+
+/// <summary>The app: the platform's backend behind the platform-independent
+/// API of Luno.Platform. Unless a method says otherwise it runs on the main
+/// thread.</summary>
+public static class App
+{
+    private static readonly Lazy<IBackend> Made = new(() => BackendFactory!());
+
+    /// <summary>Makes the backend: the platform's own, unless the app sets
+    /// another here before the backend is first used.</summary>
+    public static Func<IBackend> BackendFactory { get; set; } = DefaultBackend;
+
+    /// <summary>The backend, made on the thread that first asks for it: the
+    /// main thread, whose event loop it needs.</summary>
+    public static IBackend Backend => Made.Value;
+
+    /// <summary>Whether the calling thread is the one the event loop runs on.</summary>
+    public static bool IsMainThread => Backend.IsMainThread;
+
+    /// <summary>The system's appearance.</summary>
+    public static ITheme Theme => Backend.Theme;
+
+    /// <summary>Prepares the platform, then runs the event loop until the app
+    /// quits. A handler's exception ends the loop and is thrown here. Do not
+    /// rely on Run returning at exit: a platform whose loop is not blocking
+    /// returns at once.</summary>
+    public static void Run(AppHandler handler, AppOptions? options = null)
+    {
+        IBackend backend = Backend;
+        backend.Init(handler, options ?? new AppOptions());
+        try
+        {
+            backend.Run();
+        }
+        finally
+        {
+            (backend as IDisposable)?.Dispose();
+        }
+    }
+
+    /// <summary>Ends the event loop.</summary>
+    public static void Quit() => Backend.Quit();
+
+    /// <summary>Wakes the event loop from any thread: AppHandler.Dispatch
+    /// runs on the main thread soon after.</summary>
+    public static void Signal() => Backend.Signal();
+
+    /// <summary>Runs an action on the main thread, from any thread.</summary>
+    public static void Post(Action action) => Backend.Post(action);
+
+    /// <summary>Creates a window.</summary>
+    public static IWindow NewWindow(WindowOptions options, WindowHandler handler) => Backend.NewWindow(options, handler);
+
+    private static IBackend DefaultBackend()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new Luno.Windows.WindowsBackend();
+        }
+        throw new PlatformNotSupportedException("luno: no backend for this platform yet");
+    }
+}
