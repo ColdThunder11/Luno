@@ -406,6 +406,9 @@ internal static unsafe class ObjC
     public static nint SendNint(nint t, nint s, nint a, nint b) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)_msgSend)(t, s, a, b);
 
+    public static nint SendNint(nint t, nint s, nint a, nint b, nint c) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint>)_msgSend)(t, s, a, b, c);
+
     public static nint SendNint(nint t, nint s, CGRect a) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, CGRect, nint>)_msgSend)(t, s, a);
 

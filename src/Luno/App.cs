@@ -31,6 +31,13 @@ public static class App
     /// <summary>Native open/save file dialogs.</summary>
     public static IFileDialogs FileDialogs => Backend.FileDialogs;
 
+    /// <summary>Native OS system notification center.</summary>
+    public static INotificationCenter Notifications => Backend.Notifications;
+
+    /// <summary>Convenience helper that sends a native OS system notification.</summary>
+    public static bool Notify(string title, string body, NotificationIcon icon = NotificationIcon.Info, bool silent = false, string? id = null) =>
+        Notifications.Show(new Notification(id ?? Guid.NewGuid().ToString("N"), title, body, icon, silent));
+
     /// <summary>Creates a system tray notification icon.</summary>
     public static ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null) =>
         Backend.CreateTrayIcon(tooltip, onClick, onRightClick);

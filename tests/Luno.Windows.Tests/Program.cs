@@ -220,6 +220,9 @@ internal static class Program
             Assert.Equal("PNG (*.png)\0*.png\0All (*.*)\0*.*\0\0", filter, "filter double-null ");
             using var backend = new WindowsBackend();
             Assert.True(backend.FileDialogs is not null, "backend.FileDialogs available");
+            Assert.True(backend.Notifications.IsSupported, "Windows notifications supported");
+            Assert.Equal(Niif.Warning | Niif.NoSound, Win32NotificationCenter.MapInfoFlags(NotificationIcon.Warning, silent: true), "warning + silent flags ");
+            Assert.Equal(Niif.Error, Win32NotificationCenter.MapInfoFlags(NotificationIcon.Error, silent: false), "error flags ");
         });
 
         return Test.Exit();

@@ -80,6 +80,9 @@ public interface IBackend
     /// <summary>Native file open/save dialogs.</summary>
     IFileDialogs FileDialogs { get; }
 
+    /// <summary>Native OS system notification center.</summary>
+    INotificationCenter Notifications { get; }
+
     /// <summary>Creates a system tray notification icon.</summary>
     ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null);
 }

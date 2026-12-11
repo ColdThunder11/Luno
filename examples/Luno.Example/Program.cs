@@ -226,6 +226,14 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
             ShowNotice(summary, ToastKind.Success);
         };
 
+        // Native OS notification click callback
+        App.Notifications.Clicked += id =>
+        {
+            string msg = $"已响应系统通知点击 (id={id})";
+            clipStatus.Set(msg);
+            ShowNotice(msg, ToastKind.Success);
+        };
+
         bool labelSynced = false;
         host.FramePresented += () =>
         {
@@ -525,7 +533,16 @@ internal sealed class ExampleApp(StringBuilder report, bool forceCpu, string? de
             Column(
                 Row(
                     PrimaryButton("打开毛玻璃弹窗", () => dialogOpen.Set(true)),
-                    Button("弹出 Toast", () => showNotice("这是一条自动消失的 Toast 通知", ToastKind.Info)),
+                    Button("应用内 Toast", () => showNotice("这是一条应用内自动消失的 Toast 通知", ToastKind.Info)),
+                    Button("系统原生通知", () =>
+                    {
+                        bool ok = App.Notify(
+                            "Luno 原生系统通知",
+                            "来自 Windows / macOS 操作系统的原生通知横幅，点击可回调应用！",
+                            NotificationIcon.Info,
+                            id: "luno-demo-notify");
+                        clipStatus.Set(ok ? "已发送原生系统通知（请查看屏幕右下角/通知中心）" : "当前环境未接受系统通知");
+                    }).WithTooltip("发送 Windows Action Center / macOS 通知中心原生横幅"),
                     Button("打开文件...", () =>
                     {
                         string? picked = App.FileDialogs.OpenFile(getWindow(), "选择文件", "所有文件 (*.*)|*.*|PNG 图片 (*.png)|*.png");

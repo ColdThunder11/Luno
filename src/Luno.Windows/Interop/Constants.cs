@@ -64,6 +64,7 @@ internal static class Msg
     public const uint AppReady = App + 4;
     public const uint AppRun = App + 10;
     public const uint AppTray = App + 20;
+    public const uint AppNotify = App + 21;
 }
 
 /// <summary>WM_NCHITTEST return values.</summary>
@@ -104,6 +105,22 @@ internal static class Nif
     public const uint Icon = 0x00000002;
     public const uint Tip = 0x00000004;
     public const uint Info = 0x00000010;
+    public const uint ShowTip = 0x00000080;
+}
+
+internal static class Niif
+{
+    public const uint None = 0x00000000;
+    public const uint Info = 0x00000001;
+    public const uint Warning = 0x00000002;
+    public const uint Error = 0x00000003;
+    public const uint NoSound = 0x00000010;
+}
+
+internal static class Nin
+{
+    public const uint BalloonTimeout = 0x0404;   // WM_USER + 4
+    public const uint BalloonUserClick = 0x0405; // WM_USER + 5
 }
 
 /// <summary>Window styles.</summary>

@@ -33,6 +33,8 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     private ITheme? _theme;
     private IClipboard? _clipboard;
     private IFileDialogs? _fileDialogs;
+    private Win32NotificationCenter? _notifications;
+    private string _appName = "Luno";
     private uint _nextTrayId = 1;
     private readonly Dictionary<uint, Win32TrayIcon> _trayIcons = [];
 
@@ -58,6 +60,8 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
 
     public IFileDialogs FileDialogs => _fileDialogs ??= new Win32FileDialogs();
 
+    public INotificationCenter Notifications => _notifications ??= new Win32NotificationCenter(this, () => _appHwnd, () => _appName);
+
     public ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null)
     {
         uint id = _nextTrayId++;
@@ -71,6 +75,7 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     public void Init(AppHandler handler, AppOptions options)
     {
         _handler = handler;
+        _appName = string.IsNullOrWhiteSpace(options.Name) ? "Luno" : options.Name;
         _current = this;
         Win32.CoInitializeEx(null, Ole.CoinitApartmentThreaded);
         // Fails when the process is already aware, as a manifest made it.
@@ -178,6 +183,7 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
             return;
         }
         _exiting = true;
+        _notifications?.Dispose();
         if (_trayIcons.Count > 0)
         {
             var icons = new Win32TrayIcon[_trayIcons.Count];
@@ -298,6 +304,9 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
                 {
                     tray.HandleCallback(lParam);
                 }
+                return true;
+            case Msg.AppNotify:
+                _notifications?.HandleCallback(wParam, lParam);
                 return true;
             case Msg.SettingChange:
                 {

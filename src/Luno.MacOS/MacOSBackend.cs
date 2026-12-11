@@ -34,6 +34,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     private ITheme? _theme;
     private IClipboard? _clipboard;
     private IFileDialogs? _fileDialogs;
+    private MacOSNotificationCenter? _notifications;
 
     internal static MacOSBackend? Current => _current;
 
@@ -41,6 +42,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     public ITheme Theme => _theme ??= new MacOSTheme();
     public IClipboard Clipboard => _clipboard ??= new MacOSClipboard();
     public IFileDialogs FileDialogs => _fileDialogs ??= new MacOSFileDialogs();
+    public INotificationCenter Notifications => _notifications ??= new MacOSNotificationCenter();
 
     public void Init(AppHandler handler, AppOptions options)
     {
