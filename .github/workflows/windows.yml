@@ -1,0 +1,45 @@
+name: Windows build and test
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify x64 runner
+        run: |
+          if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
+            throw 'Expected an x64 runner'
+          }
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Debug and run tests
+        run: ./tools/verify/test.ps1
+
+      - name: Build Release solution
+        run: dotnet build Luno.slnx -c Release --nologo
+
+      - name: Publish Luno.Example NativeAOT (win-x64)
+        run: dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r win-x64 -p:PublishAot=true --nologo
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Luno.Example-win-x64
+          path: examples/Luno.Example/bin/Release/net10.0/win-x64/publish/Luno.Example.exe
+          if-no-files-found: error
