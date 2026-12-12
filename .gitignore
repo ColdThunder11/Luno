@@ -13,3 +13,8 @@ tools/verify/*.obj
 
 # macOS Finder metadata
 .DS_Store
+
+# NuGet pack outputs
+artifacts/
+*.nupkg
+*.snupkg

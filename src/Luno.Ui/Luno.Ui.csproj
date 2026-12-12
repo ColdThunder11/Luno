@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Ui</RootNamespace>
     <AssemblyName>Luno.Ui</AssemblyName>
+    <Description>Retained desktop UI framework with Flex, Grid, and Stack layouts, spring animations, overlays, and rich controls for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />

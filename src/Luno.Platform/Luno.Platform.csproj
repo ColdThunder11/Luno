@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Platform</RootNamespace>
     <AssemblyName>Luno.Platform</AssemblyName>
+    <Description>Cross-platform windowing, surface, input, clipboard, file dialog, notification, tray icon, and image decoder abstractions for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />

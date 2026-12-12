@@ -1,0 +1,187 @@
+name: Pack and release NuGet packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version override (e.g. 0.1.0-preview.1). Leave empty to use src/Directory.Build.props.'
+        required: false
+        default: ''
+      publish_nuget:
+        description: 'Push packages to nuget.org (requires NUGET_API_KEY secret)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  pack-and-verify:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.resolve-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Resolve package version
+        id: resolve-version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $ver = $env:GITHUB_REF.Substring('refs/tags/v'.Length)
+          } elseif (-not [string]::IsNullOrWhiteSpace('${{ inputs.version }}')) {
+            $ver = '${{ inputs.version }}'.Trim()
+          } else {
+            [xml]$props = Get-Content src/Directory.Build.props
+            $prefix = $props.Project.PropertyGroup.VersionPrefix
+            $suffix = $props.Project.PropertyGroup.VersionSuffix
+            $ver = if ([string]::IsNullOrWhiteSpace($suffix)) { $prefix } else { "$prefix-$suffix" }
+          }
+          Write-Host "Resolved package version: $ver"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build Debug and run tests
+        run: ./tools/verify/test.ps1
+
+      - name: Pack NuGet packages
+        shell: pwsh
+        run: |
+          $ver = '${{ steps.resolve-version.outputs.version }}'
+          dotnet pack Luno.slnx -c Release -o artifacts/nupkg "-p:Version=$ver" --nologo
+          $nupkgs = @(Get-ChildItem artifacts/nupkg -Filter '*.nupkg')
+          $snupkgs = @(Get-ChildItem artifacts/nupkg -Filter '*.snupkg')
+          Write-Host "Packed $($nupkgs.Count) .nupkg and $($snupkgs.Count) .snupkg files:"
+          $nupkgs | ForEach-Object { Write-Host "  $($_.Name) ($($_.Length) bytes)" }
+          if ($nupkgs.Count -ne 14 -or $snupkgs.Count -ne 14) {
+            throw "Expected 14 .nupkg and 14 .snupkg packages, got $($nupkgs.Count) / $($snupkgs.Count)."
+          }
+
+      - name: Verify package contents and consumer smoke test (JIT + LUNO001 + NativeAOT)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $ver = '${{ steps.resolve-version.outputs.version }}'
+          $lunoPkg = Join-Path (Resolve-Path artifacts/nupkg) "Luno.$ver.nupkg"
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($lunoPkg)
+          try {
+            $entries = $zip.Entries | Select-Object -ExpandProperty FullName
+            if ($entries -notcontains 'analyzers/dotnet/cs/Luno.Analyzers.dll') {
+              throw "Luno.$ver.nupkg is missing analyzers/dotnet/cs/Luno.Analyzers.dll"
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+          $tmp = Join-Path $env:RUNNER_TEMP "luno-nuget-smoke"
+          if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+          New-Item -ItemType Directory -Path $tmp | Out-Null
+          $feed = (Resolve-Path artifacts/nupkg).Path
+
+          @"
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$feed" />
+            </packageSources>
+          </configuration>
+          "@ | Set-Content (Join-Path $tmp 'nuget.config') -Encoding utf8
+
+          @"
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <Nullable>enable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Luno" Version="$ver" />
+            </ItemGroup>
+          </Project>
+          "@ | Set-Content (Join-Path $tmp 'Smoke.csproj') -Encoding utf8
+
+          @"
+          using Luno;
+          using Luno.Ui;
+          using static Luno.Ui.Views;
+
+          var count = State(0);
+          Element BuildBad() => Label(count.Value.ToString());
+          if (args.Length > 0 && args[0] == "--run")
+          {
+              LunoApp.Run("Smoke", BuildBad);
+          }
+          Console.WriteLine("smoke ok");
+          "@ | Set-Content (Join-Path $tmp 'Program.cs') -Encoding utf8
+
+          $buildOut = dotnet build (Join-Path $tmp 'Smoke.csproj') -c Release --nologo 2>&1 | Out-String
+          Write-Host $buildOut
+          if ($LASTEXITCODE -ne 0) { throw "Consumer build failed" }
+          if ($buildOut -notmatch 'LUNO001') { throw "Expected bundled Luno.Analyzers to emit LUNO001 warning" }
+
+          dotnet publish (Join-Path $tmp 'Smoke.csproj') -c Release -r win-x64 -p:PublishAot=true --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Consumer NativeAOT publish failed" }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: luno-nuget-${{ steps.resolve-version.outputs.version }}
+          path: artifacts/nupkg/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: pack-and-verify
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_nuget == true
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: luno-nuget-${{ needs.pack-and-verify.outputs.version }}
+          path: artifacts/nupkg
+
+      - name: Push packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::warning::NUGET_API_KEY secret is not configured; skipping nuget.org push."
+            exit 0
+          fi
+          dotnet nuget push "artifacts/nupkg/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pack-and-verify.outputs.version }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          FLAGS="--generate-notes"
+          if [[ "$VERSION" == *-* ]]; then
+            FLAGS="$FLAGS --prerelease"
+          fi
+          gh release create "$TAG" artifacts/nupkg/*.nupkg \
+            --repo "${{ github.repository }}" \
+            --title "Luno $VERSION" \
+            $FLAGS

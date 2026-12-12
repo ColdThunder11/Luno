@@ -33,7 +33,13 @@ dotnet run --project examples/Luno.Example -c Release --no-build -- --cpu
 
 ## 编写界面
 
-在引用了 [Luno.csproj](src/Luno/Luno.csproj) 的 .NET 10 可执行项目中，将以下代码放入 `Program.cs`。
+在 .NET 10 可执行项目中通过 NuGet 安装主包（或直接引用 [Luno.csproj](src/Luno/Luno.csproj)），将以下代码放入 `Program.cs`。
+
+```sh
+dotnet add package Luno --prerelease
+```
+
+> 主包 `Luno` 会自动引入全部 13 个模块化子包（`Luno.Core`、`Luno.Reactive`、`Luno.Ui` 与各平台/渲染后端），并在 `analyzers/dotnet/cs/` 内附带 `net10.0` 编译期分析器 `Luno.Analyzers`（适用于 `dotnet build`、VS Code 与 Rider）。只需单独使用响应式图或软光栅等子模块时，也可单独安装对应子包。
 
 ```csharp
 using Luno;
@@ -106,7 +112,7 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 
 ### 编译期检查
 
-示例项目通过 [分析器项目引用](examples/Luno.Example/Luno.Example.csproj) 启用检查。分析器使用 .NET SDK 随附的 Roslyn 程序集，不参与应用运行。其他项目可按相对路径添加同样的 `ProjectReference`，设置 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"`。
+通过 NuGet 安装主包 `Luno` 时，分析器 `Luno.Analyzers`（`net10.0` 目标，适用于 `dotnet build`、VS Code 与 Rider）会随 `analyzers/dotnet/cs/` 自动生效。仓库内源码开发时，示例项目通过 [分析器项目引用](examples/Luno.Example/Luno.Example.csproj) 启用检查；分析器使用 .NET SDK 随附的 Roslyn 程序集，不参与应用运行。其他源码项目可按相对路径添加同样的 `ProjectReference`，设置 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"`。
 
 | 编号 | 检查范围 |
 | --- | --- |
@@ -132,6 +138,16 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 - [macOS build and test](.github/workflows/macos.yml) 在 macOS 15 ARM64 上构建 Debug 和 Release，运行测试及 JIT、NativeAOT 窗口检查。没有 Metal 设备时会发出警告并跳过 GPU 检查，仍运行 CoreText 和 CPU 测试。
 
 macOS 工作流还会检查 ARM64 架构和 `otool -L` 列出的直接依赖。发现非系统库时构建失败。成功后可在运行页下载 `Luno.Example-osx-arm64`，其中包含保留执行权限的 tar.gz 压缩包和 `dependencies.txt`，保留 14 天。
+
+### 本地打包与 NuGet 发布
+
+仓库根目录运行以下命令即可一次打包全部 14 个 NuGet 包及其 `.snupkg` 符号包（版本号定义在 [src/Directory.Build.props](src/Directory.Build.props)，可通过 `-p:Version=...` 覆盖）：
+
+```sh
+dotnet pack Luno.slnx -c Release -o artifacts/nupkg
+```
+
+推送 `v*` 标签（如 `v0.1.0-preview.1`）或在 GitHub Actions 手动触发 [Pack and release NuGet packages](.github/workflows/release.yml) 会自动执行测试、打包、消费端冒烟验证（含 `LUNO001` 分析器与 NativeAOT 发布），并在配置 `NUGET_API_KEY` 密钥后推送到 nuget.org。
 
 ## NativeAOT 发布
 

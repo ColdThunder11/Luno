@@ -10,7 +10,7 @@ using Luno.Platform;
 namespace Luno.Linux;
 
 /// <summary>Decodes images into premultiplied RGBA8888 pixels: PNG always,
-// and what gdk-pixbuf has loaders for (JPEG, WebP, GIF, BMP, ICO, TIFF).</summary>
+/// and what gdk-pixbuf has loaders for (JPEG, WebP, GIF, BMP, ICO, TIFF).</summary>
 internal sealed unsafe class LinuxImageDecoder : IImageDecoder
 {
     public DecodedImage Decode(ReadOnlySpan<byte> bytes)

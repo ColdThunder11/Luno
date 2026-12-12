@@ -1,0 +1,30 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Shared NuGet packaging metadata for all libraries under src/. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionSuffix>preview.1</VersionSuffix>
+    <Authors>Luno Contributors</Authors>
+    <Copyright>Copyright (c) 2026 Luno Contributors; portions derived from MyGo (MIT)</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ColdThunder11/Luno</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ColdThunder11/Luno.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>luno;ui;gui;desktop;cross-platform;nativeaot;vulkan;metal;x11;win32;cocoa;reactive;csharp</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+
+    <!-- XML docs for IDE IntelliSense; keep builds warning-free where XML docs are omitted. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <!-- Portable symbols + SDK built-in SourceLink (zero third-party package dependencies). -->
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+</Project>

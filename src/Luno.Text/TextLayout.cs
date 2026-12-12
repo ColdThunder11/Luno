@@ -207,7 +207,7 @@ public sealed class TextLayout
         return rects.ToArray();
     }
 
-    /// <summary>Moves <paramref name="index"/> backward by one grapheme cluster (handling surrogate pairs & combining marks).</summary>
+    /// <summary>Moves <paramref name="index"/> backward by one grapheme cluster (handling surrogate pairs &amp; combining marks).</summary>
     public int MovePrevCluster(int index)
     {
         index = Math.Clamp(index, 0, Text.Length);

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno</RootNamespace>
     <AssemblyName>Luno</AssemblyName>
+    <Description>Pure C# (.NET 10, NativeAOT) cross-platform desktop UI framework for Windows, macOS, and Linux with Vulkan/Metal/CPU rendering, fine-grained reactivity, native text/IME, and Roslyn view analyzers.</Description>
   </PropertyGroup>
   <PropertyGroup>
     <DefineConstants>$(DefineConstants);LUNO_WINDOWS;LUNO_MACOS;LUNO_LINUX</DefineConstants>
@@ -19,5 +20,12 @@
     <ProjectReference Include="../Luno.Windows/Luno.Windows.csproj" />
     <ProjectReference Include="../Luno.MacOS/Luno.MacOS.csproj" />
     <ProjectReference Include="../Luno.Linux/Luno.Linux.csproj" />
+    <ProjectReference Include="../Luno.Analyzers/Luno.Analyzers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../Luno.Analyzers/bin/$(Configuration)/$(TargetFramework)/Luno.Analyzers.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
   </ItemGroup>
 </Project>

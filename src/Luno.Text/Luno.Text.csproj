@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Text</RootNamespace>
     <AssemblyName>Luno.Text</AssemblyName>
+    <Description>Platform-independent text layout, line wrapping, caret navigation, hit-testing, and selection engine for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />

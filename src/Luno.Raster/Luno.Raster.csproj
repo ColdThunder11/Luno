@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Raster</RootNamespace>
     <AssemblyName>Luno.Raster</AssemblyName>
+    <Description>Standalone multi-threaded CPU software rendering backend (RasterSurfaceRenderer) with pixel parity against Luno GPU renderers.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />

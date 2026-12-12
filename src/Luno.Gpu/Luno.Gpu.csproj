@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Gpu</RootNamespace>
     <AssemblyName>Luno.Gpu</AssemblyName>
+    <Description>Shared GPU scene batching and 224-byte instance layout for Luno's Vulkan and Metal rendering backends.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />

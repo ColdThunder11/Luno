@@ -9,6 +9,7 @@
     <!-- Runs the trim and AOT analyzers, so reflection and other runtime code
          generation fail the build instead of the published app. -->
     <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>false</IsPackable>
     <Deterministic>true</Deterministic>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>

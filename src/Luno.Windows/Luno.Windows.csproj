@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Windows</RootNamespace>
     <AssemblyName>Luno.Windows</AssemblyName>
+    <Description>Native Windows platform backend (Win32, DirectWrite COM, IMM32 IME, WIC image decoding, dialogs, notifications, tray) for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Luno.Windows.Tests" />

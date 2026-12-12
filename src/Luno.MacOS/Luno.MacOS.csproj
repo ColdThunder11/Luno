@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.MacOS</RootNamespace>
     <AssemblyName>Luno.MacOS</AssemblyName>
+    <Description>Native macOS platform backend (AppKit/Cocoa, CoreText, NSTextInputClient IME, ImageIO decoding, menu bar tray, Dock icon) for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Luno.MacOS.Tests" />

@@ -13,7 +13,7 @@ using Luno.Platform;
 
 namespace Luno.Ui;
 
-/// <summary>Controls how an <see cref="Views.Image"/> fits within its layout box.</summary>
+/// <summary>Controls how a <c>Views.Image</c> element fits within its layout box.</summary>
 public enum ImageFit : byte
 {
     /// <summary>Scales uniformly to fit entirely inside the box while preserving aspect ratio (letterboxed).</summary>

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Vulkan</RootNamespace>
     <AssemblyName>Luno.Vulkan</AssemblyName>
+    <Description>Pure C# Vulkan 1.3 GPU renderer with embedded SPIR-V shaders, backdrop blur, dirty rects, and dual-source subpixel text for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Luno.Vulkan.Tests" />

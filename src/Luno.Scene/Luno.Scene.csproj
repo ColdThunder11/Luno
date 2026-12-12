@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Luno.Scene</RootNamespace>
     <AssemblyName>Luno.Scene</AssemblyName>
+    <Description>Renderer-agnostic retained display list, texture atlas, incremental dirty-rect differ, shadow, and backdrop blur primitives for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
