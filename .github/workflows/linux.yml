@@ -52,7 +52,10 @@ jobs:
         # the pointer selected). Only the live input tests, which lead the
         # pointer and type on the display, are left out: they are opt-in with
         # LUNO_X11_INPUT.
-        run: timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" bash tools/verify/test.sh
+        # Keep Xvfb alive between the display probe and the first observation connection.
+        env:
+          LUNO_REQUIRE_X11: '1'
+        run: timeout 900 xvfb-run -a -s "-noreset -screen 0 1920x1080x24" bash tools/verify/test.sh
 
       - name: Publish Luno.Example NativeAOT (linux-x64)
         run: |

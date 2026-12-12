@@ -75,6 +75,13 @@ internal static class LiveTextTests
             Assert.NotEqual(0u, boldLines[0].Runs[0].Glyphs[0].GlyphId);
         });
 
+        Test.Run("[linux] FreeTypeEngine matches a font with an explicit language", () =>
+        {
+            using var engine = new FreeTypeEngine();
+            Font font = engine.ResolveFont(Style with { Lang = "zh-cn" });
+            Assert.True(font.NativeHandle != 0, "language-specific font match");
+        });
+
         Test.Run("[linux] FreeTypeEngine shapes a paragraph into positioned glyphs on a line", () =>
         {
             using var engine = new FreeTypeEngine();

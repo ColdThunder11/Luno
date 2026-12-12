@@ -21,7 +21,15 @@ internal sealed unsafe class XObserver : IDisposable
 
     internal XObserver()
     {
-        _display = Xlib.XOpenDisplay(null);
+        // A standalone X server may be resetting after the last client disconnected.
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            if (attempt != 0) Thread.Sleep(50);
+            _display = Xlib.XOpenDisplay(null);
+            if (_display != 0) break;
+        }
+        if (_display == 0)
+            throw new InvalidOperationException($"Cannot open X11 observer connection to DISPLAY={Environment.GetEnvironmentVariable("DISPLAY")}.");
         // Asked about a window that went meanwhile, the server refuses: that is
         // an answer here, not the process's end, as Xlib makes of an error.
         _ = Xlib.XSetErrorHandler(&Refused);
@@ -34,8 +42,7 @@ internal sealed unsafe class XObserver : IDisposable
     internal bool IsViewable(nint window)
     {
         XWindowAttributes attributes = default;
-        return _display != 0
-            && Xlib.XGetWindowAttributes(_display, window, &attributes) != 0
+        return Xlib.XGetWindowAttributes(_display, window, &attributes) != 0
             && attributes.MapState == MapState.Viewable;
     }
 
@@ -128,7 +135,7 @@ internal abstract class Probe : AppHandler
     /// window manager is not always done with a window the moment it is
     /// asked. The test fails, naming what it waited for, where it never
     /// holds in time.</summary>
-    internal void When(string what, Func<bool> condition, int timeoutMs, Action step)
+    internal void When(string what, Func<bool> condition, int timeoutMs, Action step, Func<string>? diagnostics = null)
     {
         double deadline = Backend.Now + timeoutMs;
         Ask();
@@ -146,6 +153,7 @@ internal abstract class Probe : AppHandler
             else
             {
                 Console.WriteLine($"  waited {timeoutMs} ms for {what}");
+                if (diagnostics != null) Console.WriteLine("  " + diagnostics());
                 Backend.Quit();
                 Assert.Fail($"{what} did not happen in time ");
             }
@@ -255,6 +263,11 @@ internal static class LiveX11Tests
     {
         if (!Live.Reachable)
         {
+            if (Environment.GetEnvironmentVariable("LUNO_REQUIRE_X11") == "1")
+            {
+                Test.Run("[linux] X11 display is reachable", () => Assert.Fail("X11 could not map the probe window under Xvfb."));
+                return;
+            }
             Live.SaySkipped();
             return;
         }
@@ -348,7 +361,8 @@ internal static class LiveX11Tests
         /// as it does in its own time: a session's may be slow to.</summary>
         private void OnScreen()
         {
-            When("the window to be on the screen", () => Observer.IsViewable(_window!.Handle), 5000, FirstFrame);
+            When("the window to be on the screen", () => Observer.IsViewable(_window!.Handle), 5000, FirstFrame,
+                () => $"window=0x{_window!.Handle:x}, mapped={_window.Mapped}, frames={_frames}, sharedMemory={_surface!.UsesSharedMemory}");
         }
 
         private void FirstFrame()

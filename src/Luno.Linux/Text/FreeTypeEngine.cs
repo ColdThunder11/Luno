@@ -107,7 +107,7 @@ public sealed unsafe class FreeTypeEngine : ITextEngine
             "FcPatternAddString", "FcPatternAddInteger", "FcPatternAddDouble", "FcPatternGetString",
             "FcPatternGetInteger", "FcPatternGetBool", "FcConfigSubstitute", "FcDefaultSubstitute",
             "FcFontMatch", "FcFontSort", "FcFontSetDestroy", "FcLangSetCreate", "FcLangSetDestroy",
-            "FcLangSetAddLang", "FcPatternAddLangSet");
+            nameof(FontConfig.FcLangSetAdd), "FcPatternAddLangSet");
         if (FreeType.Init(out nint library) != 0 || library == 0)
         {
             throw new InvalidOperationException("FreeType could not start.");

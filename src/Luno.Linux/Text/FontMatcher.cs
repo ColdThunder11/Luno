@@ -81,9 +81,17 @@ internal sealed unsafe class FontMatcher : IDisposable
             if (lang.Length != 0)
             {
                 nint languages = FontConfig.LangSetCreate();
-                _ = FontConfig.LangSetAddLang(languages, lang);
-                _ = FontConfig.PatternAddLangSet(pattern, FcObject.Lang, languages);
-                FontConfig.LangSetDestroy(languages);
+                if (languages == 0) throw new InvalidOperationException("Fontconfig could not create a language set.");
+                try
+                {
+                    if (FontConfig.FcLangSetAdd(languages, lang) == 0 ||
+                        FontConfig.PatternAddLangSet(pattern, FcObject.Lang, languages) == 0)
+                        throw new InvalidOperationException($"Fontconfig could not add language '{lang}'.");
+                }
+                finally
+                {
+                    FontConfig.LangSetDestroy(languages);
+                }
             }
             _ = FontConfig.ConfigSubstitute(_config, pattern, FcValue.MatchPattern);
             FontConfig.DefaultSubstitute(pattern);

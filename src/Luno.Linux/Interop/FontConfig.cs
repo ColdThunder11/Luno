@@ -147,8 +147,8 @@ internal static unsafe partial class FontConfig
     [LibraryImport("libfontconfig.so.1", EntryPoint = "FcLangSetDestroy")]
     internal static partial void LangSetDestroy(nint langSet);
 
-    [LibraryImport("libfontconfig.so.1", EntryPoint = "FcLangSetAddLang", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int LangSetAddLang(nint langSet, string lang);
+    [LibraryImport("libfontconfig.so.1", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int FcLangSetAdd(nint langSet, string lang);
 
     [LibraryImport("libfontconfig.so.1", EntryPoint = "FcPatternAddLangSet", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int PatternAddLangSet(nint pattern, string property, nint langSet);
