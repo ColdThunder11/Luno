@@ -10,3 +10,6 @@ publish/
 .scratch/
 tools/verify/*.exe
 tools/verify/*.obj
+
+# macOS Finder metadata
+.DS_Store
