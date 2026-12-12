@@ -10,7 +10,7 @@ cd "$root" || exit 1
 echo "=== Building Luno.slnx ==="
 dotnet build Luno.slnx -c Debug -nologo -v q || exit $?
 
-projects="Luno.Gpu.Tests Luno.Raster.Tests Luno.Reactive.Tests Luno.Scene.Tests Luno.Text.Tests Luno.Ui.Tests Luno.MacOS.Tests"
+projects="Luno.Analyzers.Tests Luno.Gpu.Tests Luno.Raster.Tests Luno.Reactive.Tests Luno.Scene.Tests Luno.Text.Tests Luno.Ui.Tests Luno.MacOS.Tests"
 if [ "$(uname -s)" = "Linux" ] && [ -d tests/Luno.Linux.Tests ]; then
     projects="$projects Luno.Linux.Tests"
 fi

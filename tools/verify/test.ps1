@@ -9,6 +9,7 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $projects = @(
+        "tests/Luno.Analyzers.Tests/Luno.Analyzers.Tests.csproj",
         "tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj",
         "tests/Luno.MacOS.Tests/Luno.MacOS.Tests.csproj",
         # Its live tests need a Linux display, and say they skip themselves here.

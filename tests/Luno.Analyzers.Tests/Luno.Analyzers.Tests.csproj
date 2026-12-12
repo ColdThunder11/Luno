@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../src/Luno.Analyzers/Roslyn.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(RoslynTools)/System.Composition.*.dll" />
+    <ProjectReference Include="../../src/Luno.Analyzers/Luno.Analyzers.csproj" />
+    <ProjectReference Include="../../src/Luno.Ui/Luno.Ui.csproj" />
+    <ProjectReference Include="../Luno.Testing/Luno.Testing.csproj" />
+  </ItemGroup>
+</Project>

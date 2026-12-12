@@ -1,0 +1,14 @@
+<Project>
+  <!-- Use the compiler and workspace API shipped with the pinned .NET SDK. -->
+  <PropertyGroup>
+    <IsAotCompatible>false</IsAotCompatible>
+    <RoslynTools>$(MSBuildToolsPath)/DotnetTools/dotnet-format</RoslynTools>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(RoslynTools)/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(RoslynTools)/Microsoft.CodeAnalysis.CSharp.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.Workspaces" HintPath="$(RoslynTools)/Microsoft.CodeAnalysis.Workspaces.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" HintPath="$(RoslynTools)/Microsoft.CodeAnalysis.CSharp.Workspaces.dll" />
+    <Reference Include="System.Composition.AttributedModel" HintPath="$(RoslynTools)/System.Composition.AttributedModel.dll" />
+  </ItemGroup>
+</Project>
