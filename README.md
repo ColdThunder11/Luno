@@ -50,13 +50,13 @@
 
 ### 环境要求
 
-- Windows 10 / 11 (x64)
-- [.NET 10 SDK](https://dotnet.microsoft.com/)（NativeAOT 发布需安装 Visual Studio C++ 桌面开发工具链）
+- Windows 10 / 11 (x64)、macOS（已验证 Apple Silicon）或 Linux（X11）
+- [.NET 10 SDK](https://dotnet.microsoft.com/)（Windows 上发布 NativeAOT 需安装 Visual Studio C++ 桌面开发工具链）
 
 ### 运行完整示例
 
 ```powershell
-# 默认以 Vulkan 硬件加速启动（无 GPU 时自动回退到 CPU 光栅）
+# macOS 默认使用 Metal，Windows / Linux 使用 Vulkan（无 GPU 时自动回退到 CPU 光栅）
 dotnet run --project examples/Luno.Example/Luno.Example.csproj
 
 # 强制使用 CPU 光栅渲染器
@@ -82,6 +82,31 @@ dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r win-x64 -
   <RuntimeHostConfigurationOption Include="Luno.EnableCpuFallback" Value="false" Trim="true" />
 </ItemGroup>
 ```
+
+---
+
+## macOS（Apple Silicon）
+
+在已登录的图形桌面中运行，需 .NET 10 SDK，发布 NativeAOT 还需 Xcode 命令行工具。
+
+```sh
+sh tools/verify/test.sh
+dotnet build Luno.slnx -c Release
+sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/Luno.Example
+
+dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true
+sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/osx-arm64/publish/Luno.Example
+```
+
+在 Apple M5、macOS 26.7.3、.NET SDK 10.0.404 上，7 个测试项目共 188 项通过。Metal 离屏渐变及毛玻璃场景与 CPU 的最大通道差为 1/255。JIT 和 NativeAOT 均通过 Metal 与 CPU 两种模式的窗口检查。
+
+脚本检查 AppKit 窗口可见性、内容尺寸、实际渲染器、模拟中文输入提交、四个页面的光栅快照及自动退出。快照由 CPU 绘制，不能用来判断屏幕实际显示效果。系统输入法候选窗、拖放、文件对话框和通知仍需交互验证。
+
+[macOS CI](.github/workflows/macos.yml) 在推送到 `master` / `main`、向这两个分支提交 PR 或手动触发时运行。工作流使用微软官方 .NET 10 SDK，在 macOS 15 ARM64 上执行上述检查。如果系统没有 Metal 设备，工作流会发出警告并跳过 GPU 对比和 Metal 窗口测试，仍运行 CoreText 和 CPU 窗口测试。
+
+CI 会检查 NativeAOT 可执行文件的 ARM64 架构及 `otool -L` 列出的直接依赖，发现非系统库时构建失败。通过后可在 Actions 运行页下载 `Luno.Example-osx-arm64`，其中包含保留可执行权限的 tar.gz 压缩包和 `dependencies.txt`。产物保留 14 天。
+
+使用 Homebrew 版 .NET SDK 时，若链接器找不到 `ssl` 或 `brotli`，确认已安装对应库，在发布命令前加 `LIBRARY_PATH="$(brew --prefix)/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"`。此环境的产物动态依赖 Homebrew OpenSSL 和 Brotli，分发前请用 `otool -L` 核对依赖及目标 macOS 版本。
 
 ---
 
@@ -153,7 +178,7 @@ LunoApp.Run("Luno Hello", 640, 420, win => Column(
 ## 路线与文档
 
 - 架构设计与迁移笔记：[docs/PLAN.md](docs/PLAN.md)、[docs/PORTING.md](docs/PORTING.md)
-- 当前桌面端已完成 **Windows（Vulkan 1.3 + DirectWrite + Win32，已真机与 NativeAOT 验证）**；同时已实现原生 **macOS（Metal + CoreText + Cocoa/AppKit）** 后端与 [macOS CI](.github/workflows/macos.yml)（待在 macOS 环境完成真机实测与 `osx-arm64` NativeAOT 验收）。
+- 当前桌面端已完成 **Windows（Vulkan 1.3 + DirectWrite + Win32，已真机与 NativeAOT 验证）**；同时已实现原生 **macOS（Metal + CoreText + Cocoa/AppKit）** 后端与 [macOS CI](.github/workflows/macos.yml)（已在 Apple M5 上通过 JIT 与 `osx-arm64` NativeAOT 示例验证）。
 - **Linux（X11 + FreeType/Fontconfig + Vulkan）** 后端已在 WSLg 下完成真机验证（窗口、输入、文本、图片、Vulkan 交换链、剪贴板、拖放、托盘）；[Linux CI](.github/workflows/linux.yml) 在 Xvfb 下跑全部测试并做 `linux-x64` NativeAOT 发布。
 
 ---

@@ -1,35 +1,78 @@
-name: macOS Native Metal & Cocoa CI
+name: macOS build and test
 
 on:
   push:
-    branches: [ main ]
+    branches: [master, main]
   pull_request:
-    branches: [ main ]
+    branches: [master, main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   macos-arm64:
     runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      PUBLISH_DIR: examples/Luno.Example/bin/Release/net10.0/osx-arm64/publish
 
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Microsoft .NET 10 SDK
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
-      - name: Build solution
-        run: dotnet build Luno.slnx -c Debug --nologo
-
-      - name: Run cross-platform & macOS Metal/CoreText tests
+      - name: Check toolchain and Metal availability
         run: |
-          dotnet run --no-build --project tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj
-          dotnet run --no-build --project tests/Luno.Raster.Tests/Luno.Raster.Tests.csproj
-          dotnet run --no-build --project tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj
-          dotnet run --no-build --project tests/Luno.Scene.Tests/Luno.Scene.Tests.csproj
-          dotnet run --no-build --project tests/Luno.Text.Tests/Luno.Text.Tests.csproj
-          dotnet run --no-build --project tests/Luno.Ui.Tests/Luno.Ui.Tests.csproj
-          dotnet run --no-build --project tests/Luno.MacOS.Tests/Luno.MacOS.Tests.csproj
+          dotnet --info
+          xcodebuild -version
+          test "$(uname -m)" = arm64
+          # Probe independently so shader or renderer failures cannot be mistaken for a missing GPU.
+          skip=$(xcrun swift -e 'import Metal; print(MTLCreateSystemDefaultDevice() == nil ? "1" : "0")')
+          if [[ "$skip" == 1 ]]; then
+            echo "::warning::No Metal device. Skipping GPU parity and Metal window tests."
+            echo "LUNO_SKIP_METAL=1" >> "$GITHUB_ENV"
+          fi
 
-      - name: Publish Luno.Example NativeAOT (osx-arm64)
-        run: dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r osx-arm64 -p:PublishAot=true --nologo
+      - name: Build Debug and run cross-platform and macOS tests
+        run: sh tools/verify/test.sh
+
+      - name: Build Release and smoke-test JIT
+        run: |
+          dotnet build Luno.slnx -c Release
+          sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/Luno.Example
+
+      - name: Publish NativeAOT and check architecture and dependencies
+        run: |
+          dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true
+          app="$PUBLISH_DIR/Luno.Example"
+          lipo -verify_arch arm64 "$app"
+          otool -L "$app" | tee dependencies.txt
+          awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// {
+            print "::error::Unexpected native dependency " $1
+            failed = 1
+          } END { exit failed }' dependencies.txt
+
+      - name: Smoke-test NativeAOT and preserve executable permissions
+        run: |
+          sh tools/verify/macos-smoke.sh "$PUBLISH_DIR/Luno.Example"
+          tar -czf Luno.Example-osx-arm64.tar.gz -C "$PUBLISH_DIR" Luno.Example
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Luno.Example-osx-arm64
+          path: |
+            Luno.Example-osx-arm64.tar.gz
+            dependencies.txt
+          if-no-files-found: error
+          retention-days: 14

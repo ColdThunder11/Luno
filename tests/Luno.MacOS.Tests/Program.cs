@@ -105,7 +105,17 @@ internal static class Program
             Assert.Equal("Lu", MacOSTrayIcon.FormatMenuBarTitle("", "", hasImage: false, "Luno"), "fallback 2-char title ");
         });
 
-        if (OperatingSystem.IsMacOS())
+        if (!OperatingSystem.IsMacOS())
+        {
+            Console.WriteLine("skip [macOS] live Metal GPU parity & CoreText tests (requires macOS host)");
+            return Test.Exit();
+        }
+
+        if (Environment.GetEnvironmentVariable("LUNO_SKIP_METAL") == "1")
+        {
+            Console.WriteLine("skip [macOS] Metal GPU parity (LUNO_SKIP_METAL=1)");
+        }
+        else
         {
             Test.Run("[macOS] Metal compiles shader.metal and achieves CPU pixel parity (fills, gradients, backdrop blur)", () =>
             {
@@ -155,26 +165,22 @@ internal static class Program
                 Assert.True(maxDiff <= 24, $"maxDiff={maxDiff} exceeded 24");
                 Assert.True(over2 <= total / 200, $"over2={over2} exceeded 0.5%");
             });
-
-            Test.Run("[macOS] CoreTextEngine shapes and rasterizes mixed CJK + English text", () =>
-            {
-                using var ct = new CoreTextEngine();
-                using var ts = new TextSystem(ct);
-                var style = new TextStyle("system-ui", 18f);
-                TextLayout layout = ts.Layout("Luno 原生 Metal + CoreText 中文混排", in style, maxWidth: 260f);
-                Assert.Greater(layout.Lines.Length, 0, "shaped lines ");
-                Assert.Greater(layout.Width, 60f, "layout width ");
-
-                var scene = new Scene.Scene();
-                ts.Paint(scene, layout, 10f, 10f, scale: 2f, new Color(255, 255, 255, 255));
-                Assert.Greater(scene.Glyphs.Count, 5, "painted glyphs ");
-                Assert.True(scene.MaskAtlas is not null && scene.MaskAtlas.Pix.Any(b => b > 0), "mask atlas non-empty");
-            });
         }
-        else
+
+        Test.Run("[macOS] CoreTextEngine shapes and rasterizes mixed CJK + English text", () =>
         {
-            Console.WriteLine("skip [macOS] live Metal GPU parity & CoreText tests (requires macOS host)");
-        }
+            using var ct = new CoreTextEngine();
+            using var ts = new TextSystem(ct);
+            var style = new TextStyle("system-ui", 18f);
+            TextLayout layout = ts.Layout("Luno 原生 Metal + CoreText 中文混排", in style, maxWidth: 260f);
+            Assert.Greater(layout.Lines.Length, 0, "shaped lines ");
+            Assert.Greater(layout.Width, 60f, "layout width ");
+
+            var scene = new Scene.Scene();
+            ts.Paint(scene, layout, 10f, 10f, scale: 2f, new Color(255, 255, 255, 255));
+            Assert.Greater(scene.Glyphs.Count, 5, "painted glyphs ");
+            Assert.True(scene.MaskAtlas is not null && scene.MaskAtlas.Pix.Any(b => b > 0), "mask atlas non-empty");
+        });
 
         return Test.Exit();
     }
