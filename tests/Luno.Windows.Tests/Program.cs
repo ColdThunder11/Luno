@@ -18,6 +18,8 @@ namespace Luno.Windows.Tests;
 
 internal static class Program
 {
+    private sealed class TestHandler : AppHandler { }
+
     private static int Main()
     {
         Test.Run("Dpi.ToPx rounds to nearest", () =>
@@ -236,6 +238,11 @@ internal static class Program
         Test.Run("Win32 clipboard reads and writes Unicode Chinese + English text", () =>
         {
             using var backend = new WindowsBackend();
+            Assert.Equal(default(PlatformCapabilities), backend.Capabilities);
+            backend.Init(new TestHandler(), new AppOptions { Name = "Luno Windows tests" });
+            Assert.True(backend.Capabilities.Clipboard);
+            Assert.True(backend.Capabilities.FileDialogs);
+            Assert.True(backend.Capabilities.NativeImageDecoding);
             IClipboard clip = backend.Clipboard;
             string previous = clip.ReadText();
             try

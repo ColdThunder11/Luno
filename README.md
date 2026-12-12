@@ -71,6 +71,19 @@ var list = ForEachLive(users, key: user => user.Id,
     empty: () => EmptyState("暂无用户"));
 ```
 
+### 查询平台能力
+
+从 `OnReady` 开始，在主线程读取 `App.Capabilities`，即可获得当前的 [PlatformCapabilities](src/Luno.Platform/PlatformCapabilities.cs) 快照。例如，打开文件前可以检查 `App.Capabilities.FileDialogs`，缺少文件选择器时提示用户输入路径。
+
+| 属性 | 含义 |
+| --- | --- |
+| `Clipboard`、`FileDialogs`、`TrayIcon`、`Notifications` | 桌面服务是否可用。Linux 的托盘管理器可能随会话变化，使用前可重新查询 |
+| `Metal`、`Vulkan` | 首次查询时能否获得相应的默认设备，结果会缓存。窗口实际使用的渲染器仍取决于配置和表面创建结果 |
+| `NativeImageDecoding` | 是否有系统图片解码器。Linux 缺少 gdk-pixbuf 时仍能解码 PNG |
+| `HarfBuzz`、`FriBidi`、`XShm` | Linux 可选的文本整形、双向排版和 X11 共享内存扩展 |
+
+能力检测不会申请通知权限。调用方仍需处理用户取消、系统拒绝或操作失败的情况。
+
 ### 编译期检查
 
 示例项目通过 [分析器项目引用](examples/Luno.Example/Luno.Example.csproj) 启用检查。分析器使用 .NET SDK 随附的 Roslyn 程序集，不参与应用运行。其他项目可按相对路径添加同样的 `ProjectReference`，设置 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"`。
@@ -137,7 +150,7 @@ dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true
 sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/osx-arm64/publish/Luno.Example
 ```
 
-在 Apple M5、macOS 26.7.3、微软 .NET SDK 10.0.405 上，8 个测试项目共 196 项通过。Metal 离屏渐变及毛玻璃场景与 CPU 的最大通道差为 1/255。示例的 JIT 和 NativeAOT 版本均通过 Metal 与 CPU 两种模式的窗口检查。
+在 Apple M5、macOS 26.7.3、微软 .NET SDK 10.0.405 上，8 个测试项目共 197 项通过。Metal 离屏渐变及毛玻璃场景与 CPU 的最大通道差为 1/255。示例的 JIT 和 NativeAOT 版本均通过 Metal 与 CPU 两种模式的窗口检查。
 
 脚本检查 AppKit 窗口可见性、内容尺寸、实际渲染器、模拟中文输入提交、四个页面的光栅快照及自动退出。快照由 CPU 绘制，不能用来判断屏幕实际显示效果。系统输入法候选窗、拖放、文件对话框和通知仍需交互验证。
 

@@ -98,6 +98,16 @@ public sealed unsafe class FreeTypeEngine : ITextEngine
 
     public FreeTypeEngine()
     {
+        NativeProbe.Require("libfreetype.so.6",
+            "FT_Init_FreeType", "FT_Done_FreeType", "FT_New_Face", "FT_Done_Face", "FT_Set_Char_Size",
+            "FT_Set_Transform", "FT_Load_Glyph", "FT_Get_Char_Index", "FT_Get_Advance", "FT_Get_Kerning",
+            "FT_Get_Sfnt_Table", "FT_Select_Charmap");
+        NativeProbe.Require("libfontconfig.so.1",
+            "FcInitLoadConfigAndFonts", "FcConfigDestroy", "FcPatternCreate", "FcPatternDestroy",
+            "FcPatternAddString", "FcPatternAddInteger", "FcPatternAddDouble", "FcPatternGetString",
+            "FcPatternGetInteger", "FcPatternGetBool", "FcConfigSubstitute", "FcDefaultSubstitute",
+            "FcFontMatch", "FcFontSort", "FcFontSetDestroy", "FcLangSetCreate", "FcLangSetDestroy",
+            "FcLangSetAddLang", "FcPatternAddLangSet");
         if (FreeType.Init(out nint library) != 0 || library == 0)
         {
             throw new InvalidOperationException("FreeType could not start.");

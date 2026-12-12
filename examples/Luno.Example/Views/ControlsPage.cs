@@ -51,7 +51,7 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
                     PrimaryButton("打开毛玻璃弹窗", () => state.DialogOpen.Value = true),
                     Button("应用内 Toast", () => window.Toast("这是一条应用内自动消失的 Toast 通知")),
                     Button("系统原生通知", SendNativeNotification)
-                        .WithTooltip("发送 Windows Action Center / macOS 通知中心原生横幅"),
+                        .WithTooltip("通过当前桌面的通知中心发送消息"),
                     Button("托盘/状态栏角标", state.CycleAppBadge)
                         .WithTooltip("循环设置 Windows 右下角托盘图标 / macOS 顶部状态栏角标"),
                     Button(() => state.TrayVisible.Value ? "隐藏托盘图标" : "显示托盘图标", state.ToggleTrayVisible)
@@ -71,9 +71,14 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
 
     private void SendNativeNotification()
     {
+        if (!App.Capabilities.Notifications)
+        {
+            window.Toast("当前桌面未提供系统通知，已改用应用内提示");
+            return;
+        }
         bool ok = App.Notify(
             "Luno 原生系统通知",
-            "来自 Windows / macOS 操作系统的原生通知横幅，点击可回调应用！",
+            "这条消息由当前桌面的通知中心发送。",
             NotificationIcon.Info,
             id: "luno-demo-notify");
         state.ClipStatus.Value = ok ? "已发送原生系统通知（请查看屏幕右下角/通知中心）" : "当前环境未接受系统通知";
@@ -81,6 +86,11 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
 
     private void PickFile()
     {
+        if (!App.Capabilities.FileDialogs)
+        {
+            window.Toast("当前桌面没有可用的文件选择器");
+            return;
+        }
         string? picked = window.OpenFile("选择图片或文件", "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|所有文件 (*.*)|*.*");
         if (picked is null) return;
         bool loadedImg = state.TryLoadPreviewImage(picked);

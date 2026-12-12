@@ -16,7 +16,8 @@ internal sealed class MacOSNotificationCenter : INotificationCenter
     private bool _unLoaded;
     private bool _hasUnCenter;
 
-    public bool IsSupported => OperatingSystem.IsMacOS();
+    public bool IsSupported => OperatingSystem.IsMacOS() &&
+        (CanUseUserNotifications() || File.Exists("/usr/bin/osascript"));
 
     public event Action<string>? Clicked;
 
@@ -84,14 +85,19 @@ internal sealed class MacOSNotificationCenter : INotificationCenter
     {
         if (!_unLoaded)
         {
+            ObjC.EnsureLoaded();
             _unLoaded = true;
-            NativeLibrary.TryLoad(UserNotificationsFramework, out _);
+            if (!NativeLibrary.TryLoad(UserNotificationsFramework, out _)) return false;
             nint pool = ObjC.PushPool();
             try
             {
                 nint bundle = ObjC.SendNint(ObjC.GetClass("NSBundle"), ObjC.Sel("mainBundle"));
                 nint bid = bundle != 0 ? ObjC.SendNint(bundle, ObjC.Sel("bundleIdentifier")) : 0;
-                _hasUnCenter = bid != 0 && ObjC.GetClass("UNUserNotificationCenter") != 0;
+                _hasUnCenter = bid != 0 &&
+                    ObjC.RespondsTo(ObjC.GetClass("UNUserNotificationCenter"), "currentNotificationCenter") &&
+                    ObjC.InstancesRespondTo("UNUserNotificationCenter", "addNotificationRequest:withCompletionHandler:") &&
+                    ObjC.RespondsTo(ObjC.GetClass("UNNotificationRequest"), "requestWithIdentifier:content:trigger:") &&
+                    ObjC.GetClass("UNMutableNotificationContent") != 0;
             }
             finally
             {
@@ -117,7 +123,7 @@ internal sealed class MacOSNotificationCenter : INotificationCenter
                 if (!n.Silent)
                 {
                     nint soundCls = ObjC.GetClass("UNNotificationSound");
-                    if (soundCls != 0)
+                    if (ObjC.RespondsTo(soundCls, "defaultSound"))
                     {
                         nint sound = ObjC.SendNint(soundCls, ObjC.Sel("defaultSound"));
                         if (sound != 0) ObjC.SendVoid(content, ObjC.Sel("setSound:"), sound);

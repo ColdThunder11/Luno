@@ -5,6 +5,7 @@
 
 using System;
 using Luno.Testing;
+using Luno.Linux.Interop;
 
 namespace Luno.Linux.Tests;
 
@@ -12,6 +13,16 @@ internal static unsafe class Program
 {
     private static int Main()
     {
+        Test.Run("Native probes reject missing libraries and incomplete symbol sets", () =>
+        {
+            Assert.False(NativeProbe.HasExports("libLunoMissing.so.0", "missing"));
+            string library = OperatingSystem.IsWindows() ? "kernel32.dll" :
+                OperatingSystem.IsMacOS() ? "/usr/lib/libSystem.B.dylib" : "libc.so.6";
+            string symbol = OperatingSystem.IsWindows() ? "GetCurrentProcessId" : "getpid";
+            Assert.True(NativeProbe.HasExports(library, symbol));
+            Assert.False(NativeProbe.HasExports(library, symbol, "LunoMissingExport"));
+            Assert.False(XShm.Available(0));
+        });
         LayoutTests.Run();
         TextLayoutTests.Run();
         FribidiLayoutTests.Run();

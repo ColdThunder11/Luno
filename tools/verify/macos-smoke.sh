@@ -13,6 +13,8 @@ for mode in Metal CPU; do
     perl -e 'alarm 30; exec @ARGV or die $!' "$app" "$@" --demo "$out/$mode" --log "$log" --exit-after 2500
     cat "$log"
     grep -q '^backend: macos' "$log"
+    grep -q '^capabilities: .*Clipboard = True.*FileDialogs = True.*TrayIcon = True' "$log"
+    if [ "$mode" = Metal ]; then grep -q 'Metal = True' "$log"; fi
     grep -Eq '^window: visible=True, content=[1-9][0-9]*x[1-9][0-9]*' "$log"
     grep -q '^demo completed: todos=4, done=2' "$log"
     grep -Eq "^closed cleanly: [1-9][0-9]* frames, renderer=$mode " "$log"

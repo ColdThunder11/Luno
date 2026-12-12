@@ -19,6 +19,32 @@ public sealed class MetalException(string message) : Exception(message);
 /// <summary>Wraps MTLDevice, MTLCommandQueue, compiled shader.metal library, and cached pipeline states.</summary>
 public sealed unsafe class MetalDevice : IDisposable
 {
+    /// <summary>Checks for a default Metal device without compiling shaders.</summary>
+    public static bool IsAvailable()
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        try
+        {
+            MetalObjC.EnsureLoaded();
+            nint pool = MetalObjC.PushPool();
+            try
+            {
+                nint device = MetalObjC.CreateSystemDefaultDevice();
+                if (device == 0) return false;
+                MetalObjC.Release(device);
+                return true;
+            }
+            finally
+            {
+                MetalObjC.PopPool(pool);
+            }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return false;
+        }
+    }
+
     private readonly Dictionary<(nuint Format, MetalBlendMode Mode, string Frag), nint> _pipelines = [];
     private bool _disposed;
 

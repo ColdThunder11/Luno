@@ -21,6 +21,7 @@ internal sealed unsafe class MacOSSurface : ISurface
     private readonly MacOSWindow _window;
     private readonly SurfaceEvent _ev = new();
     private readonly nint _nsView;
+    private readonly nint _layer;
     private readonly nint _metalLayer;
     private bool _framePending;
     private long _lastFrame;
@@ -50,9 +51,11 @@ internal sealed unsafe class MacOSSurface : ISurface
             ViewMap[_nsView] = this;
 
             // Attach CAMetalLayer for native Metal rendering (and CALayer.contents for CPU fallback).
-            _metalLayer = ObjC.SendNint(ObjC.GetClass("CAMetalLayer"), ObjC.Sel("layer"));
-            ObjC.Retain(_metalLayer);
-            ObjC.SendVoid(_nsView, ObjC.Sel("setLayer:"), _metalLayer);
+            if (ObjC.InstancesRespondTo("CAMetalLayer", "nextDrawable"))
+                _metalLayer = ObjC.SendNint(ObjC.GetClass("CAMetalLayer"), ObjC.Sel("layer"));
+            _layer = _metalLayer != 0 ? _metalLayer : ObjC.SendNint(ObjC.GetClass("CALayer"), ObjC.Sel("layer"));
+            ObjC.Retain(_layer);
+            ObjC.SendVoid(_nsView, ObjC.Sel("setLayer:"), _layer);
             ObjC.SendVoid(_nsView, ObjC.Sel("setWantsLayer:"), (byte)1);
 
             // Install NSTrackingArea for mouse moved / entered / exited events.
@@ -144,7 +147,7 @@ internal sealed unsafe class MacOSSurface : ISurface
                     nint img = ObjC.CGBitmapContextCreateImage(ctx);
                     if (img != 0)
                     {
-                        ObjC.SendVoid(_metalLayer, ObjC.Sel("setContents:"), img);
+                        ObjC.SendVoid(_layer, ObjC.Sel("setContents:"), img);
                         ObjC.CGImageRelease(img);
                     }
                     ObjC.CGContextRelease(ctx);
@@ -286,7 +289,7 @@ internal sealed unsafe class MacOSSurface : ISurface
         if (_disposed) return;
         _disposed = true;
         ViewMap.TryRemove(_nsView, out _);
-        ObjC.Release(_metalLayer);
+        ObjC.Release(_layer);
         ObjC.Release(_nsView);
     }
 

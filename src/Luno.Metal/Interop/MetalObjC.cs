@@ -18,7 +18,7 @@ internal static unsafe class MetalObjC
 
     private static readonly ConcurrentDictionary<string, nint> SelectorCache = new();
     private static readonly object LoadGate = new();
-    private static bool _loaded;
+    private static volatile bool _loaded;
 
     private static nint _msgSend;
     private static nint _msgSendStret;
@@ -30,8 +30,6 @@ internal static unsafe class MetalObjC
     private static delegate* unmanaged[Cdecl]<nint, nint> _cgColorSpaceCreateWithName;
     private static delegate* unmanaged[Cdecl]<nint, void> _cgColorSpaceRelease;
     private static nint _kCGColorSpaceSRGB;
-
-    public static bool IsAvailable => OperatingSystem.IsMacOS();
 
     public static void EnsureLoaded()
     {

@@ -88,23 +88,17 @@ internal static unsafe partial class HarfBuzz
     [LibraryImport("libharfbuzz.so.0")]
     private static partial nint hb_language_get_default();
 
-    private static readonly bool _present = Probe();
-
-    private static bool Probe()
-    {
-        try
-        {
-            return hb_language_get_default() != 0;
-        }
-        catch (DllNotFoundException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Whether the system has HarfBuzz: false where its library is
-    /// not to be loaded.</summary>
-    internal static bool Present => _present;
+    internal static bool Present { get; } = NativeProbe.HasExports("libharfbuzz.so.0",
+        nameof(hb_language_get_default), nameof(hb_language_from_string),
+        nameof(hb_script_from_string), nameof(hb_ft_face_create), nameof(hb_face_destroy),
+        nameof(hb_font_create), nameof(hb_font_destroy), nameof(hb_font_set_scale),
+        nameof(hb_buffer_create), nameof(hb_buffer_destroy), nameof(hb_buffer_clear_contents),
+        nameof(hb_buffer_pre_allocate), nameof(hb_buffer_set_cluster_level),
+        nameof(hb_buffer_set_content_type), nameof(hb_buffer_set_direction),
+        nameof(hb_buffer_set_script), nameof(hb_buffer_set_language), nameof(hb_buffer_set_flags),
+        nameof(hb_buffer_add_utf16), nameof(hb_shape), nameof(hb_buffer_get_glyph_infos),
+        nameof(hb_buffer_get_glyph_positions))
+        && hb_language_get_default() != 0;
 
     /// <summary>The language of the environment, as HarfBuzz keeps it.</summary>
     internal static nint DefaultLanguage() => hb_language_get_default();
@@ -223,7 +217,7 @@ internal static unsafe partial class HarfBuzz
     private static partial void hb_buffer_set_flags(nint buffer, uint flags);
 
     [LibraryImport("libharfbuzz.so.0")]
-    private static partial int hb_buffer_add_utf16(nint buffer, ushort* text, int textLength, uint itemOffset, int itemLength);
+    private static partial void hb_buffer_add_utf16(nint buffer, ushort* text, int textLength, uint itemOffset, int itemLength);
 
     /// <summary>Puts a run of text in the buffer, in UTF-16 code units: its
     /// clusters are numbered in code units from the run's start. The glyphs
@@ -236,14 +230,14 @@ internal static unsafe partial class HarfBuzz
         hb_buffer_set_script(buffer, script);
         hb_buffer_set_language(buffer, language);
         hb_buffer_set_flags(buffer, (startsText ? HbBufferFlags.BeginningOfText : 0) | (endsText ? HbBufferFlags.EndOfText : 0));
-        _ = hb_buffer_add_utf16(buffer, text, length, 0, length);
+        hb_buffer_add_utf16(buffer, text, length, 0, length);
     }
 
     [LibraryImport("libharfbuzz.so.0")]
-    private static partial int hb_shape(nint font, nint buffer, nint features, uint featureCount);
+    private static partial void hb_shape(nint font, nint buffer, nint features, uint featureCount);
 
     /// <summary>Shapes what the buffer holds for the font.</summary>
-    internal static void Shape(nint font, nint buffer) => _ = hb_shape(font, buffer, 0, 0);
+    internal static void Shape(nint font, nint buffer) => hb_shape(font, buffer, 0, 0);
 
     [LibraryImport("libharfbuzz.so.0")]
     private static partial HbGlyphInfo* hb_buffer_get_glyph_infos(nint buffer, out uint length);

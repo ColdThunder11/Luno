@@ -29,9 +29,6 @@ internal static unsafe partial class XShm
     private static partial int XShmQueryExtension(nint display);
 
     [LibraryImport("libXext.so.6")]
-    internal static partial int XShmQueryVersion(nint display, int* major, int* minor);
-
-    [LibraryImport("libXext.so.6")]
     internal static partial XImage* XShmCreateImage(nint display, nint visual, uint depth, int format, void* data, XShmSegmentInfo* info, uint width, uint height);
 
     [LibraryImport("libXext.so.6")]
@@ -43,23 +40,11 @@ internal static unsafe partial class XShm
     [LibraryImport("libXext.so.6")]
     internal static partial int XShmPutImage(nint display, nint drawable, nint gc, XImage* image, int srcX, int srcY, int destX, int destY, uint width, uint height, int sendEvent);
 
-    private static int _state; // 0 unknown, 1 there, -1 not loaded
+    private static readonly bool Loaded = NativeProbe.HasExports("libXext.so.6",
+        nameof(XShmQueryExtension), nameof(XShmCreateImage), nameof(XShmAttach), nameof(XShmDetach),
+        nameof(XShmPutImage));
 
-    /// <summary>Whether the server has the extension and the library loads:
-    /// asked once, as loading is what fails where the library is missing.</summary>
-    internal static bool Available(nint display)
-    {
-        if (_state == 0)
-        {
-            try
-            {
-                _state = XShmQueryExtension(display) != 0 ? 1 : -1;
-            }
-            catch (DllNotFoundException)
-            {
-                _state = -1;
-            }
-        }
-        return _state == 1;
-    }
+    // Extension support belongs to the server, not the process.
+    internal static bool Available(nint display) =>
+        display != 0 && Loaded && XShmQueryExtension(display) != 0;
 }

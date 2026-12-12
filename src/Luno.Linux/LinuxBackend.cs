@@ -29,6 +29,18 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
     /// <summary>The platform's name.</summary>
     public string Name => "linux";
 
+    public PlatformCapabilities Capabilities => _display == 0 || _disposed ? default : new()
+    {
+        Clipboard = true,
+        FileDialogs = LinuxFileDialogs.IsSupported,
+        TrayIcon = Xlib.XGetSelectionOwner(_display, Atoms.NetSystemTray) != 0,
+        Notifications = Notifications.IsSupported,
+        NativeImageDecoding = GdkPixbuf.Available,
+        HarfBuzz = HarfBuzz.Present,
+        FriBidi = FriBidi.Present,
+        XShm = XShm.Available(_display),
+    };
+
     private static LinuxBackend? _current;
 
     // What an X error trap keeps: whether the server refused the request.
@@ -61,6 +73,7 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
     private bool _disposed;
     private int _quit;
     private int _signaled;
+    private delegate* unmanaged[Cdecl]<nint, int> _previousIoErrorHandler;
     private delegate* unmanaged[Cdecl]<nint, XErrorEvent*, int> _previousErrorHandler; // what another connection's errors go to
     private readonly bool _trace = Environment.GetEnvironmentVariable("LUNO_X11_TRACE") is { Length: > 0 };
     private readonly Dictionary<nint, string> _atomNames = []; // for the trace
@@ -200,18 +213,32 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
 
     public void Init(AppHandler handler, AppOptions options)
     {
+        NativeProbe.Require("libX11.so.6", nameof(Xlib.XOpenDisplay), nameof(Xlib.XCloseDisplay),
+            nameof(Xlib.XSetErrorHandler), nameof(Xlib.XSetIOErrorHandler), nameof(Xlib.XGetSelectionOwner));
         _handler = handler;
         _appName = string.IsNullOrWhiteSpace(options.Name) ? "Luno" : options.Name;
-        _current = this;
-
-        _previousErrorHandler = Xlib.XSetErrorHandler(&OnError);
-        Xlib.XSetIOErrorHandler(&OnIoError);
         _display = Xlib.XOpenDisplay(null);
         if (_display == 0)
         {
             throw new InvalidOperationException(
                 "luno: cannot open the X display. Run in a desktop session, or in WSL with WSLg, which sets DISPLAY.");
         }
+        _current = this;
+        _previousErrorHandler = Xlib.XSetErrorHandler(&OnError);
+        _previousIoErrorHandler = Xlib.XSetIOErrorHandler(&OnIoError);
+        try
+        {
+            InitializeDisplay();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    private void InitializeDisplay()
+    {
         _fd = Xlib.XConnectionNumber(_display);
         _screen = Xlib.XDefaultScreen(_display);
         _root = Xlib.XDefaultRootWindow(_display);
@@ -663,6 +690,8 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
         }
         if (ReferenceEquals(_current, this))
         {
+            Xlib.XSetErrorHandler(_previousErrorHandler);
+            Xlib.XSetIOErrorHandler(_previousIoErrorHandler);
             _current = null;
         }
     }

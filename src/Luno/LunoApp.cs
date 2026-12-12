@@ -468,7 +468,8 @@ public static class LunoApp
             {
                 return Luno.Metal.MetalSurfaceRenderer.Create(surface);
             }
-            catch (Exception ex) when (ex is Luno.Metal.MetalException or PlatformNotSupportedException)
+            catch (Exception ex) when (ex is Luno.Metal.MetalException or PlatformNotSupportedException
+                or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
             {
                 return null;
             }
@@ -486,7 +487,8 @@ public static class LunoApp
             {
                 return Luno.Vulkan.VulkanSurfaceRenderer.Create(surface);
             }
-            catch (Exception ex) when (ex is Luno.Vulkan.NoGpuException or Luno.Vulkan.Interop.VkException)
+            catch (Exception ex) when (ex is Luno.Vulkan.NoGpuException or Luno.Vulkan.Interop.VkException
+                or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
             {
                 return null;
             }

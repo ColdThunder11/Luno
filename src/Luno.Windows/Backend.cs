@@ -19,6 +19,15 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     /// <summary>The platform's name.</summary>
     public string Name => "windows";
 
+    public PlatformCapabilities Capabilities => _appHwnd == 0 || _exiting ? default : new()
+    {
+        Clipboard = true,
+        FileDialogs = true,
+        TrayIcon = true,
+        Notifications = Notifications.IsSupported,
+        NativeImageDecoding = true,
+    };
+
     private AppHandler _handler = null!;
     private nint _appHwnd; // the hidden window that takes the app's messages
     private bool _running;

@@ -21,25 +21,12 @@ internal static class Fribidi
 internal static unsafe partial class FriBidi
 {
     [LibraryImport("libfribidi.so.0")]
-    private static partial uint fribidi_get_type(uint character);
+    private static partial uint fribidi_get_bidi_type(uint character);
 
-    private static readonly bool _present = Probe();
-
-    private static bool Probe()
-    {
-        try
-        {
-            return fribidi_get_type('a') != 0;
-        }
-        catch (DllNotFoundException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Whether the system has FriBidi: false where its library is
-    /// not to be loaded.</summary>
-    internal static bool Present => _present;
+    internal static bool Present { get; } = NativeProbe.HasExports("libfribidi.so.0",
+        nameof(fribidi_get_bidi_type), nameof(fribidi_get_bidi_types),
+        nameof(fribidi_get_bracket_types), nameof(fribidi_get_par_embedding_levels_ex))
+        && fribidi_get_bidi_type('a') != 0;
 
     /// <summary>The bidirectional class of each of <paramref name="count"/>
     /// characters, as FriBidi's own numbers: four bytes each.</summary>

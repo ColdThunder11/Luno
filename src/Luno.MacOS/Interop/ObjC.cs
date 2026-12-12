@@ -116,11 +116,11 @@ internal static unsafe class ObjC
 
     private static readonly ConcurrentDictionary<string, nint> SelectorCache = new();
     private static readonly object LoadGate = new();
-    private static bool _loaded;
+    private static volatile bool _loaded;
 
     private static nint _libCF;
     private static nint _libCG;
-    private static nint _libImageIO;
+    internal static bool HasImageIO => CGImageSourceCreateWithData != null && CGImageSourceCreateImageAtIndex != null;
     private static nint _libCT;
     private static nint _libAppKit;
 
@@ -220,11 +220,13 @@ internal static unsafe class ObjC
                 throw new PlatformNotSupportedException("luno.macos: native Cocoa/CoreText backend requires macOS");
             }
 
+            if (RuntimeInformation.ProcessArchitecture is not (Architecture.Arm64 or Architecture.X64))
+                throw new PlatformNotSupportedException("Luno.AppKit requires macOS arm64 or x64.");
+
             nint objc = NativeLibrary.Load(LibObjC);
             NativeLibrary.Load(FoundationFramework);
             _libCF = NativeLibrary.Load(CoreFoundationFramework);
             _libCG = NativeLibrary.Load(CoreGraphicsFramework);
-            _libImageIO = NativeLibrary.Load(ImageIOFramework);
             _libCT = NativeLibrary.Load(CoreTextFramework);
             NativeLibrary.Load(QuartzCoreFramework);
             _libAppKit = NativeLibrary.Load(AppKitFramework);
@@ -281,8 +283,13 @@ internal static unsafe class ObjC
             CGImageGetWidth = (delegate* unmanaged[Cdecl]<nint, nuint>)NativeLibrary.GetExport(_libCG, "CGImageGetWidth");
             CGImageGetHeight = (delegate* unmanaged[Cdecl]<nint, nuint>)NativeLibrary.GetExport(_libCG, "CGImageGetHeight");
             CGContextDrawImage = (delegate* unmanaged[Cdecl]<nint, CGRect, nint, void>)NativeLibrary.GetExport(_libCG, "CGContextDrawImage");
-            CGImageSourceCreateWithData = (delegate* unmanaged[Cdecl]<nint, nint, nint>)NativeLibrary.GetExport(_libImageIO, "CGImageSourceCreateWithData");
-            CGImageSourceCreateImageAtIndex = (delegate* unmanaged[Cdecl]<nint, nuint, nint, nint>)NativeLibrary.GetExport(_libImageIO, "CGImageSourceCreateImageAtIndex");
+            if (NativeLibrary.TryLoad(ImageIOFramework, out nint imageIO) &&
+                NativeLibrary.TryGetExport(imageIO, "CGImageSourceCreateWithData", out nint create) &&
+                NativeLibrary.TryGetExport(imageIO, "CGImageSourceCreateImageAtIndex", out nint read))
+            {
+                CGImageSourceCreateWithData = (delegate* unmanaged[Cdecl]<nint, nint, nint>)create;
+                CGImageSourceCreateImageAtIndex = (delegate* unmanaged[Cdecl]<nint, nuint, nint, nint>)read;
+            }
             CGDataProviderCreateWithData = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint, nint>)NativeLibrary.GetExport(_libCG, "CGDataProviderCreateWithData");
             CGDataProviderRelease = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(_libCG, "CGDataProviderRelease");
             CGImageCreate = (delegate* unmanaged[Cdecl]<nuint, nuint, nuint, nuint, nuint, nint, uint, nint, double*, byte, int, nint>)NativeLibrary.GetExport(_libCG, "CGImageCreate");
@@ -316,6 +323,9 @@ internal static unsafe class ObjC
             if (NativeLibrary.TryGetExport(_libAppKit, "NSPasteboardTypeString", out nint pbStr)) NSPasteboardTypeString = *(nint*)pbStr;
             if (NativeLibrary.TryGetExport(_libAppKit, "NSPasteboardTypeFileURL", out nint pbFile)) NSPasteboardTypeFileURL = *(nint*)pbFile;
 
+            if (!RespondsTo(GetClass("NSApplication"), "sharedApplication") ||
+                GetClass("NSWindow") == 0 || GetClass("NSView") == 0 || !RespondsTo(GetClass("CALayer"), "layer"))
+                throw new PlatformNotSupportedException("Luno requires AppKit window support and QuartzCore layers.");
             _loaded = true;
         }
     }
@@ -328,6 +338,12 @@ internal static unsafe class ObjC
         byte[] bytes = Encoding.UTF8.GetBytes(name + '\0');
         fixed (byte* p = bytes) return _objcGetClass(p);
     }
+
+    public static bool RespondsTo(nint target, string selector) =>
+        target != 0 && SendBool(target, Sel("respondsToSelector:"), Sel(selector)) != 0;
+
+    public static bool InstancesRespondTo(string type, string selector) =>
+        SendBool(GetClass(type), Sel("instancesRespondToSelector:"), Sel(selector)) != 0;
 
     public static nint Sel(string name) => SelectorCache.GetOrAdd(name, static n =>
     {

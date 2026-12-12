@@ -16,6 +16,15 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
 {
     public string Name => "macos";
 
+    public PlatformCapabilities Capabilities => _nsApp == 0 || _disposed ? default : new()
+    {
+        Clipboard = MacOSClipboard.IsSupported,
+        FileDialogs = MacOSFileDialogs.IsSupported,
+        TrayIcon = MacOSTrayIcon.IsSupported,
+        Notifications = Notifications.IsSupported,
+        NativeImageDecoding = ObjC.HasImageIO,
+    };
+
     private static MacOSBackend? _current;
     private readonly int _mainThreadId = Environment.CurrentManagedThreadId;
     private readonly object _postedGate = new();
@@ -85,7 +94,10 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
                     _handler.Ready();
                 }
             });
-            ObjC.SendVoid(_nsApp, ObjC.Sel("activateIgnoringOtherApps:"), (byte)1);
+            if (ObjC.RespondsTo(_nsApp, "activate"))
+                ObjC.SendVoid(_nsApp, ObjC.Sel("activate"));
+            else if (ObjC.RespondsTo(_nsApp, "activateIgnoringOtherApps:"))
+                ObjC.SendVoid(_nsApp, ObjC.Sel("activateIgnoringOtherApps:"), (byte)1);
             ObjC.SendVoid(_nsApp, ObjC.Sel("run"));
         }
         finally
@@ -231,10 +243,16 @@ internal sealed class MacOSTheme : ITheme
 
 internal sealed class MacOSClipboard : IClipboard
 {
+    internal static bool IsSupported => ObjC.NSPasteboardTypeString != 0 &&
+        ObjC.RespondsTo(ObjC.GetClass("NSPasteboard"), "generalPasteboard") &&
+        ObjC.InstancesRespondTo("NSPasteboard", "stringForType:") &&
+        ObjC.InstancesRespondTo("NSPasteboard", "setString:forType:");
+
     public string ReadText()
     {
         if (!OperatingSystem.IsMacOS()) return string.Empty;
         ObjC.EnsureLoaded();
+        if (!IsSupported) return string.Empty;
         nint pool = ObjC.PushPool();
         try
         {
@@ -252,6 +270,7 @@ internal sealed class MacOSClipboard : IClipboard
     {
         if (!OperatingSystem.IsMacOS()) return;
         ObjC.EnsureLoaded();
+        if (!IsSupported) return;
         nint pool = ObjC.PushPool();
         try
         {
@@ -268,14 +287,19 @@ internal sealed class MacOSClipboard : IClipboard
 
 internal sealed class MacOSFileDialogs : IFileDialogs
 {
+    internal static bool IsSupported => ObjC.RespondsTo(ObjC.GetClass("NSOpenPanel"), "openPanel") &&
+        ObjC.RespondsTo(ObjC.GetClass("NSSavePanel"), "savePanel");
+
     public string? OpenFile(IWindow? owner = null, string title = "Open", string filter = "All Files (*.*)|*.*")
     {
         if (!OperatingSystem.IsMacOS()) return null;
         ObjC.EnsureLoaded();
+        if (!IsSupported) return null;
         nint pool = ObjC.PushPool();
         try
         {
             nint panel = ObjC.SendNint(ObjC.GetClass("NSOpenPanel"), ObjC.Sel("openPanel"));
+            if (panel == 0) return null;
             ObjC.SendVoid(panel, ObjC.Sel("setTitle:"), ObjC.NSString(title));
             ObjC.SendVoid(panel, ObjC.Sel("setCanChooseFiles:"), (byte)1);
             ObjC.SendVoid(panel, ObjC.Sel("setCanChooseDirectories:"), (byte)0);
@@ -296,12 +320,14 @@ internal sealed class MacOSFileDialogs : IFileDialogs
     {
         if (!OperatingSystem.IsMacOS()) return null;
         ObjC.EnsureLoaded();
+        if (!IsSupported) return null;
         nint pool = ObjC.PushPool();
         try
         {
             nint panel = ObjC.SendNint(ObjC.GetClass("NSSavePanel"), ObjC.Sel("savePanel"));
+            if (panel == 0) return null;
             ObjC.SendVoid(panel, ObjC.Sel("setTitle:"), ObjC.NSString(title));
-            if (!string.IsNullOrEmpty(defaultFileName))
+            if (!string.IsNullOrEmpty(defaultFileName) && ObjC.RespondsTo(panel, "setNameFieldStringValue:"))
             {
                 ObjC.SendVoid(panel, ObjC.Sel("setNameFieldStringValue:"), ObjC.NSString(defaultFileName));
             }
@@ -320,7 +346,7 @@ internal sealed class MacOSFileDialogs : IFileDialogs
     private static void ApplyExtensions(nint panel, string filter)
     {
         string[] exts = MacKeyMap.ParseAllowedExtensions(filter);
-        if (exts.Length == 0) return;
+        if (exts.Length == 0 || !ObjC.RespondsTo(panel, "setAllowedFileTypes:")) return;
         nint arr = ObjC.SendNint(ObjC.GetClass("NSMutableArray"), ObjC.Sel("arrayWithCapacity:"), (nuint)exts.Length);
         foreach (string ext in exts)
         {

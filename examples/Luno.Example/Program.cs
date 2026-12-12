@@ -46,6 +46,7 @@ internal static class Program
                 .OnReady(() =>
                 {
                     report.AppendLine($"backend: {App.Backend.Name}");
+                    if (logPath is not null) report.AppendLine($"capabilities: {App.Capabilities}");
                     report.AppendLine($"runtime: {RuntimeInformation.FrameworkDescription}, {(RuntimeFeature.IsDynamicCodeSupported ? "JIT" : "NativeAOT")}");
                 })
                 .Tray(t => t

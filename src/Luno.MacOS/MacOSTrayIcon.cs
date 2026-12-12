@@ -27,6 +27,10 @@ internal sealed unsafe class MacOSTrayIcon : ITrayIcon
     private static readonly ConcurrentDictionary<nint, MacOSTrayIcon> Targets = new();
 
     private readonly MacOSBackend _backend;
+    internal static bool IsSupported => ObjC.RespondsTo(ObjC.GetClass("NSStatusBar"), "systemStatusBar") &&
+        ObjC.InstancesRespondTo("NSStatusBar", "statusItemWithLength:") &&
+        ObjC.InstancesRespondTo("NSStatusItem", "button");
+
     private nint _statusItem;
     private nint _targetObj;
     private nint _menu;
@@ -51,6 +55,7 @@ internal sealed unsafe class MacOSTrayIcon : ITrayIcon
 
         if (!OperatingSystem.IsMacOS()) return;
         ObjC.EnsureLoaded();
+        if (!IsSupported) return;
         EnsureTargetClass();
 
         nint pool = ObjC.PushPool();
@@ -58,6 +63,7 @@ internal sealed unsafe class MacOSTrayIcon : ITrayIcon
         {
             nint bar = ObjC.SendNint(ObjC.GetClass("NSStatusBar"), ObjC.Sel("systemStatusBar"));
             _statusItem = ObjC.SendNint(bar, ObjC.Sel("statusItemWithLength:"), -1.0); // NSVariableStatusItemLength
+            if (_statusItem == 0) return;
             ObjC.Retain(_statusItem);
 
             _targetObj = ObjC.SendNint(ObjC.SendNint(_targetClass, ObjC.Sel("alloc")), ObjC.Sel("init"));
@@ -91,6 +97,7 @@ internal sealed unsafe class MacOSTrayIcon : ITrayIcon
             nint pool = ObjC.PushPool();
             try
             {
+                if (!ObjC.RespondsTo(_statusItem, "setVisible:")) return;
                 ObjC.SendVoid(_statusItem, ObjC.Sel("setVisible:"), (byte)(value ? 1 : 0));
             }
             finally

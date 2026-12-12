@@ -17,7 +17,17 @@ internal static class PixelParityTests
 {
     public static void CompareAllScenes()
     {
-        using VulkanOffscreenRenderer gpu = VulkanOffscreenRenderer.Create();
+        VulkanOffscreenRenderer renderer;
+        try
+        {
+            renderer = VulkanOffscreenRenderer.Create();
+        }
+        catch (NoGpuException e)
+        {
+            Console.WriteLine("  skipped: " + e.Message);
+            return;
+        }
+        using var gpu = renderer;
         var cpu = new RasterRenderer();
 
         VerifyParity(gpu, cpu, "fills, borders, dashes, continuous corners", BuildFillsAndBordersScene());

@@ -19,6 +19,36 @@ public static class App
     /// main thread, whose event loop it needs.</summary>
     public static IBackend Backend => Made.Value;
 
+    /// <summary>Query on the main thread from OnReady onwards. Device probes
+    /// are cached. Desktop services are sampled on each call.</summary>
+    public static PlatformCapabilities Capabilities
+    {
+        get
+        {
+            var features = Backend.Capabilities;
+            return Backend switch
+            {
+#if LUNO_MACOS
+                MacOS.MacOSBackend => features with { Metal = MetalAvailable.Value },
+#endif
+#if LUNO_WINDOWS
+                Windows.WindowsBackend => features with { Vulkan = VulkanAvailable.Value },
+#endif
+#if LUNO_LINUX
+                Linux.LinuxBackend => features with { Vulkan = VulkanAvailable.Value },
+#endif
+                _ => features,
+            };
+        }
+    }
+
+#if LUNO_MACOS
+    private static readonly Lazy<bool> MetalAvailable = new(Metal.MetalDevice.IsAvailable);
+#endif
+#if LUNO_WINDOWS || LUNO_LINUX
+    private static readonly Lazy<bool> VulkanAvailable = new(Vulkan.VulkanStatus.IsAvailable);
+#endif
+
     /// <summary>Whether the calling thread is the one the event loop runs on.</summary>
     public static bool IsMainThread => Backend.IsMainThread;
 

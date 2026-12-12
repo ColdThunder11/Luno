@@ -16,7 +16,8 @@ internal static unsafe class GdkPixbuf
     private const string Library = "libgdk_pixbuf-2.0.so.0";
     private const string GObject = "libgobject-2.0.so.0";
 
-    private static int _state; // 0 not tried yet, 1 loaded, -1 not installed
+    private static readonly Lazy<bool> Loaded = new(Load);
+    internal static bool Available => Loaded.Value;
 
     // The library's functions, found once it is loaded.
     private static delegate* unmanaged<nint> _newLoader;
@@ -31,10 +32,6 @@ internal static unsafe class GdkPixbuf
     /// image is asked for: false where the desktop does not have it.</summary>
     private static bool Load()
     {
-        if (_state != 0)
-        {
-            return _state == 1;
-        }
         try
         {
             nint library = NativeLibrary.Load(Library);
@@ -50,13 +47,12 @@ internal static unsafe class GdkPixbuf
             _getHasAlpha = (delegate* unmanaged<nint, int>)NativeLibrary.GetExport(library, "gdk_pixbuf_get_has_alpha");
             _getPixels = (delegate* unmanaged<nint, byte*>)NativeLibrary.GetExport(library, "gdk_pixbuf_get_pixels");
             _unref = (delegate* unmanaged<nint, void>)NativeLibrary.GetExport(gobject, "g_object_unref");
-            _state = 1;
+            return true;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            _state = -1;
+            return false;
         }
-        return _state == 1;
     }
 
     /// <summary>Whether the bytes are a TIFF, classic or Big. Its loader asks
@@ -72,7 +68,7 @@ internal static unsafe class GdkPixbuf
     /// RGBA8888 pixels, or gives an empty image for one it has not.</summary>
     internal static DecodedImage Decode(ReadOnlySpan<byte> bytes)
     {
-        if (!Load() || bytes.IsEmpty || bytes.Length > int.MaxValue)
+        if (!Available || bytes.IsEmpty || bytes.Length > int.MaxValue)
         {
             return default;
         }

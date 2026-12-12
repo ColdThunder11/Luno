@@ -45,6 +45,9 @@ public interface ITheme
 /// otherwise it runs on the main thread.</summary>
 public interface IBackend
 {
+    /// <summary>Native features of the initialized backend. App adds the renderer probes.</summary>
+    PlatformCapabilities Capabilities => default;
+
     /// <summary>The platform's name: "windows", "darwin", "linux", "js".</summary>
     string Name { get; }
 

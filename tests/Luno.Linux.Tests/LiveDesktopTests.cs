@@ -401,6 +401,7 @@ internal static class LiveDesktopTests
             Xlib.XSetSelectionOwner(_client.Display, atoms.NetSystemTray, _tray, 0);
             Xlib.XSync(_client.Display, 0);
             Assert.Equal(_tray, _client.Owner(atoms.NetSystemTray), "the manager took the tray's selection ");
+            Assert.True(Backend.Capabilities.TrayIcon);
             _icon = (LinuxTrayIcon)Backend.CreateTrayIcon("Luno test", () => _clicks++, () => _rightClicks++);
             _client.Show(_tray, 100, 100);
             When("the icon's window to show", () => Observer.IsViewable(_icon.Handle), 3000, Found);
@@ -484,6 +485,7 @@ internal static class LiveDesktopTests
             // shows when one comes.
             Atoms atoms = Backend.Atoms;
             _client!.LetGo(atoms.NetSystemTray);
+            Assert.False(Backend.Capabilities.TrayIcon);
             _late = (LinuxTrayIcon)Backend.CreateTrayIcon("Luno late icon");
             Assert.False(Observer.IsViewable(_late.Handle), "without a tray, nothing shows ");
             Xlib.XSetSelectionOwner(_client.Display, atoms.NetSystemTray, _tray, 0);

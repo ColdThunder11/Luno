@@ -34,6 +34,7 @@ internal sealed unsafe class MacOSImageDecoder : IImageDecoder
         }
 
         ObjC.EnsureLoaded();
+        if (!ObjC.HasImageIO) throw new PlatformNotSupportedException("ImageIO decoding is unavailable.");
         nint cfData = 0;
         nint source = 0;
         nint cgImage = 0;

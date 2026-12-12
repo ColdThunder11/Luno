@@ -39,6 +39,7 @@ internal static unsafe class PlatformTests
         }
         catch (NoGpuException e)
         {
+            Assert.False(VulkanStatus.IsAvailable());
             Console.WriteLine("  skipped: " + e.Message);
             return;
         }
@@ -48,6 +49,7 @@ internal static unsafe class PlatformTests
             Assert.True(device.Handle != 0, "no device");
             Assert.True(device.Queue != 0, "no queue");
             Assert.True(device.Api >= Vk.ApiVersion11, "Vulkan 1.0 alone");
+            Assert.True(VulkanStatus.IsAvailable());
             Assert.Equal(1, device.Refs);
             Assert.True(device.MaxImage >= 4096, "max image " + device.MaxImage);
             Assert.True(device.Align >= 256 && (device.Align & (device.Align - 1)) == 0, "alignment " + device.Align);

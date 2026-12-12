@@ -97,6 +97,7 @@ internal static class Program
             Assert.Equal("display notification \"Body\" with title \"Title\"", silentScript, "silent applescript ");
 
             using var macBackend = new MacOSBackend();
+            Assert.Equal(default(PlatformCapabilities), macBackend.Capabilities, "before init ");
             Assert.True(macBackend.AppIcon is not null, "macOS AppIcon (Dock) available");
             Assert.True(macBackend.Notifications is not null, "macOS Notifications available");
             Assert.Equal("", MacOSTrayIcon.FormatMenuBarTitle("", "", hasImage: true, "Luno"), "icon-only menu bar title ");
@@ -111,6 +112,19 @@ internal static class Program
             return Test.Exit();
         }
 
+        Test.Run("[macOS] native capability probes handle absent selectors", () =>
+        {
+            ObjC.EnsureLoaded();
+            Assert.True(ObjC.RespondsTo(ObjC.GetClass("NSApplication"), "sharedApplication"));
+            Assert.False(ObjC.RespondsTo(0, "sharedApplication"));
+            Assert.False(ObjC.RespondsTo(ObjC.GetClass("NSApplication"), "lunoMissingSelector:"));
+            Assert.False(ObjC.InstancesRespondTo("LunoMissingClass", "init"));
+            Assert.True(MacOSClipboard.IsSupported);
+            Assert.True(MacOSFileDialogs.IsSupported);
+            Assert.True(MacOSTrayIcon.IsSupported);
+            Assert.True(ObjC.HasImageIO);
+        });
+
         if (Environment.GetEnvironmentVariable("LUNO_SKIP_METAL") == "1")
         {
             Console.WriteLine("skip [macOS] Metal GPU parity (LUNO_SKIP_METAL=1)");
@@ -119,6 +133,7 @@ internal static class Program
         {
             Test.Run("[macOS] Metal compiles shader.metal and achieves CPU pixel parity (fills, gradients, backdrop blur)", () =>
             {
+                Assert.True(MetalDevice.IsAvailable());
                 using var device = MetalDevice.CreateSystemDefault();
                 Console.WriteLine($"  Metal GPU: {device.DeviceName}");
                 using var metal = new MetalOffscreenRenderer(device);

@@ -568,7 +568,10 @@ internal sealed unsafe class VulkanInstance
                 Exts = pointers,
             };
             void* create = Loader.Global("vkCreateInstance\0"u8);
-            Loader.Check("vkCreateInstance", ((delegate* unmanaged<InstanceCreateInfo*, void*, nint*, int>)create)(&ci, null, &handle));
+            int result = ((delegate* unmanaged<InstanceCreateInfo*, void*, nint*, int>)create)(&ci, null, &handle);
+            if (result == -9) // VK_ERROR_INCOMPATIBLE_DRIVER: loader installed without a usable driver
+                throw new NoGpuException("vulkan: no compatible driver");
+            Loader.Check("vkCreateInstance", result);
         }
         return new VulkanInstance(handle, api);
     }
@@ -602,6 +605,21 @@ internal sealed unsafe class VulkanInstance
 /// <summary>What Vulkan offers, for diagnostics.</summary>
 public static unsafe class VulkanStatus
 {
+    /// <summary>Tests device selection with the same policy as the window renderer.</summary>
+    public static bool IsAvailable()
+    {
+        try
+        {
+            var device = Devices.Acquire(false);
+            Devices.Release(device);
+            return true;
+        }
+        catch (VkException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The loader's version, or null when there is no Vulkan.</summary>
     public static Version? LoaderVersion
     {
