@@ -16,9 +16,16 @@ internal sealed class TextInputController
 {
     private readonly Element _el;
     private readonly Signal<string> _value;
-    private readonly string _placeholder;
+    private string _placeholder;
     private readonly bool _isPassword;
-    private readonly Action<string>? _onSubmit;
+    internal Action<string>? Submit { get; set; }
+
+    internal void SetPlaceholder(string text)
+    {
+        _placeholder = text;
+        _placeholderLayout = null;
+        _el.MarkPaintDirty();
+    }
 
     private int _caret;
     private int _anchor;
@@ -48,7 +55,7 @@ internal sealed class TextInputController
         _value = value;
         _placeholder = placeholder;
         _isPassword = isPassword;
-        _onSubmit = onSubmit;
+        Submit = onSubmit;
 
         _caret = _anchor = value.Peek().Length;
 
@@ -470,7 +477,7 @@ internal sealed class TextInputController
                 return;
 
             case Key.Enter:
-                _onSubmit?.Invoke(raw);
+                Submit?.Invoke(raw);
                 e.Handled = true;
                 return;
 

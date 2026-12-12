@@ -8,7 +8,7 @@ using static Luno.Reactive.Reactive;
 namespace Luno.Reactive;
 
 // IReader is a value that can be read and tracked: a signal or a memo.
-public interface IReader<T>
+public interface IReader<out T>
 {
     T Get();
     T Peek();

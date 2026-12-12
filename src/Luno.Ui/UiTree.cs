@@ -96,7 +96,7 @@ public sealed class UiTree : IDisposable
         Clock.WakeRequested += NotifyDirty;
 
         Element root = null!;
-        UiBuildScope.Run(this, () =>
+        UiBuildScope.Run(this, null, () =>
         {
             _rootOwner.Run(() =>
             {
@@ -778,9 +778,14 @@ internal static class UiBuildScope
 
     internal static UiTree? Current => _current;
 
-    internal static void Run(UiTree tree, Action action)
+    [ThreadStatic]
+    internal static ViewContext? Context;
+
+    internal static void Run(UiTree tree, ViewContext? context, Action action)
     {
         UiTree? prev = _current;
+        var previousContext = Context;
+        Context = context;
         _current = tree;
         try
         {
@@ -788,6 +793,7 @@ internal static class UiBuildScope
         }
         finally
         {
+            Context = previousContext;
             _current = prev;
         }
     }

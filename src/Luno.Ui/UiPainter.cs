@@ -270,6 +270,20 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                 c = new Color(c.R, c.G, c.B, (byte)Math.Clamp((int)MathF.Round(c.A * opacity), 0, 255));
             }
             textSystem.Paint(scene, tl, textX, textY, scale, c);
+            if (stateOverlay?.Strikethrough ?? focusOverlay?.Strikethrough ?? baseStyle.Strikethrough ?? false)
+            {
+                float thickness = MathF.Max(1, MathF.Round(textProps.Size * scale / 16));
+                foreach (var line in tl.Lines)
+                {
+                    if (line.Width <= 0) continue;
+                    float y = (textY + line.SelectionTop + line.SelectionHeight * 0.5f) * scale;
+                    scene.Ops.Add(new Op
+                    {
+                        Kind = OpKind.Fill, Color = c, Opacity = 1,
+                        Rect = new Rect((textX + line.OffsetX) * scale, MathF.Round(y - thickness / 2), line.Width * scale, thickness)
+                    });
+                }
+            }
         }
         else
         {

@@ -22,7 +22,7 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
         });
 
         return Card(
-            Label("交互控件、浮层与桌面系统集成").FontSize(16).SemiBold(),
+            Label("交互控件、浮层与桌面系统集成").Heading(),
 
             Row(
                 Switch(state.AutoSave, "自动保存工作区"),
@@ -47,7 +47,7 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
             Divider(),
 
             Column(
-                Row(
+                Wrap(
                     PrimaryButton("打开毛玻璃弹窗", () => state.DialogOpen.Value = true),
                     Button("应用内 Toast", () => window.Toast("这是一条应用内自动消失的 Toast 通知")),
                     Button("系统原生通知", SendNativeNotification)
@@ -61,7 +61,7 @@ internal sealed class ControlsPage(LunoWindow window, AppState state) : Componen
                     Button("打开文件...", PickFile)
                         .WithTooltip("调用操作系统原生文件对话框"),
                     Button("复制剪贴板", CopySampleText)
-                ).Wrap().Gap(10),
+                ).Gap(10),
 
                 Label(state.FileStatus).FontSize(12.5f).Accent(),
                 Label(state.ClipStatus).FontSize(12.5f).Muted()

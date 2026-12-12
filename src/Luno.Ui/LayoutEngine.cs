@@ -84,7 +84,13 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             float mainSum = 0f;
             float crossMax = 0f;
 
-            if (isWrap)
+            if (el.IsStack || el.GridColumns > 0)
+            {
+                (contentW, contentH) = MeasureCells(el, innerAvailW, innerAvailH, gap, textProps);
+                el.ScrollContentWidth = contentW;
+                el.ScrollContentHeight = contentH;
+            }
+            else if (isWrap)
             {
                 float lineW = 0f;
                 float lineH = 0f;
@@ -269,6 +275,12 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         {
             el.ScrollX = 0f;
             el.ScrollY = 0f;
+            return;
+        }
+
+        if (el.IsStack || el.GridColumns > 0)
+        {
+            ArrangeCells(el, visIdx[..visCount], innerX, innerY, innerW, innerH, gap, textProps);
             return;
         }
 
@@ -472,6 +484,73 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             Align.End => MathF.Max(marginStart, crossAvail - marginEnd - childCross),
             _ => marginStart,
         };
+
+    private static float CellWidth(int columns, float width, float gap) =>
+        columns == 0 ? width : MathF.Max(0, (width - (columns - 1) * gap) / columns);
+
+    private (float Width, float Height) MeasureCells(Element el, float width, float height, float gap, InheritedText text)
+    {
+        float cellWidth = CellWidth(el.GridColumns, width, gap);
+        float widest = 0, rowHeight = 0, total = 0;
+        int count = 0;
+        foreach (var child in el.Children)
+        {
+            if (!child.IsVisible || child.IsExiting) continue;
+            if (child.Style.Position == PositionMode.Absolute)
+            {
+                Measure(child, width, height, text);
+                continue;
+            }
+            if (!el.IsStack && count > 0 && count % el.GridColumns == 0)
+            {
+                total += rowHeight + gap;
+                rowHeight = 0;
+            }
+            var m = child.Style.Margin ?? Edges.Zero;
+            var size = Measure(child, MathF.Max(0, cellWidth - m.Horizontal), MathF.Max(0, height - m.Vertical), text);
+            widest = MathF.Max(widest, size.Width + m.Horizontal);
+            rowHeight = MathF.Max(rowHeight, size.Height + m.Vertical);
+            count++;
+        }
+        if (el.IsStack || count == 0) return (widest, rowHeight);
+        float gridWidth = width >= Unbounded ? widest * el.GridColumns + gap * (el.GridColumns - 1) : width;
+        return (gridWidth, total + rowHeight);
+    }
+
+    private void ArrangeCells(Element el, ReadOnlySpan<int> indices, float x, float y, float width, float height,
+        float gap, InheritedText text)
+    {
+        int columns = el.IsStack ? indices.Length : el.GridColumns;
+        float cellWidth = CellWidth(el.GridColumns, width, gap);
+        el.ScrollY = Math.Clamp(el.ScrollY, 0, MathF.Max(0, el.ScrollContentHeight - height));
+        y -= el.ScrollY;
+        for (int first = 0; first < indices.Length; )
+        {
+            int end = first + Math.Min(columns, indices.Length - first);
+            float rowHeight = height;
+            if (!el.IsStack)
+            {
+                rowHeight = 0;
+                for (int i = first; i < end; i++)
+                {
+                    var child = el.Children[indices[i]];
+                    rowHeight = MathF.Max(rowHeight, child.MeasuredSize.Height + (child.Style.Margin?.Vertical ?? 0));
+                }
+            }
+            for (int i = first; i < end; i++)
+            {
+                var child = el.Children[indices[i]];
+                var style = child.Style;
+                var margin = style.Margin ?? Edges.Zero;
+                float left = x + margin.Left + (el.IsStack ? 0 : (i - first) * (cellWidth + gap));
+                float w = ClampBounds(style.Width ?? MathF.Max(0, cellWidth - margin.Horizontal), style.MinWidth, style.MaxWidth);
+                float h = ClampBounds(style.Height ?? MathF.Max(0, rowHeight - margin.Vertical), style.MinHeight, style.MaxHeight);
+                Arrange(child, new Rect(left, y + margin.Top, w, h), text);
+            }
+            first = end;
+            y += rowHeight + gap;
+        }
+    }
 
     private void ArrangeAbsolute(Element child, float parentX, float parentY, float parentW, float parentH, InheritedText inherited)
     {

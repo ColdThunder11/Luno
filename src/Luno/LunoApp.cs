@@ -115,7 +115,7 @@ public sealed class WindowBuilder
 {
     private readonly WindowOptions _options = new() { Surface = true, Center = true };
     private Signal<Theme>? _themeSignal;
-    private Theme _initialTheme = Ui.Theme.Dark;
+    private Theme? _initialTheme;
     private Func<ISurface, ISurfaceRenderer>? _rendererFactory;
     private Scene.Image? _icon;
     private Func<LunoWindow, Element>? _content;
@@ -179,9 +179,9 @@ public sealed class WindowBuilder
         return this;
     }
 
-    internal LunoWindow CreateAndShow()
+    internal LunoWindow CreateAndShow(Theme defaultTheme)
     {
-        Signal<Theme> theme = _themeSignal ?? Reactive.Reactive.NewSignal(_initialTheme);
+        Signal<Theme> theme = _themeSignal ?? Reactive.Reactive.NewSignal(_initialTheme ?? defaultTheme);
         var win = new LunoWindow(theme);
 
         if (_icon is { } img)
@@ -194,7 +194,7 @@ public sealed class WindowBuilder
         Func<ISurface, ISurfaceRenderer> rendererFactory = _rendererFactory ?? LunoApp.CreateAutoRenderer;
 
         var host = new UiWindowHost(
-            buildView: () => content(win),
+            buildView: () => Views.Provide(win, () => content(win)),
             rendererFactory: rendererFactory,
             textEngine: textEngine,
             themeSignal: theme,
@@ -276,6 +276,15 @@ public sealed class AppBuilder
     private readonly List<TrayBuilder> _trays = [];
     private Action? _onReady;
 
+    private Theme? _defaultTheme = Ui.Theme.Dark;
+
+    public AppBuilder Theme(Theme theme) { _defaultTheme = theme; return this; }
+    /// <summary>Read the system appearance when creating each window.</summary>
+    public AppBuilder SystemTheme() { _defaultTheme = null; return this; }
+    public AppBuilder Window<T>(string title, int width = 800, int height = 600) where T : Component, new() =>
+        Window(title, width, height, w => w.Content(() => new T().Build()));
+    public void Run() => LunoApp.RunBuilder(this);
+
     public AppBuilder Name(string name) { _options.Name = name; return this; }
 
     public AppBuilder OnReady(Action handler)
@@ -321,7 +330,7 @@ public sealed class AppBuilder
         }
         foreach (WindowBuilder wb in _windows)
         {
-            wb.CreateAndShow();
+            wb.CreateAndShow(_defaultTheme ?? (App.Theme.IsDark ? Ui.Theme.Dark : Ui.Theme.Light));
         }
     }
 }
@@ -329,12 +338,20 @@ public sealed class AppBuilder
 /// <summary>Concise entry point for launching Luno desktop applications.</summary>
 public static class LunoApp
 {
+    public static AppBuilder Create() => new();
+    public static LunoWindow UseWindow() => Views.Use<LunoWindow>();
+
+    public static void Run(string title, Func<Element> content, int width = 800, int height = 600) =>
+        Run(title, width, height, _ => content());
+
+    internal static void RunBuilder(AppBuilder builder) => App.Run(new BuilderAppHandler(builder), builder.Options);
+
     /// <summary>Configures and runs a Luno desktop application until exit.</summary>
     public static void Run(Action<AppBuilder> configure)
     {
         var builder = new AppBuilder();
         configure(builder);
-        App.Run(new BuilderAppHandler(builder), builder.Options);
+        builder.Run();
     }
 
     /// <summary>Runs a single-window Luno desktop application with minimal boilerplate.</summary>

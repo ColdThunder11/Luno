@@ -58,6 +58,8 @@ public sealed class Element
 {
     private readonly List<Element> _children = [];
     private readonly List<Action<UiTree>> _pendingAttachments = [];
+    internal readonly ViewContext? Context = UiBuildScope.Context;
+    internal TextInputController? InputController;
     private UiTree? _tree;
     private string _text = string.Empty;
 
@@ -79,6 +81,8 @@ public sealed class Element
         Kind = kind;
     }
 
+    internal int GridColumns { get; init; }
+    internal bool IsStack { get; init; }
     public ElementKind Kind { get; }
     public string? Tag { get; set; }
     public Element? Parent { get; private set; }

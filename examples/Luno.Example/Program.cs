@@ -67,7 +67,7 @@ internal static class Program
                     .Theme(Theme.Dark)
                     .UseCpu(forceCpu)
                     .Icon(state.BadgeImage)
-                    .Content(win => new MainView(win, state))
+                    .Content(() => new MainView(state))
                     .OnContextMenu(win => state.DialogOpen.Peek() ? null :
                     [
                         new MenuItem("切换深色 / 浅色主题", win.ToggleTheme),

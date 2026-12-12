@@ -156,8 +156,8 @@ internal static class RichWidgets
             }
             else if (placeholder is not null && phNode is null)
             {
-                phNode = placeholder();
-                el.Add(phNode);
+                UiBuildScope.Run(el.Tree!, el.Context, () => phNode = placeholder());
+                el.Add(phNode!);
             }
             el.MarkPaintDirty();
         });
@@ -246,7 +246,7 @@ internal static class RichWidgets
         float opacity)
     {
         if (image.W <= 0 || image.H <= 0) return;
-        (Rect dst, Rect src) = ImageLoader.ComputeFitRects(el.LayoutRect, image.W, image.H, fit);
+        (Rect dst, Rect src) = ImageLoader.ComputeFitRects(el.LayoutRect, image.W, image.H, el.Style.ImageFit ?? fit);
         if (dst.Empty() || src.Empty()) return;
 
         CornerRadius rad = el.Style.Radius ?? CornerRadius.Zero;
@@ -366,7 +366,7 @@ internal static class RichWidgets
                     UiTree? tree = viewport.Tree;
                     if (tree is not null)
                     {
-                        UiBuildScope.Run(tree, () => rowOwner.Run(() => rowNode = rowBuilder(list[i], i)));
+                        UiBuildScope.Run(tree, viewport.Context, () => rowOwner.Run(() => rowNode = rowBuilder(list[i], i)));
                     }
                     else
                     {

@@ -11,7 +11,7 @@ using Luno.Text;
 
 namespace Luno.Ui;
 
-public static class Views
+public static partial class Views
 {
     /// <summary>Gets the active <see cref="UiTree"/>'s theme signal inside a view builder or effect.</summary>
     public static Theme CurrentTheme => UiBuildScope.Current?.Theme.Get() ?? Theme.Dark;
@@ -228,7 +228,7 @@ public static class Views
         return btn;
     }
 
-    public static Element Checkbox(Signal<bool> value, string label)
+    public static Element Checkbox(Signal<bool> value, string label = "")
     {
         Element mark = Text("✓")
             .FontSize(12f)
@@ -556,7 +556,7 @@ public static class Views
         Action<string>? onSubmit = null)
     {
         var el = new Element(ElementKind.Box);
-        _ = new TextInputController(el, value, placeholder, isPassword, onSubmit);
+        el.InputController = new TextInputController(el, value, placeholder, isPassword, onSubmit);
         return el;
     }
 
@@ -759,7 +759,7 @@ public static class Views
                 UiTree? tree = host.Tree;
                 if (tree is not null)
                 {
-                    UiBuildScope.Run(tree, () => branch.Run(() => built = builder(current)));
+                    UiBuildScope.Run(tree, host.Context, () => branch.Run(() => built = builder(current)));
                 }
                 else
                 {
@@ -780,94 +780,6 @@ public static class Views
                 activeNode = built;
                 host.Visible(true);
                 host.Add(built);
-            });
-        });
-
-        return host;
-    }
-
-    /// <summary>Keyed dynamic list reconciliation bound directly to a reactive list signal/memo.</summary>
-    public static Element ForEach<TItem, TKey>(
-        IReader<IReadOnlyList<TItem>> items,
-        Func<TItem, TKey> keySelector,
-        Func<TItem, Element> itemBuilder,
-        float gap = 0f,
-        Direction direction = Direction.Column)
-        where TKey : notnull =>
-        ForEach(items.Get, keySelector, itemBuilder, gap, direction);
-
-    /// <summary>
-    /// Keyed dynamic list reconciliation: reuses existing retained child <see cref="Element"/>s
-    /// for items whose key remains present, mounts newly added items under their own reactive
-    /// <see cref="Owner"/>, and disposes removed items cleanly.
-    /// </summary>
-    public static Element ForEach<TItem, TKey>(
-        Func<IReadOnlyList<TItem>> items,
-        Func<TItem, TKey> keySelector,
-        Func<TItem, Element> itemBuilder,
-        float gap = 0f,
-        Direction direction = Direction.Column)
-        where TKey : notnull
-    {
-        Element host = new Element(ElementKind.Box).Direction(direction).Gap(gap);
-        var active = new Dictionary<TKey, (Element Node, Owner Scope)>();
-
-        host.RunInScope(scope =>
-        {
-            Reactive.Reactive.NewEffect(() =>
-            {
-                IReadOnlyList<TItem> list = items();
-                var nextKeys = new HashSet<TKey>();
-                var ordered = new List<(TKey Key, Element Node, Owner Scope)>(list.Count);
-
-                for (int i = 0; i < list.Count; i++)
-                {
-                    TItem item = list[i];
-                    TKey key = keySelector(item);
-                    if (!nextKeys.Add(key)) continue;
-
-                    if (active.TryGetValue(key, out var existing))
-                    {
-                        ordered.Add((key, existing.Node, existing.Scope));
-                    }
-                    else
-                    {
-                        Owner itemOwner = null!;
-                        scope.Run(() => itemOwner = Reactive.Reactive.NewOwner());
-                        Element built = null!;
-                        UiTree? tree = host.Tree;
-                        if (tree is not null)
-                        {
-                            UiBuildScope.Run(tree, () => itemOwner.Run(() => built = itemBuilder(item)));
-                        }
-                        else
-                        {
-                            itemOwner.Run(() => built = itemBuilder(item));
-                        }
-                        ordered.Add((key, built, itemOwner));
-                    }
-                }
-
-                // Dispose removed entries
-                foreach (var kv in active)
-                {
-                    if (!nextKeys.Contains(kv.Key))
-                    {
-                        host.Remove(kv.Value.Node);
-                        kv.Value.Scope.Dispose();
-                    }
-                }
-
-                // Reorder retained children in place without detaching surviving items
-                var desiredNodes = new List<Element>(ordered.Count);
-                for (int i = 0; i < ordered.Count; i++) desiredNodes.Add(ordered[i].Node);
-                host.SyncChildOrder(desiredNodes);
-
-                active.Clear();
-                foreach (var entry in ordered)
-                {
-                    active[entry.Key] = (entry.Node, entry.Scope);
-                }
             });
         });
 

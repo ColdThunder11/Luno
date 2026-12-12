@@ -114,6 +114,7 @@ public sealed class Style
     public bool? Visible { get; set; }
 
     // Visual
+    public ImageFit? ImageFit { get; set; }
     public Color? Background { get; set; }
     public GradientFill? Gradient { get; set; }
     public float? BorderWidth { get; set; }
@@ -138,6 +139,7 @@ public sealed class Style
     public TextAlign? TextAlign { get; set; }
     public int? MaxLines { get; set; }
     public bool? Ellipsis { get; set; }
+    public bool? Strikethrough { get; set; }
     public bool? NoWrap { get; set; }
 
     public Style Clone() => new()
@@ -166,6 +168,7 @@ public sealed class Style
         ZIndex = ZIndex,
         Overflow = Overflow,
         Visible = Visible,
+        ImageFit = ImageFit,
         Background = Background,
         Gradient = Gradient,
         BorderWidth = BorderWidth,
@@ -188,6 +191,7 @@ public sealed class Style
         TextAlign = TextAlign,
         MaxLines = MaxLines,
         Ellipsis = Ellipsis,
+        Strikethrough = Strikethrough,
         NoWrap = NoWrap,
     };
 
@@ -219,6 +223,7 @@ public sealed class Style
         if (overlay.ZIndex is { } zi) ZIndex = zi;
         if (overlay.Overflow is { } ov) Overflow = ov;
         if (overlay.Visible is { } vis) Visible = vis;
+        if (overlay.ImageFit is { } fit) ImageFit = fit;
         if (overlay.Background is { } bg) Background = bg;
         if (overlay.Gradient is { } grad) Gradient = grad;
         if (overlay.BorderWidth is { } bw) BorderWidth = bw;
@@ -241,6 +246,7 @@ public sealed class Style
         if (overlay.TextAlign is { } ta) TextAlign = ta;
         if (overlay.MaxLines is { } ml) MaxLines = ml;
         if (overlay.Ellipsis is { } el) Ellipsis = el;
+        if (overlay.Strikethrough is { } strike) Strikethrough = strike;
         if (overlay.NoWrap is { } nw) NoWrap = nw;
     }
 }

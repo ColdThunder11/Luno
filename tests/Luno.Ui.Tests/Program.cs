@@ -1160,6 +1160,7 @@ internal static class Program
             Assert.Near(100f, imgOp.Src.W, 1e-2f, "Cover Op.Src.W ");
         });
 
+        FluentTests.Run();
         return Test.Exit();
     }
 

@@ -318,7 +318,7 @@ public static class Overlays
                 overlayOwner = own;
 
                 Element overlay = null!;
-                UiBuildScope.Run(tree, () => own.Run(() =>
+                UiBuildScope.Run(tree, anchor.Context, () => own.Run(() =>
                 {
                     Element card = Views.Card(
                         Views.Row(
