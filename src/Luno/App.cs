@@ -37,10 +37,10 @@ public static class App
     /// <summary>Unified Windows taskbar button / macOS Dock icon controller.</summary>
     public static IAppIcon Icon => Backend.AppIcon;
 
-    /// <summary>Primary background-resident system tray icon (Windows) / top menu-bar icon (macOS), when configured via <see cref="AppBuilder.Tray"/>.</summary>
+    /// <summary>Primary background-resident system tray icon (Windows, Linux) / top menu-bar icon (macOS), when configured via <see cref="AppBuilder.Tray"/>.</summary>
     public static ITrayIcon? Tray { get; internal set; }
 
-    /// <summary>Zero-dependency native OS image decoder (Windows WIC / macOS ImageIO).</summary>
+    /// <summary>Zero-dependency native OS image decoder (Windows WIC / macOS ImageIO; on Linux Luno's own PNG decoder with the desktop's gdk-pixbuf).</summary>
     public static IImageDecoder ImageDecoder => Backend.ImageDecoder;
 
     /// <summary>Decodes encoded image bytes (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF) via the OS native codec.</summary>
@@ -111,6 +111,12 @@ public static class App
         if (OperatingSystem.IsMacOS())
         {
             return new Luno.MacOS.MacOSBackend();
+        }
+#endif
+#if LUNO_LINUX
+        if (OperatingSystem.IsLinux())
+        {
+            return new Luno.Linux.LinuxBackend();
         }
 #endif
         throw new PlatformNotSupportedException("luno: no backend for this platform yet");

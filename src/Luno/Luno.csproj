@@ -4,7 +4,7 @@
     <AssemblyName>Luno</AssemblyName>
   </PropertyGroup>
   <PropertyGroup>
-    <DefineConstants>$(DefineConstants);LUNO_WINDOWS;LUNO_MACOS</DefineConstants>
+    <DefineConstants>$(DefineConstants);LUNO_WINDOWS;LUNO_MACOS;LUNO_LINUX</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
@@ -18,5 +18,6 @@
     <ProjectReference Include="../Luno.Raster/Luno.Raster.csproj" />
     <ProjectReference Include="../Luno.Windows/Luno.Windows.csproj" />
     <ProjectReference Include="../Luno.MacOS/Luno.MacOS.csproj" />
+    <ProjectReference Include="../Luno.Linux/Luno.Linux.csproj" />
   </ItemGroup>
 </Project>

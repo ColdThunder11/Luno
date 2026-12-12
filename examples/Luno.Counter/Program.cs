@@ -23,7 +23,6 @@ using Luno.Text;
 using Luno.Ui;
 using Luno.Vulkan;
 using Luno.Vulkan.Interop;
-using Luno.Windows.Text;
 using static Luno.Ui.Views;
 
 namespace Luno.Counter;
@@ -95,7 +94,7 @@ internal sealed class CounterApp(StringBuilder report, bool forceCpu, bool demoC
         _count = count;
         _clicks = clicks;
 
-        ITextEngine textEngine = OperatingSystem.IsWindows() ? new DirectWriteEngine() : new StubTextEngine();
+        ITextEngine textEngine = LunoApp.CreateDefaultTextEngine();
 
         var host = new UiWindowHost(
             buildView: () => BuildCounterView(theme, count, clicks, doubleStep, step, rendererLabel),

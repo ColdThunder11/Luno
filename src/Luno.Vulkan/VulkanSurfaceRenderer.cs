@@ -1,4 +1,4 @@
-// Windowed Vulkan surface renderer: pairs Win32Swapchain (with a single
+// Windowed Vulkan surface renderer: pairs VulkanSwapchain (with a single
 // persistent offscreen backing image) with VulkanScenePass and a 2-slot frame ring.
 
 using Luno.Core;
@@ -17,7 +17,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
 
     private readonly SharedDevice _device;
     private readonly DeviceAllocator _allocator;
-    private readonly Win32Swapchain _swapchain;
+    private readonly VulkanSwapchain _swapchain;
     private readonly VulkanScenePass _pass;
     private readonly Differ _differ = new();
     private readonly FrameSlot[] _slots = new FrameSlot[RingSize];
@@ -29,13 +29,13 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
     public int Width => _swapchain.Width;
     public int Height => _swapchain.Height;
 
-    private VulkanSurfaceRenderer(SharedDevice device, nint hwnd)
+    private VulkanSurfaceRenderer(SharedDevice device, SurfaceNative native)
     {
         _device = device;
         _allocator = new DeviceAllocator(device);
         try
         {
-            _swapchain = new Win32Swapchain(device, _allocator, hwnd);
+            _swapchain = new VulkanSwapchain(device, _allocator, native);
             _pass = new VulkanScenePass(device, _allocator);
             for (int i = 0; i < RingSize; i++)
             {
@@ -49,19 +49,20 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         }
     }
 
-    /// <summary>Creates a Vulkan renderer bound to <paramref name="surface"/>.
-    /// Throws <see cref="NoGpuException"/> when no hardware GPU is available.</summary>
+    /// <summary>Creates a Vulkan renderer bound to <paramref name="surface"/>:
+    /// a window's, on Windows or on Linux. Throws <see cref="NoGpuException"/>
+    /// when no hardware GPU is available.</summary>
     public static VulkanSurfaceRenderer Create(ISurface surface, bool allowSoftware = false)
     {
         SurfaceNative native = surface.Native;
-        if (native.Hwnd == 0)
+        if (native.Hwnd == 0 && native.XlibWindow == 0)
         {
-            throw new VkException("vulkan: surface has no Win32 HWND");
+            throw new VkException("vulkan: surface has no window Vulkan presents to");
         }
         SharedDevice device = Devices.Acquire(allowSoftware);
         try
         {
-            return new VulkanSurfaceRenderer(device, native.Hwnd);
+            return new VulkanSurfaceRenderer(device, native);
         }
         catch
         {

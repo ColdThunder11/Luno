@@ -1,9 +1,11 @@
 // Ported from MyGo (MIT), internal/gpu/vulkan/vk.go. Vulkan is called without
-// a binding library: vulkan-1.dll exports vkGetInstanceProcAddr alone; the
-// other functions are found by name and called through typed function
-// pointers. The structs Vulkan takes are declared in Structs.cs, with the
-// layout of vulkan_core.h on 64-bit systems.
+// a binding library: the loader (vulkan-1.dll on Windows, libvulkan.so.1 on
+// Linux) exports vkGetInstanceProcAddr alone; the other functions are found by
+// name and called through typed function pointers. The structs Vulkan takes
+// are declared in Structs.cs, with the layout of vulkan_core.h on 64-bit
+// systems.
 
+using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using Luno.Core;
@@ -21,16 +23,26 @@ internal static unsafe partial class Native
 {
     static Native() => SystemDlls.Pin(typeof(Native).Assembly);
 
-    [LibraryImport("vulkan-1.dll")]
-    internal static partial void* vkGetInstanceProcAddr(nint instance, byte* name);
+    // Each platform's loader exports vkGetInstanceProcAddr alone. Both are
+    // declared, and the one of the platform running alone is ever called.
+    [LibraryImport("vulkan-1.dll", EntryPoint = "vkGetInstanceProcAddr")]
+    internal static partial void* GetProcAddrWindows(nint instance, byte* name);
+
+    [LibraryImport("libvulkan.so.1", EntryPoint = "vkGetInstanceProcAddr")]
+    internal static partial void* GetProcAddrLinux(nint instance, byte* name);
 
     [LibraryImport("kernel32.dll")]
     internal static partial nint GetModuleHandleW(char* moduleName);
 }
 
-/// <summary>Holds vulkan-1.dll and its global functions.</summary>
+/// <summary>Holds the Vulkan loader and its global functions.</summary>
 internal static unsafe class Loader
 {
+    /// <summary>The loader's library on the platform running: null where
+    /// Vulkan presents through none.</summary>
+    private static string? Library => OperatingSystem.IsWindows() ? "vulkan-1.dll"
+        : OperatingSystem.IsLinux() ? "libvulkan.so.1" : null;
+
     /// <summary>Opens the loader once: null when Vulkan can be used, else why
     /// it cannot.</summary>
     private static readonly Lazy<string?> Probed = new(Probe);
@@ -53,25 +65,24 @@ internal static unsafe class Loader
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            return "vulkan: no vulkan-1.dll";
+            return Library is { } library ? "vulkan: no " + library : "vulkan: no Vulkan loader on this platform";
         }
     }
 
     /// <summary>Finds a global function of the loader, or null.</summary>
-    public static void* Global(ReadOnlySpan<byte> name)
-    {
-        fixed (byte* n = name)
-        {
-            return Native.vkGetInstanceProcAddr(0, n);
-        }
-    }
+    public static void* Global(ReadOnlySpan<byte> name) => Address(0, name);
 
     /// <summary>Finds a function of an instance, or null.</summary>
-    public static void* Proc(nint instance, ReadOnlySpan<byte> name)
+    public static void* Proc(nint instance, ReadOnlySpan<byte> name) => Address(instance, name);
+
+    /// <summary>Asks the loader for a function: null when it has none so named.</summary>
+    private static void* Address(nint instance, ReadOnlySpan<byte> name)
     {
         fixed (byte* n = name)
         {
-            return Native.vkGetInstanceProcAddr(instance, n);
+            return OperatingSystem.IsWindows()
+                ? Native.GetProcAddrWindows(instance, n)
+                : Native.GetProcAddrLinux(instance, n);
         }
     }
 

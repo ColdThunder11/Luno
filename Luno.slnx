@@ -7,6 +7,7 @@
   <Folder Name="/src/">
     <Project Path="src/Luno.Core/Luno.Core.csproj" />
     <Project Path="src/Luno.Gpu/Luno.Gpu.csproj" />
+    <Project Path="src/Luno.Linux/Luno.Linux.csproj" />
     <Project Path="src/Luno.MacOS/Luno.MacOS.csproj" />
     <Project Path="src/Luno.Metal/Luno.Metal.csproj" />
     <Project Path="src/Luno.Platform/Luno.Platform.csproj" />
@@ -21,6 +22,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj" />
+    <Project Path="tests/Luno.Linux.Tests/Luno.Linux.Tests.csproj" />
     <Project Path="tests/Luno.MacOS.Tests/Luno.MacOS.Tests.csproj" />
     <Project Path="tests/Luno.Raster.Tests/Luno.Raster.Tests.csproj" />
     <Project Path="tests/Luno.Reactive.Tests/Luno.Reactive.Tests.csproj" />

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Luno.Linux</RootNamespace>
+    <AssemblyName>Luno.Linux</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Luno.Linux.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
+    <ProjectReference Include="../Luno.Text/Luno.Text.csproj" />
+  </ItemGroup>
+</Project>

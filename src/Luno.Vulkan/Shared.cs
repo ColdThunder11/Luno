@@ -526,13 +526,16 @@ internal sealed unsafe class VulkanInstance
         uint api = Math.Min(version & ~0xFFFu, Vk.ApiVersion13);
 
         // The extensions of the surface, for swap chains: the loader has them
-        // whenever it can present to windows.
+        // whenever it can present to windows. Which make windows depends on
+        // the platform: HWNDs or X11 windows.
+        string? windows = OperatingSystem.IsWindows() ? "VK_KHR_win32_surface"
+            : OperatingSystem.IsLinux() ? "VK_KHR_xlib_surface" : null;
         void* enumerateExtensions = Loader.Global("vkEnumerateInstanceExtensionProperties\0"u8);
         var extensions = new List<string>();
-        if (enumerateExtensions != null && Has(enumerateExtensions, "VK_KHR_surface") && Has(enumerateExtensions, "VK_KHR_win32_surface"))
+        if (windows is not null && enumerateExtensions != null && Has(enumerateExtensions, "VK_KHR_surface") && Has(enumerateExtensions, windows))
         {
             extensions.Add("VK_KHR_surface");
-            extensions.Add("VK_KHR_win32_surface");
+            extensions.Add(windows);
         }
         Span<byte> names = stackalloc byte[64 * extensions.Count];
         void** pointers = stackalloc void*[extensions.Count];

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Luno.Linux.Tests</RootNamespace>
+    <AssemblyName>Luno.Linux.Tests</AssemblyName>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The pictures of the image decoder tests, as tools/gen/make_images.ps1 wrote them. -->
+    <EmbeddedResource Include="Images/*" LogicalName="Luno.Linux.Tests.Images.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../../src/Luno.Platform/Luno.Platform.csproj" />
+    <ProjectReference Include="../../src/Luno.Scene/Luno.Scene.csproj" />
+    <ProjectReference Include="../../src/Luno.Text/Luno.Text.csproj" />
+    <ProjectReference Include="../../src/Luno.Raster/Luno.Raster.csproj" />
+    <ProjectReference Include="../../src/Luno.Ui/Luno.Ui.csproj" />
+    <ProjectReference Include="../../src/Luno.Linux/Luno.Linux.csproj" />
+    <ProjectReference Include="../../src/Luno.Vulkan/Luno.Vulkan.csproj" />
+    <ProjectReference Include="../Luno.Testing/Luno.Testing.csproj" />
+  </ItemGroup>
+</Project>

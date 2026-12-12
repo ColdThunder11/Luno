@@ -1,6 +1,7 @@
 // Ported from MyGo (MIT), internal/gpu/vulkan/layout_test.go. The sizes and
-// offsets wanted here are what a C compiler makes of vulkan_core.h on x64
-// (MSVC against the Vulkan SDK's headers).
+// offsets wanted here are what a C compiler makes of Vulkan's headers on x64:
+// MSVC against the Vulkan SDK's (tools/verify/vklayout.bat), and for the Xlib
+// surface gcc against Vulkan-Headers (tools/verify/vklayout.sh).
 
 using System.Runtime.InteropServices;
 using Luno.Testing;
@@ -94,6 +95,7 @@ internal static unsafe class LayoutTests
             ("physicalDeviceImageFormatInfo2", sizeof(PhysicalDeviceImageFormatInfo2), 40),
             ("imageFormatProperties2", sizeof(ImageFormatProperties2), 48),
             ("win32SurfaceCreateInfoKHR", sizeof(Win32SurfaceCreateInfoKHR), 40),
+            ("xlibSurfaceCreateInfoKHR", sizeof(XlibSurfaceCreateInfoKHR), 40),
             ("surfaceCapabilitiesKHR", sizeof(SurfaceCapabilitiesKHR), 52),
             ("surfaceFormatKHR", sizeof(SurfaceFormatKHR), 8),
             ("swapchainCreateInfoKHR", sizeof(SwapchainCreateInfoKHR), 104),
@@ -123,6 +125,8 @@ internal static unsafe class LayoutTests
             (nameof(SwapchainCreateInfoKHR.OldSwapchain), Marshal.OffsetOf<SwapchainCreateInfoKHR>(nameof(SwapchainCreateInfoKHR.OldSwapchain)), 96),
             (nameof(Win32SurfaceCreateInfoKHR.Instance), Marshal.OffsetOf<Win32SurfaceCreateInfoKHR>(nameof(Win32SurfaceCreateInfoKHR.Instance)), 24),
             (nameof(Win32SurfaceCreateInfoKHR.Window), Marshal.OffsetOf<Win32SurfaceCreateInfoKHR>(nameof(Win32SurfaceCreateInfoKHR.Window)), 32),
+            (nameof(XlibSurfaceCreateInfoKHR.Dpy), Marshal.OffsetOf<XlibSurfaceCreateInfoKHR>(nameof(XlibSurfaceCreateInfoKHR.Dpy)), 24),
+            (nameof(XlibSurfaceCreateInfoKHR.Window), Marshal.OffsetOf<XlibSurfaceCreateInfoKHR>(nameof(XlibSurfaceCreateInfoKHR.Window)), 32),
             (nameof(PresentInfoKHR.Results), Marshal.OffsetOf<PresentInfoKHR>(nameof(PresentInfoKHR.Results)), 56),
             (nameof(WriteDescriptorSet.Image), Marshal.OffsetOf<WriteDescriptorSet>(nameof(WriteDescriptorSet.Image)), 40),
             (nameof(WriteDescriptorSet.Buffer), Marshal.OffsetOf<WriteDescriptorSet>(nameof(WriteDescriptorSet.Buffer)), 48),
@@ -132,6 +136,20 @@ internal static unsafe class LayoutTests
             if (got != want)
             {
                 Assert.Fail($"{what} is at {got}, Vulkan's at {want}");
+            }
+        }
+
+        // What the structs of the surfaces say they are: Vulkan's own numbers.
+        (string Type, uint Got, uint Want)[] structureTypes =
+        [
+            ("VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR", Vk.StructureType.Win32SurfaceCreateInfoKHR, 1000009000),
+            ("VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR", Vk.StructureType.XlibSurfaceCreateInfoKHR, 1000004000),
+        ];
+        foreach (var (type, got, want) in structureTypes)
+        {
+            if (got != want)
+            {
+                Assert.Fail($"{type} is {got}, Vulkan's {want}");
             }
         }
 

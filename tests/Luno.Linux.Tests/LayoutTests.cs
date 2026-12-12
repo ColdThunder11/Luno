@@ -1,0 +1,196 @@
+// The structures Luno.Linux declares for Xlib, checked by CLayout against
+// what a C compiler makes of Xlib.h: tools/verify/xlayout.c prints the
+// sizes and offsets, on Linux where its headers are, as libx11-dev has
+// them, and otherwise as x86-64 Linux gave them.
+
+using Luno.Linux.Interop;
+
+namespace Luno.Linux.Tests;
+
+internal static class LayoutTests
+{
+    // The C declaration, the structure and field standing for it, and its size
+    // or offset.
+    private static readonly CLayout.Member[] Members =
+    [
+        // XEvent, by the structures its event types have.
+        new("sizeof XEvent", typeof(XEvent), "", 192),
+        new("XAnyEvent.type", typeof(XEvent), "Type", 0),
+        new("XAnyEvent.serial", typeof(XEvent), "Serial", 8),
+        new("XAnyEvent.send_event", typeof(XEvent), "SendEvent", 16),
+        new("XAnyEvent.display", typeof(XEvent), "Display", 24),
+        new("XAnyEvent.window", typeof(XEvent), "Window", 32),
+        new("XKeyEvent.root", typeof(XEvent), "Root", 40),
+        new("XKeyEvent.subwindow", typeof(XEvent), "Subwindow", 48),
+        new("XKeyEvent.time", typeof(XEvent), "Time", 56),
+        new("XKeyEvent.x", typeof(XEvent), "X", 64),
+        new("XKeyEvent.y", typeof(XEvent), "Y", 68),
+        new("XKeyEvent.x_root", typeof(XEvent), "XRoot", 72),
+        new("XKeyEvent.y_root", typeof(XEvent), "YRoot", 76),
+        new("XKeyEvent.state", typeof(XEvent), "State", 80),
+        new("XKeyEvent.keycode", typeof(XEvent), "Detail", 84),
+        new("XMotionEvent.is_hint", typeof(XEvent), "IsHint", 84),
+        new("XCrossingEvent.mode", typeof(XEvent), "Mode", 80),
+        new("XCrossingEvent.detail", typeof(XEvent), "CrossingDetail", 84),
+        new("XCrossingEvent.focus", typeof(XEvent), "CrossingFocus", 92),
+        new("XCrossingEvent.state", typeof(XEvent), "CrossingState", 96),
+        new("XFocusChangeEvent.mode", typeof(XEvent), "FocusMode", 40),
+        new("XFocusChangeEvent.detail", typeof(XEvent), "FocusDetail", 44),
+        new("XExposeEvent.width", typeof(XEvent), "Width", 48),
+        new("XExposeEvent.height", typeof(XEvent), "Height", 52),
+        new("XExposeEvent.count", typeof(XEvent), "Count", 56),
+        new("XConfigureEvent.window", typeof(XEvent), "ConfigureWindow", 40),
+        new("XConfigureEvent.x", typeof(XEvent), "ConfigureX", 48),
+        new("XConfigureEvent.y", typeof(XEvent), "ConfigureY", 52),
+        new("XConfigureEvent.width", typeof(XEvent), "ConfigureWidth", 56),
+        new("XConfigureEvent.height", typeof(XEvent), "ConfigureHeight", 60),
+        new("XConfigureEvent.above", typeof(XEvent), "AboveSibling", 72),
+        new("XConfigureEvent.override_redirect", typeof(XEvent), "OverrideRedirect", 80),
+        new("XUnmapEvent.window", typeof(XEvent), "ChangeWindow", 40),
+        new("XUnmapEvent.from_configure", typeof(XEvent), "FromConfigure", 48),
+        new("XPropertyEvent.atom", typeof(XEvent), "Atom", 40),
+        new("XPropertyEvent.time", typeof(XEvent), "PropertyTime", 48),
+        new("XPropertyEvent.state", typeof(XEvent), "PropertyState", 56),
+        new("XSelectionRequestEvent.owner", typeof(XEvent), "Owner", 32),
+        new("XSelectionRequestEvent.requestor", typeof(XEvent), "Requestor", 40),
+        new("XSelectionRequestEvent.selection", typeof(XEvent), "Selection", 48),
+        new("XSelectionRequestEvent.target", typeof(XEvent), "Target", 56),
+        new("XSelectionRequestEvent.property", typeof(XEvent), "Property", 64),
+        new("XSelectionRequestEvent.time", typeof(XEvent), "SelectionTime", 72),
+        new("XSelectionEvent.requestor", typeof(XEvent), "NotifyRequestor", 32),
+        new("XSelectionEvent.selection", typeof(XEvent), "NotifySelection", 40),
+        new("XSelectionEvent.target", typeof(XEvent), "NotifyTarget", 48),
+        new("XSelectionEvent.property", typeof(XEvent), "NotifyProperty", 56),
+        new("XSelectionEvent.time", typeof(XEvent), "NotifyTime", 64),
+        new("XClientMessageEvent.message_type", typeof(XEvent), "MessageType", 40),
+        new("XClientMessageEvent.format", typeof(XEvent), "Format", 48),
+        new("XClientMessageEvent.data.l", typeof(XEvent), "DataL0", 56),
+        new("XClientMessageEvent.data.l[1]", typeof(XEvent), "DataL1", 64),
+        new("XClientMessageEvent.data.l[2]", typeof(XEvent), "DataL2", 72),
+        new("XClientMessageEvent.data.l[3]", typeof(XEvent), "DataL3", 80),
+        new("XClientMessageEvent.data.l[4]", typeof(XEvent), "DataL4", 88),
+        new("XMappingEvent.request", typeof(XEvent), "MappingRequest", 40),
+
+        // XKeyEvent, as Xlib's keyboard and input method functions take it.
+        new("sizeof XKeyEvent", typeof(XKeyEvent), "", 96),
+        new("XKeyEvent.type", typeof(XKeyEvent), "Type", 0),
+        new("XKeyEvent.serial", typeof(XKeyEvent), "Serial", 8),
+        new("XKeyEvent.send_event", typeof(XKeyEvent), "SendEvent", 16),
+        new("XKeyEvent.display", typeof(XKeyEvent), "Display", 24),
+        new("XKeyEvent.window", typeof(XKeyEvent), "Window", 32),
+        new("XKeyEvent.root", typeof(XKeyEvent), "Root", 40),
+        new("XKeyEvent.subwindow", typeof(XKeyEvent), "Subwindow", 48),
+        new("XKeyEvent.time", typeof(XKeyEvent), "Time", 56),
+        new("XKeyEvent.x", typeof(XKeyEvent), "X", 64),
+        new("XKeyEvent.y", typeof(XKeyEvent), "Y", 68),
+        new("XKeyEvent.x_root", typeof(XKeyEvent), "XRoot", 72),
+        new("XKeyEvent.y_root", typeof(XKeyEvent), "YRoot", 76),
+        new("XKeyEvent.state", typeof(XKeyEvent), "State", 80),
+        new("XKeyEvent.keycode", typeof(XKeyEvent), "Keycode", 84),
+        new("XKeyEvent.same_screen", typeof(XKeyEvent), "SameScreen", 88),
+
+        new("sizeof XErrorEvent", typeof(XErrorEvent), "", 40),
+        new("XErrorEvent.type", typeof(XErrorEvent), "Type", 0),
+        new("XErrorEvent.display", typeof(XErrorEvent), "Display", 8),
+        new("XErrorEvent.resourceid", typeof(XErrorEvent), "ResourceId", 16),
+        new("XErrorEvent.serial", typeof(XErrorEvent), "Serial", 24),
+        new("XErrorEvent.error_code", typeof(XErrorEvent), "ErrorCode", 32),
+        new("XErrorEvent.request_code", typeof(XErrorEvent), "RequestCode", 33),
+        new("XErrorEvent.minor_code", typeof(XErrorEvent), "MinorCode", 34),
+
+        new("sizeof XSetWindowAttributes", typeof(XSetWindowAttributes), "", 112),
+        new("XSetWindowAttributes.background_pixmap", typeof(XSetWindowAttributes), "BackgroundPixmap", 0),
+        new("XSetWindowAttributes.background_pixel", typeof(XSetWindowAttributes), "BackgroundPixel", 8),
+        new("XSetWindowAttributes.border_pixmap", typeof(XSetWindowAttributes), "BorderPixmap", 16),
+        new("XSetWindowAttributes.border_pixel", typeof(XSetWindowAttributes), "BorderPixel", 24),
+        new("XSetWindowAttributes.bit_gravity", typeof(XSetWindowAttributes), "BitGravity", 32),
+        new("XSetWindowAttributes.win_gravity", typeof(XSetWindowAttributes), "WinGravity", 36),
+        new("XSetWindowAttributes.backing_store", typeof(XSetWindowAttributes), "BackingStore", 40),
+        new("XSetWindowAttributes.backing_planes", typeof(XSetWindowAttributes), "BackingPlanes", 48),
+        new("XSetWindowAttributes.backing_pixel", typeof(XSetWindowAttributes), "BackingPixel", 56),
+        new("XSetWindowAttributes.save_under", typeof(XSetWindowAttributes), "SaveUnder", 64),
+        new("XSetWindowAttributes.event_mask", typeof(XSetWindowAttributes), "EventMask", 72),
+        new("XSetWindowAttributes.do_not_propagate_mask", typeof(XSetWindowAttributes), "DoNotPropagateMask", 80),
+        new("XSetWindowAttributes.override_redirect", typeof(XSetWindowAttributes), "OverrideRedirect", 88),
+        new("XSetWindowAttributes.colormap", typeof(XSetWindowAttributes), "Colormap", 96),
+        new("XSetWindowAttributes.cursor", typeof(XSetWindowAttributes), "Cursor", 104),
+
+        new("sizeof XWindowAttributes", typeof(XWindowAttributes), "", 136),
+        new("XWindowAttributes.x", typeof(XWindowAttributes), "X", 0),
+        new("XWindowAttributes.y", typeof(XWindowAttributes), "Y", 4),
+        new("XWindowAttributes.width", typeof(XWindowAttributes), "Width", 8),
+        new("XWindowAttributes.height", typeof(XWindowAttributes), "Height", 12),
+        new("XWindowAttributes.border_width", typeof(XWindowAttributes), "BorderWidth", 16),
+        new("XWindowAttributes.depth", typeof(XWindowAttributes), "Depth", 20),
+        new("XWindowAttributes.visual", typeof(XWindowAttributes), "Visual", 24),
+        new("XWindowAttributes.root", typeof(XWindowAttributes), "Root", 32),
+        new("XWindowAttributes.class", typeof(XWindowAttributes), "Class", 40),
+        new("XWindowAttributes.backing_planes", typeof(XWindowAttributes), "BackingPlanes", 56),
+        new("XWindowAttributes.backing_pixel", typeof(XWindowAttributes), "BackingPixel", 64),
+        new("XWindowAttributes.colormap", typeof(XWindowAttributes), "Colormap", 80),
+        new("XWindowAttributes.map_state", typeof(XWindowAttributes), "MapState", 92),
+        new("XWindowAttributes.override_redirect", typeof(XWindowAttributes), "OverrideRedirect", 120),
+
+        new("sizeof XTextProperty", typeof(XTextProperty), "", 32),
+        new("XTextProperty.value", typeof(XTextProperty), "Value", 0),
+        new("XTextProperty.encoding", typeof(XTextProperty), "Encoding", 8),
+        new("XTextProperty.format", typeof(XTextProperty), "Format", 16),
+        new("XTextProperty.nitems", typeof(XTextProperty), "Items", 24),
+
+        new("sizeof XSizeHints", typeof(XSizeHints), "", 80),
+        new("XSizeHints.flags", typeof(XSizeHints), "Flags", 0),
+        new("XSizeHints.min_width", typeof(XSizeHints), "MinWidth", 24),
+        new("XSizeHints.min_height", typeof(XSizeHints), "MinHeight", 28),
+        new("XSizeHints.max_width", typeof(XSizeHints), "MaxWidth", 32),
+        new("XSizeHints.max_height", typeof(XSizeHints), "MaxHeight", 36),
+        new("XSizeHints.win_gravity", typeof(XSizeHints), "WinGravity", 72),
+
+        new("sizeof XWMHints", typeof(XWMHints), "", 56),
+        new("XWMHints.flags", typeof(XWMHints), "Flags", 0),
+        new("XWMHints.input", typeof(XWMHints), "Input", 8),
+        new("XWMHints.initial_state", typeof(XWMHints), "InitialState", 12),
+
+        new("sizeof XClassHint", typeof(XClassHint), "", 16),
+        new("XClassHint.res_name", typeof(XClassHint), "ResName", 0),
+        new("XClassHint.res_class", typeof(XClassHint), "ResClass", 8),
+
+        new("sizeof XColor", typeof(XColor), "", 16),
+        new("XColor.pixel", typeof(XColor), "Pixel", 0),
+        new("XColor.red", typeof(XColor), "Red", 8),
+        new("XColor.green", typeof(XColor), "Green", 10),
+        new("XColor.blue", typeof(XColor), "Blue", 12),
+
+        new("sizeof XPoint", typeof(XPoint), "", 4),
+        new("XPoint.x", typeof(XPoint), "X", 0),
+        new("XPoint.y", typeof(XPoint), "Y", 2),
+
+        new("sizeof XImage", typeof(XImage), "", 136),
+        new("XImage.width", typeof(XImage), "Width", 0),
+        new("XImage.height", typeof(XImage), "Height", 4),
+        new("XImage.format", typeof(XImage), "Format", 12),
+        new("XImage.data", typeof(XImage), "Data", 16),
+        new("XImage.byte_order", typeof(XImage), "ByteOrder", 24),
+        new("XImage.depth", typeof(XImage), "Depth", 40),
+        new("XImage.bytes_per_line", typeof(XImage), "BytesPerLine", 44),
+        new("XImage.bits_per_pixel", typeof(XImage), "BitsPerPixel", 48),
+        new("XImage.obdata", typeof(XImage), "ObData", 80),
+        new("XImage.f.destroy_image", typeof(XImage), "Destroy", 96),
+
+        new("sizeof struct pollfd", typeof(PollFd), "", 8),
+        new("struct pollfd.fd", typeof(PollFd), "Fd", 0),
+        new("struct pollfd.events", typeof(PollFd), "Events", 4),
+        new("struct pollfd.revents", typeof(PollFd), "Revents", 6),
+
+        new("sizeof XShmSegmentInfo", typeof(XShmSegmentInfo), "", 32),
+        new("XShmSegmentInfo.shmseg", typeof(XShmSegmentInfo), "Segment", 0),
+        new("XShmSegmentInfo.shmid", typeof(XShmSegmentInfo), "Id", 8),
+        new("XShmSegmentInfo.shmaddr", typeof(XShmSegmentInfo), "Address", 16),
+        new("XShmSegmentInfo.readOnly", typeof(XShmSegmentInfo), "ReadOnly", 24),
+    ];
+
+    internal static void Run()
+    {
+        // A distribution has Xlib's headers with libx11-dev, as a build of it has.
+        CLayout.Check("Xlib", "its development packages, libx11-dev", Members, [], [], "xlayout.c", () => []);
+    }
+}

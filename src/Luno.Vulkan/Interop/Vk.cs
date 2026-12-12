@@ -1,6 +1,6 @@
 // Ported from MyGo (MIT), internal/gpu/vulkan/vk.go, with the enumerations of
-// VK_KHR_surface, VK_KHR_win32_surface and VK_KHR_swapchain that MyGo, which
-// presents through DMA-BUFs, did not need.
+// VK_KHR_surface, VK_KHR_win32_surface, VK_KHR_xlib_surface and
+// VK_KHR_swapchain that MyGo, which presents through DMA-BUFs, did not need.
 
 namespace Luno.Vulkan.Interop;
 
@@ -59,6 +59,7 @@ internal static class Vk
         public const uint PhysicalDeviceDynamicRenderingFeatures = 1000044003;
         public const uint PhysicalDeviceShaderDemoteToHelperInvocationFeatures = 1000276000;
         public const uint Win32SurfaceCreateInfoKHR = 1000009000;
+        public const uint XlibSurfaceCreateInfoKHR = 1000004000;
         public const uint SwapchainCreateInfoKHR = 1000001000;
         public const uint PresentInfoKHR = 1000001001;
     }

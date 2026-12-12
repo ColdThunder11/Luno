@@ -1,0 +1,51 @@
+name: Linux X11, FreeType & Vulkan CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # What Luno.Linux binds: X11 with its extensions, the text libraries, and
+      # Vulkan with lavapipe, a device that draws on the CPU. The -dev packages
+      # and gcc are for the layout tests, which check the interop against the
+      # system's headers with a C compiler. Xvfb stands in for a display. The
+      # fonts are what a desktop has at least: DejaVu, with its italic and
+      # monospace faces, and one with the CJK characters, which the fallback
+      # test needs.
+      - name: Install X11, text, image and Vulkan libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc libx11-dev libxext-dev libxcursor-dev libxrandr-dev libxtst-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libfribidi-dev \
+            libgdk-pixbuf-2.0-0 libvulkan-dev mesa-vulkan-drivers \
+            xvfb xauth fonts-dejavu fonts-noto-cjk
+
+      - name: Build solution
+        run: dotnet build Luno.slnx -c Debug --nologo
+
+      - name: Run cross-platform & Linux tests under Xvfb
+        # Xvfb has no window manager and no clipboard manager, so the live tests
+        # take the paths a bare X server leaves open (a paste falls back to what
+        # the pointer selected). Only the live input tests, which lead the
+        # pointer and type on the display, are left out: they are opt-in with
+        # LUNO_X11_INPUT.
+        run: timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" bash tools/verify/test.sh
+
+      - name: Publish Luno.Example NativeAOT (linux-x64)
+        run: |
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          dotnet publish examples/Luno.Example/Luno.Example.csproj -c Release -r linux-x64 -p:PublishAot=true --nologo

@@ -30,6 +30,12 @@ public struct SurfaceNative
 
     /// <summary>On macOS, the surface's NSView pointer.</summary>
     public nint NsView;
+
+    /// <summary>On Linux, the X11 display the surface's window is on.</summary>
+    public nint XlibDisplay;
+
+    /// <summary>On Linux, the surface's X11 window.</summary>
+    public nint XlibWindow;
 }
 
 /// <summary>The size of a surface, in DIPs, and how many device pixels a DIP is.</summary>

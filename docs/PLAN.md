@@ -1,14 +1,15 @@
 # Luno 方案稿
 
 Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一次，生成保留式元素树，
-状态靠细粒度信号驱动，界面由框架自己画到 GPU。Windows 先行，平台层可替换。
+状态靠细粒度信号驱动，界面由框架自己画到 GPU。Windows 先行，平台层可替换，
+Linux（X11）后端就接在这层抽象上（见 M9）。
 
 ## 约束
 
 - .NET 10，兼容 NativeAOT。
 - 桌面渲染后端只有 Vulkan 和 CPU 渲染器（专注原生桌面，不含 Web/WebAssembly 目标）。
-- 不用任何第三方绑定库，Win32、COM、Vulkan 的绑定全部手写。
-- 文本走系统引擎（Windows 上是 DirectWrite），绑定同样手写。
+- 不用任何第三方绑定库，Win32、COM、X11、Vulkan 的绑定全部手写。
+- 文本走系统引擎（Windows 上是 DirectWrite，Linux 上是 FreeType + Fontconfig），绑定同样手写。
 - 除图形后端和系统文本引擎外，其余全部自研。
 
 ## 边界假设
@@ -17,6 +18,10 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
    它们和 Vulkan、DirectWrite 一样属于平台能力，绑定手写。
 2. CPU 渲染器在 Windows 上用 GDI 的 `SetDIBitsToDevice` 上屏，只做像素搬运，
    不用 GDI 画任何图形或文字。MyGo 也是这样做的。
+3. Linux 上这类系统服务经过 Xlib 及其扩展，同窗口管理器、剪贴板、拖放、托盘宿主之间
+   按 ICCCM / EWMH / XDND / XEmbed 协议对话，同样属于平台能力，绑定手写。
+4. CPU 渲染器在 Linux 上用 MIT-SHM 的 `XShmPutImage` 上屏（扩展不可用时退回 `XPutImage`），
+   同样只做像素搬运。
 
 ## 项目结构
 
@@ -31,14 +36,16 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 | `Luno.Text` | 排版、光标、选择的平台无关部分 | `internal/text` 可移植部分 |
 | `Luno.Platform` | 平台抽象接口 | `internal/platform` |
 | `Luno.Windows` | Win32 窗口、输入、输入法，以及 DirectWrite 引擎 | `internal/windows`、`dwrite_windows.go` |
+| `Luno.Linux` | X11 窗口、事件循环、上屏、输入与输入法，FreeType / Fontconfig 文本引擎，图片解码与桌面集成 | 未对照 |
 | `Luno.Ui` | 元素树、样式、布局、控件 | `ui` |
 | `Luno` | 应用入口 | 根包 |
 | `tools/Luno.ShaderBuild` | 开发期调用 Vulkan SDK 的 `glslangValidator` 将 GLSL 4.50 编译成 SPIR-V（`fragmentDual` 用 Myers 词级差分压缩）；产物 `.spv`/`.delta` 提交入库并嵌入程序集，保证无 SDK 环境可正常构建与 NativeAOT 发布 | `vulkan/gen.go` |
-| `tools/verify` | 核对工具：批量跑测试（`test.ps1`）；截取窗口画面（`shot.ps1`）；让 C 编译器打印 Vulkan 结构体布局（`vklayout.c`） | 无 |
+| `tools/verify` | 核对工具：批量跑测试（`test.ps1`，Linux / macOS 上是 `test.sh`）；截取窗口画面（`shot.ps1`）；让 C 编译器打印结构体布局与常量、核对 C# 侧的声明（`vklayout.c`、`xlayout.c`、`textlayout.c`）；取回这些库的官方头文件（`headers.sh`）；在 WSL 里构建与测试（`wsl.sh`） | 无 |
 
 依赖方向自上而下：`Luno.Ui` 只引用接口和算法库，不引用任何平台实现；
 `Luno.Gpu` 只引用 `Luno.Core` 和 `Luno.Scene`，不反向引用 `Luno.Raster`；
-`Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 通过构建条件在桌面端接入 `Luno.Windows`，为后续扩展其它桌面平台保留可替换性。
+`Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 按平台接入 `Luno.Windows` / `Luno.MacOS` / `Luno.Linux`
+（构建常量 `LUNO_WINDOWS` / `LUNO_MACOS` / `LUNO_LINUX`），平台实现因此可替换。
 
 移植时先用 .NET 标准库，没有替代的才自己写，细则见 [PORTING.md](PORTING.md)。
 
@@ -47,10 +54,14 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 ### 绑定层
 
 - DLL 导出用 `[LibraryImport]`，封送代码在编译期生成。
-- Vulkan 照 MyGo 的 `vk.go` 移植：`vulkan-1.dll` 只导出 `vkGetInstanceProcAddr`，
+- Vulkan 照 MyGo 的 `vk.go` 移植：`vulkan-1.dll`（Linux 上是 `libvulkan.so.1`）只导出 `vkGetInstanceProcAddr`，
   其余函数按名字取成类型化函数指针；结构体按 64 位 C 布局声明，每个结构体的大小都有测试，
-  期望值来自 `tools/verify/vklayout.c`（C 编译器对着 Vulkan 头文件算出来的 `sizeof` 和 `offsetof`）。
-- 系统 DLL 一律从 System32 加载，不经搜索路径。
+  期望值来自 `tools/verify/vklayout.c`（C 编译器对着 Vulkan 头文件算出来的 `sizeof` 和 `offsetof`；
+  Windows 上是 MSVC，Linux 上是 gcc，入口 `vklayout.bat` / `vklayout.sh`）。
+- X11（含 Xext、Xcursor、XRandr、XTest）与 FreeType、Fontconfig、HarfBuzz、FriBidi 的绑定同样手写，
+  布局用同一办法核对（`xlayout.c`、`textlayout.c`，头文件由 `headers.sh` 取回）。
+  Xlib 的变参函数（`XCreateIC`、`XSetICValues`）按调用点固定的参数个数声明。
+- 系统 DLL 一律从 System32 加载，不经搜索路径；Linux 上按 soname（`libX11.so.6` 这类）交给动态链接器。
 - COM 用手写 vtable 结构加函数指针。原生回调用 `[UnmanagedCallersOnly]` 静态方法，
   靠句柄查表找回对象。
 
@@ -60,6 +71,8 @@ Luno 是纯 C# 的桌面 UI 框架，思路对齐 MyGo：视图函数只跑一�
 片元着色器用有符号距离算覆盖率。
 
 MyGo 的 Vulkan 后端只在 Linux 上走 DMA-BUF，Windows 需要新写一条交换链上屏路径。
+Luno 的这条路径（`Luno.Vulkan/Swapchain/VulkanSwapchain.cs`）现在对着 Win32 窗口（`VK_KHR_win32_surface`）
+和 X11 窗口（`VK_KHR_xlib_surface`）都能建 surface，交换链与后备图的做法两边相同。
 交换链图像的内容不保证保留，所以维护**一张**持久离屏后备图像：
 每帧脏矩形增量画进这张后备图像，再经同队列管线屏障拷贝到当前获取到的交换链图像。
 相比「每张交换链图配一张后备图」，单张持久后备图无需按缓冲数倍增显存，也不必维护多帧历史脏区合并。
@@ -67,6 +80,7 @@ MyGo 的 Vulkan 后端只在 Linux 上走 DMA-BUF，Windows 需要新写一条�
 ### 文本
 
 MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成手写绑定的 C# 实现。
+Linux 上同一个接口由 FreeType + Fontconfig 实现（HarfBuzz 整形、FriBidi 双向是可选依赖）。
 排版、光标、选择这些约 4,000 行平台无关逻辑直接移植。
 
 ### 平台抽象
@@ -93,10 +107,12 @@ MyGo 的引擎接口只有 12 个方法，在 DirectWrite 所在的位置换成�
 | M6 | 浮层体系、富控件、布局扩展与退场动画（`Dialog`/`Select`/`Menu`/`Tooltip`/`Toast`、`TextArea`、可选文本、`Image`/PNG 解码、`Canvas`、`FlexWrap`/`Absolute`/`ZIndex`、`VirtualList`、Exit 过渡） | 复杂桌面交互与万级虚拟列表无头单测与实机验证通过 | 完成 |
 | M7 | 渲染与画质深化（`Scene.Differ` 脏矩形局部重绘、Vulkan ClearType 亚像素双源混合、`OpKind.Effect` 背景毛玻璃/后处理） | 局部重绘与整帧逐像素一致，毛玻璃 CPU vs Vulkan 对比通过 | 完成 |
 | M8 | Windows 桌面集成（文件拖拽、原生文件对话框、无边框标题栏拖动与缩放、系统托盘）与全功能 `Luno.Example` | 全套测试与 NativeAOT 实机验证通过 | 完成 |
+| M9 | Linux（X11）平台后端：`Luno.Linux`（窗口 / 事件循环 / MIT-SHM 上屏 / XKB 与 XIM 输入）、FreeType + Fontconfig 文本引擎、PNG 与 gdk-pixbuf 图片解码、剪贴板 / 拖放 / 托盘，Vulkan 交换链接到 X11 窗口 | Linux 上全套测试通过，`Luno.Example` 在 CPU 与 Vulkan 两条路径下运行，`linux-x64` NativeAOT 可运行 | 完成（CI 工作流待在 GitHub 上首跑） |
 
 ## 验证方式
 
-每个里程碑都有测试加一个可运行的示例。测试统一可通过 `tools/verify/test.ps1` 批量运行。
+每个里程碑都有测试加一个可运行的示例。测试统一可通过 `tools/verify/test.ps1` 批量运行
+（Linux / macOS 上是 `tools/verify/test.sh`，在 WSL 里从 Windows 侧用 `tools/verify/wsl.sh`）。
 AOT 兼容性靠发布出的 exe 实际运行来验证，且随里程碑推进在示例入口中覆盖新交付的模块：
 带 `--exit-after <毫秒>` 运行时示例会自己关窗退出，并把结果写进日志。
 GPU 和 CPU 两条路径用 MyGo 同一套容差做逐像素对比：两百个像素里最多一个相差 2/255 以上，
@@ -149,6 +165,7 @@ M0 里没做、排到后面里程碑的：
 - `tools/Luno.ShaderBuild`：调用本机 `glslangValidator` 将 `shader.glsl` / `effect.glsl` 编译为 7 个 SPIR-V 模块（含 `fragmentDual` Myers 差分，80 KB → 2 KB），嵌入 `Luno.Vulkan` 并写入 SHA-256 校验码。
 - `Luno.Vulkan/Memory/DeviceAllocator.cs`：参照 MyGo 思路实现的 16 MiB 显存块 + first-fit 合并空闲链表分配器、`GpuImage` 布局屏障与帧环 `HostBuffer`。
 - `Luno.Vulkan/Swapchain/Win32Swapchain.cs`：Windows `VK_KHR_win32_surface` + 交换链（按交换链图索引管理呈现信号量、处理 `OUT_OF_DATE`/`SUBOPTIMAL`/最小化 0×0），搭配**单张持久离屏后备图像**拷贝上屏。
+  M9 起这个文件是 `VulkanSwapchain.cs`，X11 窗口（`VK_KHR_xlib_surface`）也从这里建 surface。
 - `Luno.Vulkan/VulkanSurfaceRenderer.cs` & `GpuInstance.cs`：基于 Dynamic Rendering 与正式 `shader.glsl` 的 224 字节实例化渲染管线（支持连续圆角、Oklab 线性渐变、边框、外阴影）。
 - `examples/Luno.Spike`：默认经 Vulkan 交换链渲染动画圆角卡片、阴影与边框（保留 `--cpu` 回退与 `--resize-test` 缩放测试）。
 - `tests/Luno.Vulkan.Tests`：新增 `M1Tests`（`GpuInstance` 布局、嵌入式 SPIR-V 与 SHA-256、Myers 差分、`MemoryBlock` 空闲合并），共 18 项测试全过。
@@ -254,3 +271,46 @@ M0 里没做、排到后面里程碑的：
 - 全部 8 套测试 **205 项全过**（`tools/verify/test.ps1`，0 警告 0 错误）：`Luno.Gpu.Tests` 7、`Luno.Raster.Tests` 10、`Luno.Reactive.Tests` 77、`Luno.Scene.Tests` 53、`Luno.Text.Tests` 5、`Luno.Ui.Tests` 23、`Luno.Vulkan.Tests` 19、`Luno.Windows.Tests` 11。
 - 逐像素对比（RTX 5070 Ti）：毛玻璃 `BackdropBlur` `maxDiff=1/255, over2=0/53760`；增量脏矩形 `gpuMaxDiff=0/255, cpuMaxDiff=0/255`；ClearType 亚像素双源混合 `maxDiff=1/255, over2=0/84000`。
 - `Luno.Example` NativeAOT（`win-x64`，单文件 **2.63 MB**，0 AOT/裁剪警告）在 Vulkan 下实机运行 `--demo`（148 帧正常退出），并目视核对毛玻璃弹窗、10,000 行虚拟列表与浅色图形/PNG 页全部截图。
+
+### M9（Linux / X11 后端）
+
+交付：
+
+- **`Luno.Linux`（新程序集，绑定全部手写，零第三方依赖）**：
+  - `Interop/`：`Xlib.cs`（192 字节的 `XEvent` union、`XSetWindowAttributes` 等）、`XProperties.cs`、`Xext.cs` 与 `XExtLibraries.cs`（MIT-SHM、Xcursor、XRandr、XTest）、`LibC.cs`（`poll` / `pipe2`）、`FreeType.cs`、`FontConfig.cs`、`HarfBuzz.cs`、`FriBidi.cs`。
+  - `LinuxBackend.cs`：`poll` 监听 X 连接和自管道；`Post` 队列与合并的 `Signal`；按刷新率做的帧节拍和定时器；handler 抛异常则结束循环、由 `Run` 重抛；X 错误处理器；`WaitUntil`（在 handler 里等服务端应答，其间只处理这件事的事件，其余的留给下一轮）。
+  - `LinuxWindow.cs` / `LinuxSurface.cs` / `X11Cursors.cs`：ICCCM / EWMH 的窗口协议（`WM_PROTOCOLS`、`_NET_WM_*`、`_MOTIF_WM_HINTS`、`_NET_WM_MOVERESIZE`），首帧之后才 map 窗口，MIT-SHM 上屏（扩展不可用时退回 `XPutImage`），XKB 键盘、XIM 文本输入（含候选窗定位）、指针捕获与双击判定。
+  - `XKeyMap.cs`：keysym ↔ `Key` 与修饰键。
+  - `Text/`：`FreeTypeEngine`（`ITextEngine`）——Fontconfig 匹配族 / 字重 / 斜体，FreeType 取度量，HarfBuzz 整形并用 `FcFontSort` 做逐字形字体回退，FriBidi 解析双向文本；这些库缺一时退回 cmap + 字距和内建的 UAX#14 / UAX#9 规则（`LineBreak.cs`、`Bidi.cs`）。灰度抗锯齿，4 个水平子像素位置。
+  - `PngDecoder.cs`、`LinuxImageDecoder.cs`、`GdkPixbuf.cs`：内建的零依赖 PNG 解码（1/2/4/16 位与 Adam7），其余格式经软加载的 gdk-pixbuf，一律输出预乘 RGBA。
+  - 桌面集成：`X11Clipboard.cs`（ICCCM selection：`UTF8_STRING` / `STRING` / `TARGETS`，INCR 分块双向，同时到来的请求各有各的传输，CLIPBOARD 为空时粘 PRIMARY，应答有超时）、`XdndTarget.cs`（XDND v5 → `text/uri-list` → `FilesDropped`）、`LinuxTrayIcon.cs`（XEmbed / System Tray Protocol）、`LinuxAppIcon.cs`、`LinuxFileDialogs.cs`（`zenity` / `kdialog`）、`LinuxNotificationCenter.cs`（`notify-send`）、`LinuxTheme.cs`。
+- **`Luno.Vulkan`**：加载器库名按平台（`vulkan-1.dll` / `libvulkan.so.1`）；`VK_KHR_xlib_surface`（`VkXlibSurfaceCreateInfoKHR`、`vkCreateXlibSurfaceKHR`）；`Swapchain/Win32Swapchain.cs` 改为 `VulkanSwapchain.cs`，按 `SurfaceNative` 的 `Hwnd` 或 `XlibWindow` 建 surface，交换链与单张持久后备图的做法两边相同。`Luno.Platform` 的 `SurfaceNative` 多了 `XlibDisplay`、`XlibWindow`。
+- **`Luno`**：构建常量 `LUNO_LINUX`；`App` 的默认后端、`LunoApp.CreateDefaultTextEngine`（FreeType）与 `TryCreateDefaultGpuRenderer`（Vulkan）接上 Linux；`examples/Luno.Counter` 改用默认文本引擎，三个平台都能跑。
+- **`tests/Luno.Linux.Tests`**：Linux 上 46 项，另有 1 项要 `LUNO_X11_INPUT=1` 才跑的真机输入测试；其中 24 项是不依赖显示的纯测试，在 Windows 上也跑。
+  - 布局：`xlayout.c`、`textlayout.c` 由本机 C 编译器对着头文件算出大小、偏移和常量，与 C# 侧逐个核对；Vulkan 的两个 surface 结构同样核对（Windows 上是 MSVC，Linux 上是 gcc）。
+  - 真机：窗口生命周期与像素读回、FreeType 排版与光栅化、CJK 回退、gdk-pixbuf 各格式、Vulkan 呈现与缩放、剪贴板、拖放、托盘、XTest 指针与按键；另一条 X 连接上的 `XClient` 扮演桌面的另一边。
+- **工具与文档**：`tools/verify/test.sh`、`wsl.sh`、`headers.sh`、`xlayout.c`、`textlayout.c`、`vklayout.sh`；`.github/workflows/linux.yml`；README 的 Linux 章节。
+
+验证结果（Windows：RTX 5070 Ti；Linux：WSL Ubuntu 22.04，WSLg 的 XWayland，Vulkan 只有 lavapipe）：
+
+- Windows：解决方案 0 警告 0 错误；`test.ps1` 10 套 **242 项全过**：`Luno.Gpu.Tests` 7、`Luno.Raster.Tests` 10、`Luno.Reactive.Tests` 77、`Luno.Scene.Tests` 53、`Luno.Text.Tests` 7、`Luno.Ui.Tests` 29、`Luno.Vulkan.Tests` 19、`Luno.Windows.Tests` 13、`Luno.MacOS.Tests` 3、`Luno.Linux.Tests` 24。`Luno.Example`（CPU 与 Vulkan）和 `Luno.Counter` 照常运行。
+- Linux：`test.sh` 8 套 **232 项全过**（`Luno.Linux.Tests` 46，其余同上）。`Luno.Linux.Tests` 在 WSLg 和一台私有的 Xvfb 上各连跑 4 次，都是 46/46；带上真机输入测试是 47/47。
+- CI 的条件在本地对过：私有 Xvfb（没有窗口管理器，也没有剪贴板管理器），Ubuntu 24.04 的 `-dev` 头文件，工作流里装的那几个字体包——`test.sh` 8 套全过，布局测试 158 + 164 + 8 个值与 C 编译器的一致。
+- 端到端：`Luno.Example` 在 CPU 与 Vulkan（`Vulkan (llvmpipe …)`）下日志记 `backend: linux`、干净退出；XTest 领着指针点 `Luno.Counter`（勾上 ×2 后点三次“+”），两条渲染路径都是 `final count=6, clicks=3`，窗口截图目视核对。
+- NativeAOT：WSL 里没有 clang，.NET 10 的 ILCompiler 拿 gcc 当链接驱动，`linux-x64` 发布出 5.5 MB 的 `Luno.Example`，0 警告，在 Xvfb 和 WSLg 上 CPU 与 Vulkan 都运行。
+- 没有在本地验证的：`.github/workflows/linux.yml` 本身，也就是 GitHub 上用 clang 链接、经 `xvfb-run` 的那一遍——推送后的首跑会验。
+
+过程中修掉的问题：
+
+- `XCreateWindow` 取的是 `XSetWindowAttributes*`，不是变参：照变参传属性值在真机上段错误。
+- `XdndAware`、`_NET_WM_USER_TIME` 用 8 位格式写进了属性：小整数常量的集合表达式落到了字节重载上（`SetBytes` / `Set` 因此分开）。
+- 定时器的回调增删定时器后，`RunTimers` 的下标会越界。
+- 测试夹具的竞态：后端等另一个客户端应答时一次 `poll` 到超时，测试里那个客户端就一直轮不到应答。`WaitUntil` 在 `WhileWaiting` 有事时分片等待。
+
+已知限制：
+
+- 只支持 X11，Wayland 会话经 XWayland 运行。
+- 文本是灰度抗锯齿，没有 LCD 子像素；输入法的预编辑由输入法服务自己画，不是行内预编辑。
+- 托盘走 XEmbed，不支持 StatusNotifierItem / D-Bus，没有原生弹出菜单与角标。
+- 文件对话框和通知靠桌面已装的 `zenity` / `kdialog` / `notify-send`。
+- 触摸板平滑滚动、触摸与笔不在支持范围。

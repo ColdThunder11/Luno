@@ -1,6 +1,6 @@
 // Ported from MyGo (MIT), internal/gpu/vulkan/vk.go, with the functions of
-// VK_KHR_surface, VK_KHR_win32_surface and VK_KHR_swapchain that MyGo, which
-// presents through DMA-BUFs, did not need.
+// VK_KHR_surface, VK_KHR_win32_surface, VK_KHR_xlib_surface and
+// VK_KHR_swapchain that MyGo, which presents through DMA-BUFs, did not need.
 
 namespace Luno.Vulkan.Interop;
 
@@ -22,6 +22,7 @@ internal sealed unsafe class InstanceFuncs
 
     // Presentation: null without the instance's surface extensions.
     public delegate* unmanaged<nint, Win32SurfaceCreateInfoKHR*, void*, nint*, int> CreateWin32SurfaceKHR;
+    public delegate* unmanaged<nint, XlibSurfaceCreateInfoKHR*, void*, nint*, int> CreateXlibSurfaceKHR;
     public delegate* unmanaged<nint, nint, void*, void> DestroySurfaceKHR;
     public delegate* unmanaged<nint, uint, nint, uint*, int> GetPhysicalDeviceSurfaceSupportKHR;
     public delegate* unmanaged<nint, nint, SurfaceCapabilitiesKHR*, int> GetPhysicalDeviceSurfaceCapabilitiesKHR;
@@ -47,6 +48,7 @@ internal sealed unsafe class InstanceFuncs
         DestroyInstance = (delegate* unmanaged<nint, void*, void>)Need(instance, owner, "vkDestroyInstance\0"u8);
 
         CreateWin32SurfaceKHR = (delegate* unmanaged<nint, Win32SurfaceCreateInfoKHR*, void*, nint*, int>)Loader.Proc(instance, "vkCreateWin32SurfaceKHR\0"u8);
+        CreateXlibSurfaceKHR = (delegate* unmanaged<nint, XlibSurfaceCreateInfoKHR*, void*, nint*, int>)Loader.Proc(instance, "vkCreateXlibSurfaceKHR\0"u8);
         DestroySurfaceKHR = (delegate* unmanaged<nint, nint, void*, void>)Loader.Proc(instance, "vkDestroySurfaceKHR\0"u8);
         GetPhysicalDeviceSurfaceSupportKHR = (delegate* unmanaged<nint, uint, nint, uint*, int>)Loader.Proc(instance, "vkGetPhysicalDeviceSurfaceSupportKHR\0"u8);
         GetPhysicalDeviceSurfaceCapabilitiesKHR = (delegate* unmanaged<nint, nint, SurfaceCapabilitiesKHR*, int>)Loader.Proc(instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR\0"u8);

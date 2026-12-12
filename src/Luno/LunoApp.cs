@@ -1,5 +1,5 @@
 // High-level declarative application and window builder for Luno.
-// Automatically selects the native platform text engine (DirectWrite / CoreText)
+// Automatically selects the native platform text engine (DirectWrite / CoreText / FreeType)
 // and GPU renderer (Vulkan / Metal) with transparent CPU fallback.
 
 using System;
@@ -17,7 +17,7 @@ namespace Luno;
 /// <summary>Selects the rendering backend used by a <see cref="LunoWindow"/>.</summary>
 public enum RenderBackend : byte
 {
-    /// <summary>Automatically selects Vulkan (Windows) or Metal (macOS), falling back to CPU (<see cref="RasterSurfaceRenderer"/>).</summary>
+    /// <summary>Automatically selects Vulkan (Windows, Linux) or Metal (macOS), falling back to CPU (<see cref="RasterSurfaceRenderer"/>).</summary>
     Auto = 0,
     /// <summary>Forces the Vulkan 1.3 GPU backend.</summary>
     Vulkan = 1,
@@ -369,6 +369,12 @@ public static class LunoApp
             return new Luno.MacOS.Text.CoreTextEngine();
         }
 #endif
+#if LUNO_LINUX
+        if (OperatingSystem.IsLinux())
+        {
+            return new Luno.Linux.Text.FreeTypeEngine();
+        }
+#endif
         return new StubTextEngine();
     }
 
@@ -409,7 +415,7 @@ public static class LunoApp
             "No native GPU rendering backend is available and Luno.EnableCpuFallback is disabled.");
     }
 
-    /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS) without referencing the CPU software backend.</summary>
+    /// <summary>Creates the default native GPU renderer (Vulkan on Windows and Linux, Metal on macOS) without referencing the CPU software backend.</summary>
     public static ISurfaceRenderer CreateGpuRenderer(ISurface surface) =>
         TryCreateDefaultGpuRenderer(surface)
         ?? throw new PlatformNotSupportedException("No native GPU rendering backend is available on this host.");
@@ -428,11 +434,11 @@ public static class LunoApp
     public static ISurfaceRenderer CreateCpuRenderer(ISurface surface) =>
         RasterSurfaceRenderer.Create(surface);
 
-    /// <summary>Creates the default native GPU renderer (Vulkan on Windows, Metal on macOS), or <see langword="null"/> if unavailable.</summary>
+    /// <summary>Creates the default native GPU renderer (Vulkan on Windows and Linux, Metal on macOS), or <see langword="null"/> if unavailable.</summary>
     public static ISurfaceRenderer? TryCreateDefaultGpuRenderer(ISurface surface)
     {
         if (OperatingSystem.IsMacOS()) return TryCreateMetal(surface);
-        if (OperatingSystem.IsWindows()) return TryCreateVulkan(surface);
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) return TryCreateVulkan(surface);
         return null;
     }
 
@@ -456,8 +462,8 @@ public static class LunoApp
 
     private static ISurfaceRenderer? TryCreateVulkan(ISurface surface)
     {
-#if LUNO_WINDOWS
-        if (OperatingSystem.IsWindows())
+#if LUNO_WINDOWS || LUNO_LINUX
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
         {
             try
             {

@@ -1,5 +1,6 @@
 // Ported from MyGo (MIT), internal/gpu/vulkan/vk.go, with the structures of
-// VK_KHR_win32_surface and VK_KHR_swapchain that MyGo did not need. Each is
+// VK_KHR_win32_surface, VK_KHR_xlib_surface and VK_KHR_swapchain that MyGo did
+// not need. Each is
 // declared with the layout of vulkan_core.h on 64-bit systems, which is why
 // the renderer builds for x64 and arm64 alone. Pointers in them do not keep
 // what they point to alive: callers fix managed memory for the call, or
@@ -803,6 +804,18 @@ internal unsafe struct Win32SurfaceCreateInfoKHR
     public void* Next;
     public uint Flags;
     public nint Instance;
+    public nint Window;
+}
+
+// VK_KHR_xlib_surface.
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct XlibSurfaceCreateInfoKHR
+{
+    public uint SType;
+    public void* Next;
+    public uint Flags;
+    public nint Dpy;
     public nint Window;
 }
 

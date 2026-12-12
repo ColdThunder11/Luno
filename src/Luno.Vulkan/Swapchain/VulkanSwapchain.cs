@@ -1,14 +1,16 @@
-// Windows Vulkan swapchain paired with a single persistent offscreen backing image.
-// Dirty rectangles are incrementally painted into the single backing image and then
-// copied to the acquired swapchain image, avoiding per-swapchain-image VRAM duplication
+// A window's Vulkan swapchain, on a Win32 or an X11 window, paired with a
+// single persistent offscreen backing image. Dirty rectangles are
+// incrementally painted into the single backing image and then copied to the
+// acquired swapchain image, avoiding per-swapchain-image VRAM duplication
 // and multi-frame damage history tracking.
 
+using Luno.Platform;
 using Luno.Vulkan.Interop;
 using Luno.Vulkan.Memory;
 
 namespace Luno.Vulkan.Swapchain;
 
-internal sealed unsafe class Win32Swapchain : IDisposable
+internal sealed unsafe class VulkanSwapchain : IDisposable
 {
     private readonly SharedDevice _device;
     private readonly DeviceAllocator _allocator;
@@ -25,38 +27,74 @@ internal sealed unsafe class Win32Swapchain : IDisposable
     public bool BackingValid { get; set; }
     public GpuImage Backing => _backing ?? throw new InvalidOperationException("Swapchain has no backing image.");
 
-    public Win32Swapchain(SharedDevice device, DeviceAllocator allocator, nint hwnd)
+    /// <summary>Makes the swapchain of the window of <paramref name="native"/>:
+    /// on Windows by its HWND, on Linux by its X11 window.</summary>
+    public VulkanSwapchain(SharedDevice device, DeviceAllocator allocator, SurfaceNative native)
     {
         _device = device;
         _allocator = allocator;
 
-        if (_device.Inst.CreateWin32SurfaceKHR == null)
-        {
-            throw new VkException("vulkan: instance does not support VK_KHR_win32_surface");
-        }
         if (_device.Functions.CreateSwapchainKHR == null)
         {
             throw new VkException("vulkan: device does not support VK_KHR_swapchain");
         }
+        _surface = CreateSurface(native);
 
-        var sci = new Win32SurfaceCreateInfoKHR
+        try
         {
-            SType = Vk.StructureType.Win32SurfaceCreateInfoKHR,
-            Instance = Native.GetModuleHandleW(null),
-            Window = hwnd,
-        };
-        nint surface = 0;
-        Loader.Check("vkCreateWin32SurfaceKHR", _device.Inst.CreateWin32SurfaceKHR(_device.Instance, &sci, null, &surface));
-        _surface = surface;
-
-        uint supported = 0;
-        Loader.Check("vkGetPhysicalDeviceSurfaceSupportKHR",
-            _device.Inst.GetPhysicalDeviceSurfaceSupportKHR(_device.Physical, _device.Family, _surface, &supported));
-        if (supported == 0)
+            uint supported = 0;
+            Loader.Check("vkGetPhysicalDeviceSurfaceSupportKHR",
+                _device.Inst.GetPhysicalDeviceSurfaceSupportKHR(_device.Physical, _device.Family, _surface, &supported));
+            if (supported == 0)
+            {
+                throw new VkException("vulkan: graphics queue family cannot present to this surface");
+            }
+        }
+        catch
         {
             Dispose();
-            throw new VkException("vulkan: graphics queue family cannot present to this Win32 surface");
+            throw;
         }
+    }
+
+    /// <summary>Makes Vulkan's surface for the window, by the extension of
+    /// its platform: VK_KHR_win32_surface or VK_KHR_xlib_surface.</summary>
+    private nint CreateSurface(SurfaceNative native)
+    {
+        nint surface = 0;
+        if (native.Hwnd != 0)
+        {
+            if (_device.Inst.CreateWin32SurfaceKHR == null)
+            {
+                throw new VkException("vulkan: instance does not support VK_KHR_win32_surface");
+            }
+            var info = new Win32SurfaceCreateInfoKHR
+            {
+                SType = Vk.StructureType.Win32SurfaceCreateInfoKHR,
+                Instance = Native.GetModuleHandleW(null),
+                Window = native.Hwnd,
+            };
+            Loader.Check("vkCreateWin32SurfaceKHR", _device.Inst.CreateWin32SurfaceKHR(_device.Instance, &info, null, &surface));
+        }
+        else if (native.XlibWindow != 0)
+        {
+            if (_device.Inst.CreateXlibSurfaceKHR == null)
+            {
+                throw new VkException("vulkan: instance does not support VK_KHR_xlib_surface");
+            }
+            var info = new XlibSurfaceCreateInfoKHR
+            {
+                SType = Vk.StructureType.XlibSurfaceCreateInfoKHR,
+                Dpy = native.XlibDisplay,
+                Window = native.XlibWindow,
+            };
+            Loader.Check("vkCreateXlibSurfaceKHR", _device.Inst.CreateXlibSurfaceKHR(_device.Instance, &info, null, &surface));
+        }
+        else
+        {
+            throw new VkException("vulkan: surface has no window Vulkan presents to");
+        }
+        return surface;
     }
 
     /// <summary>Ensures swapchain and backing image match the current surface size.
