@@ -115,6 +115,8 @@ internal static class Program
         Directory.CreateDirectory(demoDir);
         _ = Task.Delay(250).ContinueWith(_ => win.Post(() =>
         {
+            DipSize size = win.Native.ContentSize;
+            report.AppendLine($"window: visible={win.Native.IsVisible}, content={size.Width}x{size.Height}");
             Element? input = win.Tree.FindByTag("todo-input");
             if (input is not null)
             {

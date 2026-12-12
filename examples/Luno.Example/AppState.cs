@@ -46,7 +46,7 @@ internal sealed class AppState
 
     // Tab 2: Multiline TextArea & 10,000-row VirtualList
     public Signal<string> Notes { get; } = State(
-        "欢迎体验 Luno TextArea 多行编辑器！\n支持中文输入法（IMM32）、自动换行、方向键上下跨行保持列位置、滚轮滚动与 Ctrl+C/V 剪贴板。");
+        "欢迎体验 Luno TextArea 多行编辑器！\n支持中文输入法、自动换行、方向键上下跨行保持列位置、滚轮滚动与 剪贴板复制粘贴。");
     public Signal<IReadOnlyList<string>> VirtualRows { get; }
 
     // Tab 3: Graphics, Spring & micro-counter

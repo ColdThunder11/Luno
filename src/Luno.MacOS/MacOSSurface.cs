@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Luno.Core;
@@ -22,6 +23,7 @@ internal sealed unsafe class MacOSSurface : ISurface
     private readonly nint _nsView;
     private readonly nint _metalLayer;
     private bool _framePending;
+    private long _lastFrame;
     private bool _disposed;
 
     // IME / NSTextInputClient state
@@ -99,12 +101,25 @@ internal sealed unsafe class MacOSSurface : ISurface
     {
         if (_disposed || _framePending) return;
         _framePending = true;
-        _window.Backend.Post(() =>
+        // Reposting directly from a frame callback spins the run loop during animations.
+        double remaining = 1.0 / RefreshRate() - Stopwatch.GetElapsedTime(_lastFrame).TotalSeconds;
+        if (remaining > 0)
         {
-            _framePending = false;
-            if (_disposed || _window.Closed) return;
-            SendSimple(SurfaceEventKind.Frame, paced: true);
-        });
+            _ = Task.Delay((int)Math.Ceiling(remaining * 1000)).ContinueWith(
+                _ => _window.Backend.Post(DeliverFrame), TaskScheduler.Default);
+        }
+        else
+        {
+            _window.Backend.Post(DeliverFrame);
+        }
+    }
+
+    private void DeliverFrame()
+    {
+        _framePending = false;
+        if (_disposed || _window.Closed) return;
+        _lastFrame = Stopwatch.GetTimestamp();
+        SendSimple(SurfaceEventKind.Frame, paced: true);
     }
 
     public double RefreshRate() => 60.0;

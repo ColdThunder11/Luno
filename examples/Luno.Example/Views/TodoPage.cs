@@ -9,7 +9,7 @@ internal sealed class TodoPage(AppState state) : Component
 {
     public override Element Build() => Card(
         Row(
-            TextInput(state.Draft, placeholder: "输入新任务（支持中文输入法、选区、Ctrl+C/V、回车添加）...", onSubmit: s => state.AddTodo(s))
+            TextInput(state.Draft, placeholder: "输入新任务（支持中文输入法、选区、复制粘贴、回车添加）...", onSubmit: s => state.AddTodo(s))
                 .Grow()
                 .WithTag("todo-input"),
             PrimaryButton("+ 添加", () => state.AddTodo())

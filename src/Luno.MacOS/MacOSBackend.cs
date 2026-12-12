@@ -101,8 +101,8 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
         Post(() =>
         {
             ObjC.SendVoid(_nsApp, ObjC.Sel("stop:"), 0);
-            // Wake run loop immediately so NSApp.run returns cleanly.
-            WakeRunLoop();
+            // stop: is checked after nextEvent returns. A CFRunLoop wake alone can leave it blocked.
+            ObjC.PostWakeEvent(_nsApp);
         });
     }
 
@@ -116,6 +116,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     {
         lock (_postedGate)
         {
+            if (_disposed) return;
             _posted.Add(action);
         }
         WakeRunLoop();
@@ -140,9 +141,12 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
 
     private void WakeRunLoop()
     {
-        if (_wakeSource == 0 || _runLoop == 0) return;
-        ObjC.CFRunLoopSourceSignal(_wakeSource);
-        ObjC.CFRunLoopWakeUp(_runLoop);
+        lock (_postedGate)
+        {
+            if (_wakeSource == 0 || _runLoop == 0) return;
+            ObjC.CFRunLoopSourceSignal(_wakeSource);
+            ObjC.CFRunLoopWakeUp(_runLoop);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -189,10 +193,14 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
         _appIcon?.Dispose();
         foreach (MacOSTrayIcon icon in _trayIcons.ToArray()) icon.Dispose();
         foreach (MacOSWindow win in _windows.ToArray()) win.Dispose();
-        if (_wakeSource != 0)
+        lock (_postedGate)
         {
-            ObjC.CFRelease(_wakeSource);
-            _wakeSource = 0;
+            _posted.Clear();
+            if (_wakeSource != 0)
+            {
+                ObjC.CFRelease(_wakeSource);
+                _wakeSource = 0;
+            }
         }
         if (ReferenceEquals(_current, this)) _current = null;
     }

@@ -380,6 +380,15 @@ internal static unsafe class ObjC
     public static void Release(nint obj) { if (obj != 0) SendVoid(obj, Sel("release")); }
 
     // ---- Typed objc_msgSend wrappers ----
+    public static void PostWakeEvent(nint app)
+    {
+        const nuint applicationDefined = 15;
+        nint sel = Sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:");
+        nint evt = ((delegate* unmanaged[Cdecl]<nint, nint, nuint, CGPoint, nuint, double, nint, nint, short, nint, nint, nint>)_msgSend)(
+            GetClass("NSEvent"), sel, applicationDefined, default, 0, 0, 0, 0, 0, 0, 0);
+        ((delegate* unmanaged[Cdecl]<nint, nint, nint, byte, void>)_msgSend)(app, Sel("postEvent:atStart:"), evt, 1);
+    }
+
 
     public static void SendVoid(nint t, nint s) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, void>)_msgSend)(t, s);

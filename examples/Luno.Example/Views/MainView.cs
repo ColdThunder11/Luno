@@ -20,7 +20,9 @@ internal sealed class MainView(LunoWindow window, AppState state) : Component
 
             Column(
                 Label("Luno Example").FontSize(18).Bold(),
-                Label("纯 C# .NET 10 NativeAOT · DirectWrite · Vulkan 1.3 / CPU").FontSize(12).NoWrap().Muted()
+                Label(OperatingSystem.IsMacOS()
+                    ? "纯 C# .NET 10 · CoreText · Metal / CPU"
+                    : "纯 C# .NET 10 NativeAOT · DirectWrite · Vulkan 1.3 / CPU").FontSize(12).NoWrap().Muted()
             ).Gap(1),
 
             Spacer(),

@@ -17,6 +17,8 @@ internal static class Program
 {
     private static int Main()
     {
+        var shortcut = OperatingSystem.IsMacOS() ? Modifiers.Super : Modifiers.Ctrl;
+
         Test.Run("View runs once and signal updates only bound elements", () =>
         {
             int viewRuns = 0;
@@ -275,13 +277,13 @@ internal static class Program
             tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextComposition, Text = "", Caret = 0 });
             Assert.Equal("Hi 中文", text.Peek(), "committed Chinese ");
 
-            // Select all (Ctrl+A), Copy (Ctrl+C), End, Paste (Ctrl+V)
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = Modifiers.Ctrl });
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = Modifiers.Ctrl });
+            // Select all, copy, End, paste
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = shortcut });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = shortcut });
             Assert.Equal("Hi 中文", clipboard.ReadText(), "clipboard copied ");
             tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Right });
             tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "!" });
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.V, Mods = Modifiers.Ctrl });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.V, Mods = shortcut });
             Assert.Equal("Hi 中文!Hi 中文", text.Peek(), "pasted text ");
 
             // Backspace deletes last CJK char
@@ -779,10 +781,10 @@ internal static class Program
             tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "中文第三行" });
             Assert.Equal("Alpha\nBeta\n中文第三行", text.Get(), "multiline Enter + CJK ");
 
-            // Ctrl+A, Ctrl+C copies entire multiline text
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = Modifiers.Ctrl });
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = Modifiers.Ctrl });
-            Assert.Equal("Alpha\nBeta\n中文第三行", clip.ReadText(), "TextArea Ctrl+C ");
+            // Select all and copy the entire multiline text
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = shortcut });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = shortcut });
+            Assert.Equal("Alpha\nBeta\n中文第三行", clip.ReadText(), "TextArea copy ");
 
             // Up arrow moves caret up a line without modifying text
             tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Right });
@@ -828,9 +830,9 @@ internal static class Program
 
             Element st = tree.FindByTag("st")!;
             Click(tree, st.LayoutRect.X + 10f, st.LayoutRect.Y + 8f);
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = Modifiers.Ctrl });
-            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = Modifiers.Ctrl });
-            Assert.Equal("Selectable Luno Text", clip.ReadText(), "SelectableText Ctrl+A/C ");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.A, Mods = shortcut });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.C, Mods = shortcut });
+            Assert.Equal("Selectable Luno Text", clip.ReadText(), "SelectableText select all and copy ");
         });
 
         Test.Run("VirtualList mounts only visible rows out of 10,000 items and updates on scroll", () =>

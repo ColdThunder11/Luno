@@ -12,7 +12,7 @@ internal sealed class RichPage(AppState state) : Component
             Row(
                 Label("多行编辑器 (TextArea · 支持中文 IME 与滚动)").FontSize(14.5f).SemiBold(),
                 Spacer(),
-                SelectableText("可拖拽选区并 Ctrl+C 复制的只读文本").FontSize(12.5f).Accent()
+                SelectableText("可拖拽选区并复制的只读文本").FontSize(12.5f).Accent()
             ).Gap(10),
             TextArea(state.Notes, placeholder: "输入多行笔记...").Height(104)
         ).Padding(16).Gap(10),

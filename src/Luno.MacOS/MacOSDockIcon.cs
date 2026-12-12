@@ -262,7 +262,7 @@ internal sealed unsafe class MacOSDockIcon : IAppIcon, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (OperatingSystem.IsMacOS())
+        if (_dockView != 0)
         {
             nint pool = ObjC.PushPool();
             try

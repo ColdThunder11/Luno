@@ -104,7 +104,26 @@ public sealed unsafe class MetalDevice : IDisposable
         try
         {
             nint vsFn = MetalObjC.SendNint(Library, MetalObjC.Sel("newFunctionWithName:"), MetalObjC.CreateNSString(vertFunc));
-            nint psFn = MetalObjC.SendNint(Library, MetalObjC.Sel("newFunctionWithName:"), MetalObjC.CreateNSString(fragFunc));
+            nint psFn;
+            if (fragFunc == "ps")
+            {
+                // Specialize the scene function with its default (all features enabled) constants.
+                nint values = MetalObjC.SendNint(MetalObjC.GetClass("MTLFunctionConstantValues"), MetalObjC.Sel("new"));
+                nint error = 0;
+                psFn = MetalObjC.SendNint(Library, MetalObjC.Sel("newFunctionWithName:constantValues:error:"),
+                    MetalObjC.CreateNSString(fragFunc), values, &error);
+                MetalObjC.Release(values);
+                if (error != 0 && psFn == 0)
+                {
+                    if (vsFn != 0) MetalObjC.Release(vsFn);
+                    string? message = MetalObjC.ReadNSString(MetalObjC.SendNint(error, MetalObjC.Sel("localizedDescription")));
+                    throw new MetalException($"luno.metal: scene shader specialization failed: {message}");
+                }
+            }
+            else
+            {
+                psFn = MetalObjC.SendNint(Library, MetalObjC.Sel("newFunctionWithName:"), MetalObjC.CreateNSString(fragFunc));
+            }
             if (vsFn == 0 || psFn == 0)
             {
                 if (vsFn != 0) MetalObjC.Release(vsFn);
