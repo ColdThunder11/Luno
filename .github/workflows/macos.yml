@@ -56,7 +56,7 @@ jobs:
         run: |
           dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true
           app="$PUBLISH_DIR/Luno.Example"
-          lipo -verify_arch arm64 "$app"
+          lipo "$app" -verify_arch arm64
           otool -L "$app" | tee dependencies.txt
           awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// {
             print "::error::Unexpected native dependency " $1
