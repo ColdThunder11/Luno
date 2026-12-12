@@ -1,4 +1,4 @@
-// Declarative C# widget factories inspired by MyGo's retained widget model.
+// Declarative C# widget factories for retained widgets.
 // Every widget builds retained Element nodes once and binds reactive state
 // via Luno.Reactive so updates touch only the affected nodes.
 

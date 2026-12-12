@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/text/engine.go.
 // Platform text engine abstraction implemented by DirectWrite on Windows
 // (and Canvas 2D on WebAssembly in M6).
 

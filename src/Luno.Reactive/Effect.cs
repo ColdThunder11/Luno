@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/effect.go.
-
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
@@ -23,9 +21,7 @@ public sealed class Effect : IComputer
 
     bool IComputer.Compute() => Compute();
 
-    // Go defers catch first, so that it recovers once the run has ended;
-    // here the run's own try/finally ends it, and the outer catch then
-    // takes a throw.
+    // The inner finally ends the run before the outer catch handles a failure.
     internal bool Compute()
     {
         try
@@ -117,7 +113,7 @@ public sealed class Binding<T> : IComputer
         return true;
     }
 
-    // TrackedRead reads, tracked. Go names it get.
+    // TrackedRead reads, tracked.
     private T TrackedRead()
     {
         var s = Begin(N);
@@ -176,8 +172,7 @@ public static partial class Reactive
     // Catch takes a panic of n's run. A read not ready holds n: it waits,
     // clean, for what it read to change, and its loading boundary knows. A
     // failure, of its own or of a source it read, goes to its error boundary,
-    // and goes on when there is none. Go defers it, so that it runs once the
-    // run has ended; the callers end their run before calling.
+    // and propagates if there is none. Callers end the run first.
     internal static void Catch(GNode n, Exception r)
     {
         switch (r)
@@ -194,7 +189,7 @@ public static partial class Reactive
         if (!Fail(n, r)) ExceptionDispatchInfo.Throw(r);
     }
 
-    // StaticDep is Go's static: it reports whether n, a memo or effect that
+    // StaticDep checks whether n, a memo or effect that
     // ran, depends on nothing: not disposed, not waiting or failed, and no
     // sources.
     internal static bool StaticDep(GNode n) =>

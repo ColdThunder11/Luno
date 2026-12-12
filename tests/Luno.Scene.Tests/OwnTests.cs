@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/own_test.go.
-
 using System.Collections.Generic;
 using Luno.Core;
 using Luno.Scene;

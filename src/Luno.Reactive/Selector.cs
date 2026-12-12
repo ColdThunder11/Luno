@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/selector.go.
-
 using System;
 using System.Collections.Generic;
 using static Luno.Reactive.Reactive;
@@ -53,7 +51,7 @@ public static partial class Reactive
     public static Selector<K> NewSelector<K>(IReader<K> src) where K : notnull => new(src);
 
     // Entry returns the signal of k in entries, made with v if there is none;
-    // it goes from entries once nothing reads it. Go names it entry.
+    // it goes from entries once nothing reads it.
     internal static Signal<bool> Entry<K>(Dictionary<K, Signal<bool>> entries, K k, bool v) where K : notnull
     {
         if (entries.TryGetValue(k, out var e) && e != null) return e;
@@ -65,9 +63,7 @@ public static partial class Reactive
         return e;
     }
 
-    // SetEntryUnwatched gives the entry its Unwatched, which Go writes as
-    // Go's closure. It is set apart, for a steady reader of the entry not
-    // to make the closure anew.
+    // Create the cleanup callback separately so existing readers can reuse it.
     internal static void SetEntryUnwatched<K>(Dictionary<K, Signal<bool>> entries, K k, Signal<bool> e) where K : notnull
     {
         e.N.Unwatched = () =>

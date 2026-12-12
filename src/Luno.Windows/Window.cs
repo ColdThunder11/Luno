@@ -1,4 +1,4 @@
-// Ported from MyGo (MIT), internal/windows/window.go: a window of the app.
+// A window of the app.
 
 using System;
 using Luno.Platform;

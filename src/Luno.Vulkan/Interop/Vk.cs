@@ -1,6 +1,5 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/vk.go, with the enumerations of
-// VK_KHR_surface, VK_KHR_win32_surface, VK_KHR_xlib_surface and
-// VK_KHR_swapchain that MyGo, which presents through DMA-BUFs, did not need.
+// Vulkan enumerations for rendering and presentation through
+// VK_KHR_surface, VK_KHR_win32_surface, VK_KHR_xlib_surface and VK_KHR_swapchain.
 
 namespace Luno.Vulkan.Interop;
 

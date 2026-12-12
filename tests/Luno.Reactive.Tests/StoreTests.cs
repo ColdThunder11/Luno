@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/store_test.go.
-
 using System;
 using System.Collections.Generic;
 using Luno.Testing;
@@ -8,9 +6,7 @@ using static Luno.Reactive.Tests.Helpers;
 
 namespace Luno.Reactive.Tests;
 
-// The parts the tests find in the model: Go writes them as closures
-// returning pointers; C#'s lambdas cannot return by reference, so they
-// are methods (see StorePart).
+// Accessors return references to fields of the test model.
 internal static class StoreParts
 {
     internal static ref StoreSettings PartSettings(ref StoreModel m) => ref m.Settings;
@@ -29,8 +25,7 @@ internal static class StoreParts
 
     internal static ref StoreTodo PartRow1(ref StoreTodo[] l) => ref l[1];
 
-    // How the tests tell entries and their keys: Go's id, ==, and the
-    // copy a pointer's contents take, which reflection gave it.
+    // Helpers for identifying, comparing and updating entries.
     internal static int TodoId(StoreTodo t) => t.Id;
 
     internal static bool TodoEqual(StoreTodo a, StoreTodo b) => a.Equals(b);

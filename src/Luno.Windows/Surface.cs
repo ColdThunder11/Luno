@@ -1,7 +1,6 @@
-// Ported from MyGo (MIT), internal/windows/surface.go. The surface of a
-// window that shows content Luno draws itself is a child window filling its
-// client area. A GPU renderer presents into it with a swap chain, or the
-// backend copies frames drawn in memory onto it with GDI.
+// The surface of a window that shows content Luno draws itself is a child
+// window filling its client area. A GPU renderer presents into it with a swap
+// chain, or the backend copies frames drawn in memory onto it with GDI.
 
 using System;
 using Luno.Core;

@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/owner.go.
-
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
@@ -28,7 +26,7 @@ public sealed class Owner
     internal bool Disposed;
     internal bool Disposing;
 
-    // Own makes t belong to p. Go names it own.
+    // Own makes t belong to p.
     internal void Own(OwnedThing t)
     {
         if (Dead > 16 && Dead * 2 > Owned.Count)
@@ -186,7 +184,7 @@ public sealed class Owner
             {
                 // Kept apart while they run, so that a cleanup that
                 // registers one adds to a list of its own; the old list is
-                // taken back when none was added, as Go reuses its slice.
+                // taken back when none was added.
                 Cleanups = null;
                 for (int i = cleanups.Count - 1; i >= 0; i--) RunCleanup(cleanups[i]!, ref first);
                 cleanups.Clear();
@@ -206,8 +204,7 @@ public sealed class Owner
     }
 }
 
-// OwnedThing is a memo or effect, or an owner made with NewOwner. Go names
-// it ownedThing.
+// OwnedThing is a memo, effect or nested owner.
 internal struct OwnedThing
 {
     public GNode? N;
@@ -267,7 +264,6 @@ public static partial class Reactive
 {
     // CurrentOwner returns what new memos, effects and owners belong to:
     // the current owner, or that of the memo or effect running, made now.
-    // Go names it currentOwner; CurrentOwner returns the same.
     public static Owner? CurrentOwner()
     {
         if (Rt.Owner != null) return Rt.Owner;
@@ -336,9 +332,7 @@ public static partial class Reactive
 
     // Retry runs nodes again, as Node.Retry does each, in one batch: a source
     // that several of them read, or that one reads through several memos,
-    // asks again once, and each node runs once, after all asked. The batch
-    // runs in place, as a closure here would be written on the caller's
-    // behalf in Go.
+    // asks again once, and each node runs once, after all asked.
     public static void Retry(params ReadOnlySpan<Node> nodes)
     {
         var seen = new Dictionary<GNode, bool>();
@@ -416,7 +410,7 @@ public static partial class Reactive
 
     // BoundaryOf returns the innermost owner from o up with a loading
     // boundary's hooks (Wait) or an error boundary's, null when none or when
-    // it is disposed or going. Go names it boundaryOf.
+    // it is disposed or going.
     internal static Owner? BoundaryOf(Owner? o, bool wait)
     {
         for (; o != null; o = o.Up)
@@ -474,7 +468,6 @@ public static partial class Reactive
     }
 
     // Settled says that n, which waited or failed, ran through, or went.
-    // Go names it settled.
     internal static void Settled(GNode n)
     {
         n.Status &= ~NodeStatus.Held;
@@ -482,7 +475,7 @@ public static partial class Reactive
         Unblock(n);
     }
 
-    // Recovered says that n failed no more. Go names it recovered.
+    // Recovered says that n failed no more.
     internal static void Recovered(GNode n)
     {
         n.Status &= ~NodeStatus.Failed;
@@ -521,8 +514,7 @@ public static partial class Reactive
     }
 
     // BeginBody begins counting the reads of the outside value of a
-    // component's body, and returns what counted the body around it. Go
-    // names it beginBody.
+    // component's body, and returns what counted the body around it.
     internal static BodyReads BeginBody()
     {
         var outer = OutBody;
@@ -532,8 +524,7 @@ public static partial class Reactive
 
     // EndBody ends the body that began counting its reads with BeginBody,
     // which made what it made in o: where it read the outside value more
-    // than it bound (BindOutside), the outside value hears of it. Go names
-    // it endBody.
+    // than it bound (BindOutside), the outside value hears of it.
     internal static void EndBody(Owner? o, BodyReads outer)
     {
         var b = OutBody;
@@ -545,8 +536,7 @@ public static partial class Reactive
     }
 
     // OwnerNow returns what what is made now belongs to, without making the
-    // owner of the memo or effect running, null for none. Go names it
-    // ownerNow.
+    // owner of the memo or effect running, null for none.
     internal static Owner? OwnerNow()
     {
         if (Rt.Owner != null) return Rt.Owner;
@@ -588,8 +578,7 @@ public static partial class Reactive
         if (prev.Counted) EndBody(OwnerNow(), prev.Outer);
     }
 
-    // RunCleanup runs fn, keeping in first the first panic. Go names it
-    // runCleanup.
+    // RunCleanup runs fn and preserves the first failure.
     internal static void RunCleanup(Action fn, ref Exception? first)
     {
         try
@@ -604,7 +593,7 @@ public static partial class Reactive
 
     // Adopt makes n, a memo or effect, belong to the current owner, and
     // reports false when that owner is disposed: n is then disposed at once,
-    // and does not run. Go names it adopt.
+    // and does not run.
     internal static bool Adopt(GNode n)
     {
         var p = CurrentOwner();
@@ -620,7 +609,7 @@ public static partial class Reactive
         return true;
     }
 
-    // DisposeNode disposes a memo or effect. Go names it disposeNode.
+    // DisposeNode disposes a memo or effect.
     internal static void DisposeNode(GNode n)
     {
         if ((n.Flags & NodeFlags.Disposed) != 0) return;

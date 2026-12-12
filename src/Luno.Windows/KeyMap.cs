@@ -1,5 +1,4 @@
 // Maps Win32 virtual-key codes and XT set 1 scancodes to Luno.Platform.Key.
-// Ported in spirit from MyGo (MIT), internal/windows/surface.go.
 
 using Luno.Platform;
 using Luno.Windows.Interop;

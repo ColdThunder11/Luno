@@ -1,14 +1,10 @@
-// Ported from MyGo (MIT), internal/reactive/outside.go.
-
 using System;
 using System.Threading;
 using static Luno.Reactive.Reactive;
 
 namespace Luno.Reactive;
 
-// AtomicU64 is a counter added to and read from any thread: Go's
-// sync/atomic.Uint64, for the reads of an outside value, which a signal
-// is not safe for.
+// A thread-safe counter for reads of an outside value.
 public sealed class AtomicU64
 {
     private ulong _v;
@@ -23,7 +19,7 @@ public sealed class AtomicU64
 // which the graph follows by counting its reads (Outside): Runtime.OutReads
 // counts them, and Runtime.OutTaken counts the reads the runs that ended
 // took as theirs, a run owning the reads made while it ran but for those
-// of the runs and bodies inside it. Go names it outside.
+// of the runs and bodies inside it.
 internal sealed class OutsideValue
 {
     // Changes is the source of the memos and effects that read the
@@ -40,7 +36,7 @@ internal sealed class OutsideValue
     }
 
     // End makes obs, whose run began at m and ends, depend on the outside
-    // value where it read it. Go names it end.
+    // value where it read it.
     internal void End(GNode obs, OutsideMark m)
     {
         if (OwnOutside(m) > 0 && (obs.Flags & NodeFlags.Disposed) == 0) Changes.Get();
@@ -51,7 +47,6 @@ internal sealed class OutsideValue
 // outside value: the reads not taken then. The reads the run makes, but
 // for those of the runs inside it, are those not taken as it ends less
 // its mark; taking them all leaves as many not taken as it began with.
-// Go names it outsideMark.
 internal readonly struct OutsideMark
 {
     public readonly ulong Value;
@@ -62,16 +57,16 @@ internal readonly struct OutsideMark
 public static partial class Reactive
 {
     // NoReads stands for the reads of an outside value while the graph
-    // follows none: nothing adds to it. Go names it noReads.
+    // follows none: nothing adds to it.
     internal static readonly AtomicU64 NoReads = new();
 
     // MarkOutside returns where a run or a body began, of the reads of the
-    // outside value. Go names it markOutside.
+    // outside value.
     internal static OutsideMark MarkOutside() => new(Rt.OutReads.Read() - Rt.OutTaken);
 
     // OwnOutside returns how many of the reads made since m are the run's
     // own, not of the runs and bodies inside it, and takes them all as the
-    // run's. Go names it ownOutside.
+    // run's.
     internal static ulong OwnOutside(OutsideMark m)
     {
         ulong r = Rt.OutReads.Read();

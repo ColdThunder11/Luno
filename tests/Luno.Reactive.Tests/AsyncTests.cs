@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/async_test.go.
-
 using System;
 using System.Collections.Generic;
 using Luno.Testing;

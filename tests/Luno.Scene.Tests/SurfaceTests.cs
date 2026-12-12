@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/surface_test.go.
-
 using System.Collections.Generic;
 using Luno.Scene;
 using Luno.Testing;

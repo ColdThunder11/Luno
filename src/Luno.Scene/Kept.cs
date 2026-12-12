@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/kept.go.
-
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Luno.Core;
@@ -70,8 +68,7 @@ public partial class Scene
         Kept = outRuns;
     }
 
-    /// <summary>keep, Go's closure in KeepSame: the run before joined when
-    /// this continues it.</summary>
+    /// <summary>Joins adjacent runs when the current run continues the previous one.</summary>
     static void KeepRun(List<KeptRun> outRuns, int at, int from, int n)
     {
         if (n <= 0)

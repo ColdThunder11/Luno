@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/platform/surface.go: Key identifies a
-// key, and Cursor a pointer shape.
+// Key identifies a key, and Cursor a pointer shape.
 
 namespace Luno.Platform;
 

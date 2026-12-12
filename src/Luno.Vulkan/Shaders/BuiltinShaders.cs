@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/gpu/vulkan/source.go & delta.go.
 // Loads the ahead-of-time compiled SPIR-V shader modules embedded in Luno.Vulkan,
 // and reconstructs the dual-source fragment shader from its compact word delta.
 

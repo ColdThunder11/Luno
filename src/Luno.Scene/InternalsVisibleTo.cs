@@ -1,4 +1,4 @@
-// The ported tests of internal functions (damage's outsetEdges, oklab's
+// The tests of internal functions (damage's outsetEdges, oklab's
 // toLinear, surface's floor, transform's moves and singular) run in the
 // separate test assembly.
 

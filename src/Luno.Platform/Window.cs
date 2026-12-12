@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/platform/platform.go: a window of the
-// app, and the options that create it.
+// A window of the app, and the options that create it.
 
 namespace Luno.Platform;
 

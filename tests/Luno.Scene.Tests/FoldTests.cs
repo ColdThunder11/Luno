@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/fold_test.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;
@@ -59,10 +57,7 @@ internal static class FoldTests
         Assert.True(ReferenceEquals(f.Fold(plain), plain), "a scene without translations was copied");
     }
 
-    // Package ui calls FoldTranslations wherever it makes a translation, on
-    // any goroutine, while renderers fold on theirs; Go runs this test with
-    // goroutines under -race. The port is single-threaded, like the package,
-    // and exercises the same path.
+    // Exercise the translation flag and folding on a single thread.
     public static void TestFoldTranslationsConcurrently()
     {
         Scene s = T.Scene(10, 10, new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 1, 1), Transform = Translation(1, 0) });

@@ -1,4 +1,4 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/shared.go. The renderers of a
+// The renderers of a
 // process share one Vulkan instance, physical device, logical device and
 // queue: a device costs the driver tens of megabytes. So does what never
 // changes once made; each renderer keeps its command buffers, its memory and

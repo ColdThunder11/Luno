@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/atlas.go.
-
 using System.Collections.Generic;
 using Luno.Core;
 
@@ -69,7 +67,7 @@ public class Atlas
         Top = h;
     }
 
-    /// <summary>An atlas with its fields set by hand, as Go's Atlas{} literal.</summary>
+    /// <summary>Creates an atlas whose fields can be initialized individually.</summary>
     public Atlas() { }
 
     // atlasLog is how many changes an atlas remembers; a renderer further
@@ -254,8 +252,7 @@ public class Atlas
         {
             order[i] = i;
         }
-        // Tallest first, then widest: Go's cmp.Or(cmp.Compare(rects[j].Dy(),
-        // rects[i].Dy()), cmp.Compare(rects[j].Dx(), rects[i].Dx())).
+        // Sort by descending height, then descending width.
         Array.Sort(order, (i, j) =>
         {
             int c = rects[j].Dy().CompareTo(rects[i].Dy());

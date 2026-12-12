@@ -1,6 +1,4 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/vk.go, with the structures of
-// VK_KHR_win32_surface, VK_KHR_xlib_surface and VK_KHR_swapchain that MyGo did
-// not need. Each is
+// Vulkan structs for rendering, Win32 and Xlib surfaces, and swapchains. Each is
 // declared with the layout of vulkan_core.h on 64-bit systems, which is why
 // the renderer builds for x64 and arm64 alone. Pointers in them do not keep
 // what they point to alive: callers fix managed memory for the call, or

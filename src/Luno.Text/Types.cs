@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/text/engine.go & layout.go.
 // Core platform-independent text styles, fonts, shaped runs, and bitmaps.
 
 using Luno.Core;

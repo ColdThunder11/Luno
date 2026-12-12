@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/effect.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;
@@ -99,7 +97,6 @@ public class ShaderLayout
         }
         if (buf.Length != Size)
         {
-            // Go's buf = buf[:l.Size].
             var sized = new byte[Size];
             Array.Copy(buf, sized, Size);
             buf = sized;
@@ -137,8 +134,7 @@ public struct EffectCode
     public EffectCode() { }
 }
 
-/// <summary>Go's [5][4]float32, as EffectOp.Params holds them: five Vector4
-/// parameters, e.p0 to e.p4.</summary>
+/// <summary>Five Vector4 shader parameters, e.p0 to e.p4.</summary>
 
 /// <summary>
 /// EffectOp is the effect of an OpEffect, with its parameters.
@@ -168,9 +164,8 @@ public struct EffectOp
 
     /// <summary>
     /// Params are the effect's own, which its shaders read as e.p0 to e.p4:
-    /// five Vector4 parameters. Go's [5][4]float32 copies by value; the array
-    /// is shared between copies of an EffectOp, which the scene package never
-    /// mutates.
+    /// five Vector4 parameters. Copies of EffectOp share this array, which
+    /// the scene treats as immutable.
     /// </summary>
     public Vector4[] Params;
 
@@ -297,8 +292,7 @@ public struct EffectOp
         return true;
     }
 
-    /// <summary>Go's Params != o.Params, compared elementwise; a null array
-    /// counts as the zero value.</summary>
+    /// <summary>Compares parameters element by element, treating null as zeros.</summary>
     internal static bool ParamsEqual(Vector4[]? a, Vector4[]? b)
     {
         if (ReferenceEquals(a, b))
@@ -489,7 +483,7 @@ public struct Backdrop
 /// <summary>
 /// BackdropImage is a backdrop as the CPU renderer computes it: W×H texels
 /// of premultiplied RGBA, each channel a byte over 255, as a texture
-/// reads. Go embeds Backdrop; the port holds its fields directly.
+/// reads.
 /// </summary>
 public class BackdropImage
 {

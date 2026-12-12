@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/gpu/gpu.go.
 // Matches struct Inst in src/Luno.Vulkan/Shaders/shader.glsl (14 * vec4 = 224 bytes).
 
 using System.Numerics;

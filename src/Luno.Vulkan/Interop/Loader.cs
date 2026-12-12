@@ -1,4 +1,4 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/vk.go. Vulkan is called without
+// Vulkan is called without
 // a binding library: the loader (vulkan-1.dll on Windows, libvulkan.so.1 on
 // Linux) exports vkGetInstanceProcAddr alone; the other functions are found by
 // name and called through typed function pointers. The structs Vulkan takes

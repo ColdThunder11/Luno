@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/gpu/vulkan/mem.go.
 // Sub-allocates device memory from 16 MiB blocks via a coalescing first-fit
 // free list, keeping dedicated allocations only for large images (>= 4 MiB).
 

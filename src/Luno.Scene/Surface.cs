@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/surface.go.
-
 using System.Threading;
 
 namespace Luno.Scene;
@@ -144,7 +142,7 @@ public class Surface
         return dst;
     }
 
-    /// <summary>floor of v, as Go's scene.floor.</summary>
+    /// <summary>floor of v.</summary>
     internal static int Floor(float v)
     {
         int i = (int)v;

@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/oklab.go.
-
 using System.Numerics;
 using Luno.Core;
 
@@ -15,7 +13,7 @@ public partial class Scene
     public static Vector3 Oklab(Color c)
     {
         float r = ToLinear(c.R / 255f), g = ToLinear(c.G / 255f), b = ToLinear(c.B / 255f);
-        // The sums are float32 in Go, widened only for the cbrt.
+        // The sums use float32, widened only for the cbrt.
         float l = (float)Math.Cbrt((double)(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b));
         float m = (float)Math.Cbrt((double)(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b));
         float s = (float)Math.Cbrt((double)(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b));

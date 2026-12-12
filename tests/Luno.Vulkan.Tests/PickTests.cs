@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/pick_test.go.
-
 using Luno.Testing;
 using Luno.Vulkan.Interop;
 

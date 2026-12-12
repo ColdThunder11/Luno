@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/gpu/gpu.go & transform.go.
 // Turns a retained Scene into GPU instances, gradient stops, and draw batches,
 // reusing its buffers from frame to frame.
 

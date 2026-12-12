@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/platform/surface.go: the events a
-// Surface delivers to the content that draws in it.
+// The events a Surface delivers to the content that draws in it.
 
 namespace Luno.Platform;
 

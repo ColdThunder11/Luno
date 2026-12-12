@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/text_test.go.
-
 using System.Numerics;
 using Luno.Scene;
 using Luno.Testing;

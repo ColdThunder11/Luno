@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/damage.go.
-
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Luno.Core;
@@ -349,7 +347,7 @@ public partial class Differ
                     continue;
                 }
                 IntRect need = s.BackdropOf(op.Transform.Bounds(op.Rect), fx.Blur, s.Width, s.Height).Area.Union(NextRects[i]);
-                // Go ranges over the damage as it was, though addRect grows it.
+                // Visit only the original regions. AddRect may append more.
                 int have = damage.Count;
                 for (int j = 0; j < have; j++)
                 {
@@ -911,9 +909,7 @@ public partial class Differ
             ColorMark.Set(s.ColorAtlas);
             return;
         }
-        // Go clears the tail of the kept lists beyond the new lengths before
-        // appending, letting go of the references there; Clear does all of
-        // them, which keeps nothing extra alive either.
+        // Clear releases references to entries beyond the new list length.
         Ops.Clear();
         Ops.AddRange(s.Ops);
         Glyphs.Clear();

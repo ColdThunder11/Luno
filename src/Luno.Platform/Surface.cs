@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/platform/surface.go: the drawing area
-// of a window whose content Luno draws itself.
+// The drawing area of a window whose content Luno draws itself.
 
 using Luno.Core;
 

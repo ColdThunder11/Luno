@@ -1,15 +1,13 @@
-// The one shader of the Vulkan renderer, in Vulkan GLSL 4.50, as
-// shader.metal is the Metal one and shader.hlsl the Direct3D one: every
-// scene op is an instanced quad, and the fragment shader computes the
-// coverage of rounded rectangles, borders, gradients, stripes and shadows
-// from signed distances, as the CPU renderer (internal/raster) does.
+// Each scene operation draws an instanced quad. The fragment shader computes
+// coverage for rounded rectangles, borders, gradients, stripes and shadows
+// from signed distances, as the CPU renderer (Luno.Raster) does.
 // Colors are straight (not premultiplied) and blending happens in sRGB
 // space, as in browsers, with a second color for the source's alpha of
 // each channel, which subpixel glyphs need (DUAL; without dual-source
 // blending they take the mean of their subpixels). Frames' rows go down,
 // as Vulkan's framebuffers do: nothing is flipped.
 //
-// go generate compiles it ahead of time into shaders_gen.go, after a
+// Luno.ShaderBuild compiles the SPIR-V variants after adding a
 // version line: with VERTEX defined, the vertex shader; with FRAGMENT
 // (and DUAL), the fragment shader; with PASS_VERTEX, DOWN and BLUR, the
 // passes computing the backdrops of effects. The fragment shaders of
@@ -24,7 +22,7 @@
 // constants hold the frame's width and height, and 1 in z when its target
 // keeps colors outside the sRGB gamut (extended sRGB, float16).
 
-// One instance per op, as internal/gpu builds them.
+// One instance per op, built by Luno.Gpu.
 struct Inst {
 	vec4 rect;	  // x, y, width, height in pixels
 	vec4 radii;	  // top-left, top-right, bottom-right, bottom-left
@@ -146,8 +144,7 @@ float sdRoundRect(vec2 p, vec4 rect, vec4 radii) {
 
 float coverage(float d) { return clamp(0.5 - d, 0.0, 1.0); }
 
-// Continuous corners are Core Animation's, as internal/raster/corner.go
-// explains: a corner of radius r whose curve leaves the edges e from it,
+// Continuous corners follow Core Animation. A corner of radius r whose curve leaves the edges e from it,
 // blended toward a quarter circle by cx along its horizontal edge and cy
 // along its vertical one, its curve's box ending at eff as clamped.
 const float contExtent = 1.528665;
@@ -559,7 +556,7 @@ vec3 fromOklab(vec3 lab) {
 // stops hold from first, n of them (gpu.Builder.Stops, two vec4s a stop):
 // the first stop's before it, the last's after it, and between two the
 // colors of both mixed, premultiplied, in sRGB, or in Oklab, as
-// internal/raster's stopsAt.
+// Luno.Raster's stopsAt.
 vec4 stopsAt(vec4 c2, float t, bool lab, bool wide) {
 	int first = int(c2.x), n = int(c2.y);
 	if (n <= 0) {

@@ -1,5 +1,5 @@
 // Retained UI element tree node with fine-grained Luno.Reactive bindings.
-// Inspired by MyGo (MIT): view functions run once to construct a retained Element
+// View functions run once to construct a retained Element
 // tree, while signals drive targeted layout/paint updates via Reactive.Effect.
 
 using System;

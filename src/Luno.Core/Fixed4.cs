@@ -1,5 +1,4 @@
-// Go's [4]T of references, as EffectOp.Images holds them: four inline,
-// indexable slots backed by .NET's [InlineArray].
+// Four inline, indexable references for EffectOp.Images, backed by [InlineArray].
 
 using System.Runtime.CompilerServices;
 

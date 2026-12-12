@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/raster/corner.go & internal/gpu/vulkan/shader.glsl.
 // Matches shader.glsl's SDF rounded rectangles, continuous corners, Evan Wallace
 // box shadows, Oklab/sRGB gradients, stripes, and dashed borders mathematically.
 

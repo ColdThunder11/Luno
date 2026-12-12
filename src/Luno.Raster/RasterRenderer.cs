@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/raster/raster.go.
 // Software CPU renderer drawing a Scene into a premultiplied BGRA RasterImage
 // using the same SDF coverage and shading formulas as shader.glsl.
 

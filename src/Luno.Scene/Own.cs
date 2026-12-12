@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/own.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;
@@ -230,8 +228,7 @@ public partial class Scene
     /// <summary>
     /// height returns how high an atlas w wide is with rects allocated in
     /// their order, or false when they do not fit the highest. One that high
-    /// or higher gives them the same places. It plans into o.shelves, which
-    /// Go reuses through a defer.
+    /// or higher gives them the same places. It uses o.shelves for scratch space.
     /// </summary>
     static (int H, bool Ok) ShelfHeight(List<OwnedRect> rects, int w, Owned o)
     {

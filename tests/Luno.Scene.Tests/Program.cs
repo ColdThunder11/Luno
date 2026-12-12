@@ -1,6 +1,3 @@
-// The ported tests of internal/scene, registered as the Go test names they
-// came from.
-
 using Luno.Scene.Tests;
 using Luno.Testing;
 
@@ -10,19 +7,19 @@ internal static class Program
 {
     private static int Main()
     {
-        // scene_test.go
+        // Scene
         Test.Run("TestPremul", SceneTests.TestPremul);
         Test.Run("TestRectContains", SceneTests.TestRectContains);
         Test.Run("TestHasStopsAndBorder", SceneTests.TestHasStopsAndBorder);
         Test.Run("TestInnerRadii", SceneTests.TestInnerRadii);
         Test.Run("TestCorners", SceneTests.TestCorners);
 
-        // atlas_test.go
+        // Atlas
         Test.Run("TestAtlasZones", AtlasTests.TestAtlasZones);
         Test.Run("TestAtlasPutClearsPadding", AtlasTests.TestAtlasPutClearsPadding);
         Test.Run("TestAtlasRepackAndGrow", AtlasTests.TestAtlasRepackAndGrow);
 
-        // damage_test.go
+        // Damage
         Test.Run("TestDamageOfNestedTransformedClip", DamageTests.TestDamageOfNestedTransformedClip);
         Test.Run("TestDamageOfClipInRoundedCorners", DamageTests.TestDamageOfClipInRoundedCorners);
         Test.Run("TestDamageOfMaskedClip", DamageTests.TestDamageOfMaskedClip);
@@ -33,7 +30,7 @@ internal static class Program
         Test.Run("TestDifferAddBackdrops", DamageTests.TestDifferAddBackdrops);
         Test.Run("TestOutsetEdges", DamageTests.TestOutsetEdges);
 
-        // effect_test.go
+        // Effect
         Test.Run("TestShaderLayoutPack", EffectTests.TestShaderLayoutPack);
         Test.Run("TestEffectOpInstances", EffectTests.TestEffectOpInstances);
         Test.Run("TestBackdropOf", EffectTests.TestBackdropOf);
@@ -43,42 +40,42 @@ internal static class Program
         Test.Run("TestBackdropImageSample", EffectTests.TestBackdropImageSample);
         Test.Run("TestEffectOpSame", EffectTests.TestEffectOpSame);
 
-        // fold_test.go
+        // Fold
         Test.Run("TestFoldTranslations", FoldTests.TestFoldTranslations);
         Test.Run("TestFoldTranslationsConcurrently", FoldTests.TestFoldTranslationsConcurrently);
 
-        // canvas_test.go
+        // Canvas
         Test.Run("TestSceneReset", CanvasTests.TestSceneReset);
         Test.Run("TestNewImages", CanvasTests.TestNewImages);
         Test.Run("TestSceneEachCanvas", CanvasTests.TestSceneEachCanvas);
         Test.Run("TestSceneBackdropOf", CanvasTests.TestSceneBackdropOf);
 
-        // image_test.go
+        // Image
         Test.Run("TestResizeReusesMemoryUnlessMuchSmaller", ImageTests.TestResizeReusesMemoryUnlessMuchSmaller);
 
-        // oklab_test.go
+        // Oklab
         Test.Run("TestOklab", OklabTests.TestOklab);
         Test.Run("TestToLinear", OklabTests.TestToLinear);
 
-        // own_test.go
+        // Own
         Test.Run("TestOwn", OwnTests.TestOwn);
         Test.Run("TestOwnTooLarge", OwnTests.TestOwnTooLarge);
         Test.Run("TestOwnStrayGlyph", OwnTests.TestOwnStrayGlyph);
         Test.Run("TestOwnAgain", OwnTests.TestOwnAgain);
 
-        // reset_test.go
+        // Reset
         Test.Run("TestOpPointers", ResetTests.TestOpPointers);
 
-        // surface_test.go
+        // Surface
         Test.Run("TestYUVToRGB", SurfaceTests.TestYUVToRGB);
         Test.Run("TestSurfaceRGBA", SurfaceTests.TestSurfaceRGBA);
         Test.Run("TestSurfaceHelpers", SurfaceTests.TestSurfaceHelpers);
 
-        // text_test.go
+        // Text
         Test.Run("TestGammaRatios", TextTests.TestGammaRatios);
         Test.Run("TestTextCoverage", TextTests.TestTextCoverage);
 
-        // transform_test.go
+        // Transform
         Test.Run("TestAffineCompositionInverseAndSingular", TransformTests.TestAffineCompositionInverseAndSingular);
         Test.Run("TestAffineShortcutsMatch", TransformTests.TestAffineShortcutsMatch);
         Test.Run("TestMovedClip", TransformTests.TestMovedClip);

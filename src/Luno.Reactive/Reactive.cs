@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/reactive.go.
-//
 // Package reactive is the signal graph under package ui: signals hold
 // state, memos derive values from them, and effects run when what they
 // read changes. It is fine-grained, as Solid and Leptos are: a write runs
@@ -97,8 +95,7 @@ internal interface IComputer
 }
 
 // GNode is what every signal, memo and effect has: as a source, its version
-// and subscribers; as a reader, its dependencies. Go names it node; Node is
-// the boundary's view of one.
+// and subscribers, and as a reader, its dependencies.
 internal sealed class GNode
 {
     public NodeKind Kind;
@@ -162,7 +159,7 @@ internal sealed class Link
 }
 
 // Runtime is the graph's state. There is one, used from the UI's
-// thread. Go names it runtime.
+// thread.
 internal sealed class Runtime
 {
     public GNode? Observer; // the memo or effect running, which reads subscribe
@@ -357,12 +354,11 @@ public static partial class Reactive
     // snapshot elsewhere, reads it only then, which reports no untracked read.
     public static bool Tracking() => Rt.Observer != null;
 
-    // Eq tells whether two values are equal: the BCL's default equality,
-    // which takes Go's == place for its comparable types.
+    // Eq uses the default equality comparer for the value type.
     internal static bool Eq<T>(T? a, T? b) => EqualityComparer<T>.Default.Equals(a, b);
 
     // Begin starts a run of obs: the reads that follow are tracked to it, and
-    // what it makes belongs to it. Go names it begin.
+    // what it makes belongs to it.
     internal static Saved Begin(GNode obs)
     {
         var s = new Saved { Observer = Rt.Observer, Owner = Rt.Owner, OwnerNode = Rt.OwnerNode };
@@ -383,7 +379,7 @@ public static partial class Reactive
     // whether it ran through or stopped short (ok false), as Solid's do: a run
     // that stopped at a read, not ready, failed or panicking, depends on what
     // it read up to there, and on nothing it did not reach. One that stopped
-    // short stays dirty, to run again. Go names it end.
+    // short stays dirty, to run again.
     internal static void End(GNode obs, Saved s, bool ok)
     {
         if (Rt.Out != null) Rt.Out.End(obs, s.Out);
@@ -670,7 +666,7 @@ public static partial class Reactive
     // that keep waking each other.
     internal const int MaxReruns = 10_000;
 
-    // FlushAll is Go's flush: it runs what waits, owners before what they own,
+    // FlushAll runs pending work, owners before what they own,
     // until nothing does. A panic in an effect leaves what still waits
     // queued, for the next flush.
     internal static void FlushAll()
@@ -809,7 +805,7 @@ public static partial class Reactive
         obs.DepsTail = null;
     }
 
-    // KindText returns the name of a kind, as Go's kind.String does.
+    // KindText returns the name of a kind.
     internal static string KindText(NodeKind k) => k switch
     {
         NodeKind.Signal => "signal",

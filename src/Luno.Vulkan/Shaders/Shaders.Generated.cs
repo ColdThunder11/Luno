@@ -7,5 +7,5 @@ namespace Luno.Vulkan.Shaders;
 internal static partial class BuiltinShaders
 {
     /// <summary>SHA-256 of shader.glsl + effect.glsl (LF normalized) the modules were built from.</summary>
-    public const string ShaderSum = "70fde418ddc6601b4dfb303aea5dee6360a83987c0cb66028a403c4490e29605";
+    public const string ShaderSum = "66a002ba9c6dae9937db584114b88383f92ec84a94d879dd1caba5115fa60a73";
 }

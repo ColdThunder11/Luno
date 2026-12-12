@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/reconcile.go.
-
 using System;
 using System.Collections.Generic;
 using static Luno.Reactive.Reactive;
@@ -18,12 +16,9 @@ public static partial class Reactive
     // under the default equality, and the second and later entries of a
     // key, match nothing.
     //
-    // Go derives how to merge an entry from its type by reflection; C#
-    // states it: equal tells whether an entry kept its value (Go's == where
-    // it compares, else deep equality), and copy, for entries that keep
-    // their identity as references (Go's pointers), takes the new value's
-    // contents into the kept one. A null copy matches plain values, whose
-    // entry is replaced where it differs.
+    // The equal callback detects unchanged entries. For reference types, copy
+    // updates an existing entry in place to preserve its identity. Without a
+    // copy callback, changed entries are replaced.
     public static void Reconcile<E, K>(ref E[] dst, ReadOnlySpan<E> src, Func<E, K> key,
         Func<E, E, bool> equal, Action<E, E>? copy) where K : notnull
     {
@@ -93,8 +88,7 @@ public static partial class Reactive
 
     // Merge returns how Reconcile gives an entry, o, a new value, n: the
     // entry, and whether it kept its value. A reference stays o, and takes
-    // what n refers to where that differs. Go derives it by reflection as
-    // mergeFunc; here equal and copy say it.
+    // what n refers to where that differs.
     internal static (bool Kept, E Entry) Merge<E>(E o, E n, Func<E, E, bool> equal, Action<E, E>? copy)
     {
         if (copy == null)

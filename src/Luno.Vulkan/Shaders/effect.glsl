@@ -4,11 +4,6 @@
 // "// effect", draws its instances with it. Effects blend premultiplied
 // colors over the target, never with a second color: an effect's fragment
 // shader is the same whether the device blends two sources or not.
-//
-// The Effect struct and the helpers are gl's (internal/gpu/gl/effect.glsl),
-// so that an effect's GLSL compiles for both renderers, and the shaders of
-// package ui/shader, which splice their code into ShaderEffectStub, find
-// what they read where they read it with OpenGL.
 
 layout(set = 0, binding = 3) uniform sampler2D uBackdrop;
 

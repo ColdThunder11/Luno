@@ -1,9 +1,8 @@
-// The integer point and rectangle Go's image package provides, as the
-// scene's damage rectangles, atlas rectangles and backdrop areas use them.
+// Integer coordinates for damage regions, atlas allocations and backdrop areas.
 
 namespace Luno.Core;
 
-/// <summary>Go's image.Point.</summary>
+/// <summary>A point with integer coordinates.</summary>
 public struct IntPoint : IEquatable<IntPoint>
 {
     public int X;
@@ -11,7 +10,7 @@ public struct IntPoint : IEquatable<IntPoint>
 
     public IntPoint(int x, int y) { X = x; Y = y; }
 
-    /// <summary>Go's image.Pt.</summary>
+    /// <summary>Creates a point at the given coordinates.</summary>
     public static IntPoint Pt(int x, int y) => new IntPoint(x, y);
 
     public bool Equals(IntPoint o) => X == o.X && Y == o.Y;
@@ -22,8 +21,7 @@ public struct IntPoint : IEquatable<IntPoint>
     public static bool operator !=(IntPoint a, IntPoint b) => !a.Equals(b);
 }
 
-/// <summary>Go's image.Rectangle, with the same methods and the same empty
-/// and canonicalization rules.</summary>
+/// <summary>An integer rectangle with exclusive maximum coordinates.</summary>
 public struct IntRect : IEquatable<IntRect>
 {
     public IntPoint Min;
@@ -31,7 +29,7 @@ public struct IntRect : IEquatable<IntRect>
 
     public IntRect(IntPoint min, IntPoint max) { Min = min; Max = max; }
 
-    /// <summary>Go's image.Rect, swapping reversed corners.</summary>
+    /// <summary>Creates a rectangle, swapping reversed corners.</summary>
     public static IntRect Rect(int x0, int y0, int x1, int y1)
     {
         if (x0 > x1) { (x0, x1) = (x1, x0); }
@@ -92,15 +90,14 @@ public struct IntRect : IEquatable<IntRect>
     public static bool operator !=(IntRect a, IntRect b) => !a.Equals(b);
 }
 
-/// <summary>Go's *image.RGBA, as far as the scene package uses it: rows of
-/// Stride premultiplied RGBA bytes over Rect.</summary>
+/// <summary>Premultiplied RGBA pixels over Rect, with Stride bytes per row.</summary>
 public sealed class Rgba
 {
     public byte[] Pix = [];
     public int Stride;
     public IntRect Rect;
 
-    /// <summary>Go's image.NewRGBA.</summary>
+    /// <summary>Allocates a bitmap for the given rectangle.</summary>
     public static Rgba New(IntRect r)
     {
         int w = r.Dx(), h = r.Dy();

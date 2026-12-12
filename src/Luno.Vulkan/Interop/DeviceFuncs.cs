@@ -1,4 +1,4 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/vk.go. Vulkan takes no floats
+// Vulkan takes no floats
 // by value in the functions called here: they go in structs.
 
 namespace Luno.Vulkan.Interop;

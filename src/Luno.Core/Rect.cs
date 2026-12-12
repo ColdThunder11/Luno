@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/scene.go.
-
 namespace Luno.Core;
 
 /// <summary>

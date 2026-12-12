@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/image_test.go.
-
 using Luno.Scene;
 using Luno.Testing;
 using static Luno.Scene.Scene;

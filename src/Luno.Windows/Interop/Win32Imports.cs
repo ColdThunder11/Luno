@@ -1,6 +1,6 @@
-// Ported from MyGo (MIT), internal/windows/win32.go. Win32 is called through
-// source-generated imports, without a binding library, and the system's own
-// libraries load from the system directory (Luno.Core.SystemDlls).
+// Win32 is called through source-generated imports, without a binding library,
+// and the system's own libraries load from the system directory
+// (Luno.Core.SystemDlls).
 
 using System;
 using System.Runtime.InteropServices;

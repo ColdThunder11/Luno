@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/set.go.
-
 using System;
 using System.Collections.Generic;
 using static Luno.Reactive.Reactive;
@@ -13,8 +11,7 @@ namespace Luno.Reactive;
 // user chooses several rows, or the items of a tree that are open.
 public sealed class Set<K> where K : notnull
 {
-    // KeySet is the keys in the set: Go names the field keys, which the
-    // Keys method here takes.
+    // KeySet contains the current keys.
     internal readonly HashSet<K> KeySet;
     internal readonly Dictionary<K, Signal<bool>> Entries;
     // All changes whenever the set does, for Len and Keys.
@@ -24,8 +21,7 @@ public sealed class Set<K> where K : notnull
     {
         KeySet = new HashSet<K>(keys.Length);
         Entries = [];
-        // Go holds a Signal[struct{}] whose value is never set; the value
-        // here is never read either.
+        // Readers subscribe to changes without reading the signal's value.
         All = new Signal<byte>(new GNode(NodeKind.Signal), 0, null);
         foreach (var k in keys) KeySet.Add(k);
     }
@@ -74,8 +70,7 @@ public sealed class Set<K> where K : notnull
     }
 
     // Put puts k in the set, or takes it out, and reports whether that
-    // changed the set. Go names it Set, which C# cannot: the method would
-    // carry the type's name.
+    // changed the set.
     public bool Put(K k, bool inSet)
     {
         if (InOwned()) CheckWrite(All.N);

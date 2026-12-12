@@ -1,6 +1,5 @@
-// Ported from MyGo (MIT), internal/windows/app.go: the Windows backend. A
-// window procedure handles the windows of every class; the windows are found
-// by their HWND.
+// The Windows backend. A window procedure handles the windows of every class;
+// the windows are found by their HWND.
 
 using System;
 using System.Collections.Generic;

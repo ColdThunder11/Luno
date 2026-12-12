@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/windows/win32.go: the messages, styles
-// and structures of Win32 that the backend uses.
+// The messages, styles and structures of Win32 that the backend uses.
 
 using System;
 using System.Runtime.InteropServices;

@@ -1,7 +1,7 @@
-// Ported from MyGo (MIT), internal/gpu/vulkan/layout_test.go. The sizes and
-// offsets wanted here are what a C compiler makes of Vulkan's headers on x64:
-// MSVC against the Vulkan SDK's (tools/verify/vklayout.bat), and for the Xlib
-// surface gcc against Vulkan-Headers (tools/verify/vklayout.sh).
+// The sizes and offsets wanted here are what a C compiler makes of Vulkan's
+// headers on x64: MSVC against the Vulkan SDK's (tools/verify/vklayout.bat),
+// and for the Xlib surface gcc against Vulkan-Headers
+// (tools/verify/vklayout.sh).
 
 using System.Runtime.InteropServices;
 using Luno.Testing;

@@ -1,14 +1,10 @@
-// Ported from MyGo (MIT), internal/scene/fold.go.
-
 using System.Collections.Generic;
 
 namespace Luno.Scene;
 
 public partial class Scene
 {
-    /// <summary>FoldTranslations' flag. Go keeps an atomic pointer to the
-    /// fold function; the port folds that indirection into this volatile
-    /// flag, which behaves the same: Fold is a no-op until it is set.</summary>
+    /// <summary>Fold does nothing until this volatile flag is set.</summary>
     internal static volatile bool _foldEnabled;
 }
 

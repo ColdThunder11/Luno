@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/windows/win32.go: conversions between
-// DIPs, the unit of the public API, and pixels.
+// Conversions between DIPs, the unit of the public API, and pixels.
 
 using Luno.Windows.Interop;
 

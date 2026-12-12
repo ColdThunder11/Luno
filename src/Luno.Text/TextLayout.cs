@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/text/layout.go, caret.go & edit.go.
 // Laid-out lines with caret positioning, hit testing, selection rectangles,
 // and grapheme/word cursor navigation.
 

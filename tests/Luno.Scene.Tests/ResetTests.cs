@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/reset_test.go.
-
 using Luno.Scene;
 using Luno.Testing;
 
@@ -10,8 +8,7 @@ internal static class ResetTests
     /// <summary>
     /// TestOpPointers checks that an op's one pointer is its Image, which
     /// Reset lets go of: a field holding another needs letting go of there.
-    /// Go walks the type with reflect; the port lists Op's fields by hand,
-    /// since the port may not reflect.
+    /// Check fields explicitly to keep this test reflection-free.
     /// </summary>
     public static void TestOpPointers()
     {
@@ -31,9 +28,7 @@ internal static class ResetTests
         var s = new Scene();
         s.Ops.Add(new Op { Image = new Image() });
         s.Ops.Add(new Op());
-        // Go inspects the ops after Reset through s.Ops[:2], the storage the
-        // slice keeps; the port's list is emptied, which lets go of the ops
-        // and their images all the same.
+        // Clearing the list releases references to the operations and their images.
         s.Reset(1, 1, default);
         Assert.True(s.Ops.Count == 0, "Reset kept the ops");
     }

@@ -1,6 +1,5 @@
 // Easing curves, damped spring physics (with mid-flight velocity preservation),
 // and Oklab perceptual color interpolation for Luno.Ui animations.
-// Inspired by MyGo (MIT), ui/animated.go & internal/motion.
 
 using System;
 using System.Numerics;

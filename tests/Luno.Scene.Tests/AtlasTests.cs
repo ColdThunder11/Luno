@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/atlas_test.go.
-
 using System.Collections.Generic;
 using Luno.Core;
 using Luno.Scene;

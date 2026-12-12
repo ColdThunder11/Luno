@@ -1,5 +1,4 @@
-// Ported from MyGo (MIT), internal/platform/platform.go: the contract
-// between the app and a native backend.
+// The contract between the app and a native backend.
 
 namespace Luno.Platform;
 

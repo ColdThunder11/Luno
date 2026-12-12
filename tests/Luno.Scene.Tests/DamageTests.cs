@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/damage_test.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;

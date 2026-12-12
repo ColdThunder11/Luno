@@ -1,15 +1,10 @@
-// Ported from MyGo (MIT), internal/scene/scene.go.
-//
 // Package scene is the display list the ui package paints a frame into and
 // the renderers draw: rounded rectangles with borders and gradients, box
 // shadows, glyphs from a shared atlas, images, effects and clips, in paint
 // order.
 // Geometry is in device pixels with the origin at the top-left corner.
 //
-// The package-level functions of Go's package scene are the static members
-// of the Scene class here, so Go's scene.Uniform reads Scene.Uniform. Go's
-// [4]float32 color and radii quadruples are System.Numerics.Vector4, and
-// the scene's lists are List<T>, appended into and cleared per frame.
+// Colors and corner radii use Vector4. The display lists are reused each frame.
 
 
 using System.Collections.Generic;
@@ -405,8 +400,7 @@ public struct KeptRun : IEquatable<KeptRun>
 }
 
 /// <summary>
-/// Scene is a frame's display list. Go's package-level functions are its
-/// static members: Go's scene.Uniform reads Scene.Uniform.
+/// Scene is a frame's display list.
 /// </summary>
 public partial class Scene
 {
@@ -643,10 +637,7 @@ public partial class Scene
     }
 
     /// <summary>
-    /// NewImage converts img to a premultiplied RGBA bitmap. Go takes any
-    /// image.Image here; the port takes premultiplied RGBA rows, whose
-    /// conversion from other formats is the caller's pixel loop (see
-    /// Luno.Core.Rgba).
+    /// NewImage expects premultiplied RGBA rows. Callers convert other formats first.
     /// </summary>
     public static Image NewImage(Rgba img)
     {
@@ -815,8 +806,7 @@ public partial class Scene
     }
 
     /// <summary>
-    /// CopyTo copies s's fields into dst, as Go copies a scene by value
-    /// (the TranslationFolder's frame to frame copy).
+    /// CopyTo copies the scene's fields into dst for use by TranslationFolder.
     /// </summary>
     internal void CopyTo(Scene dst)
     {
@@ -853,7 +843,7 @@ public class Image
     internal readonly ulong _id;
     internal ulong _version;
 
-    /// <summary>An image without an id of its own, as Go's &amp;Image{}.</summary>
+    /// <summary>An image without an id of its own.</summary>
     public Image() { }
 
     internal Image(ulong id) { _id = id; }
@@ -879,8 +869,7 @@ public class Image
     /// <summary>
     /// Transient marks a canvas drawn anew in every frame that shows it,
     /// as an element's effect layer: renderers free its texture once
-    /// frames stop drawing it, rather than once it is collected, which
-    /// the little memory it takes of Go's heap may put off for minutes.
+    /// frames stop drawing it, without waiting for garbage collection.
     /// </summary>
     public bool Transient;
 

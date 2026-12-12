@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/transform.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;
@@ -56,7 +54,6 @@ public struct ClipShape : IEquatable<ClipShape>
     public override int GetHashCode() => HashCode.Combine(Rect, Radii, Transform, Paint, MaskSrc, MaskVersion);
 }
 
-// The package-level functions of transform.go, as statics on Scene.
 
 public partial class Scene
 {
@@ -256,7 +253,6 @@ public partial class Scene
     }
 }
 
-// moveGradient is a method on Op in Go.
 
 public partial struct Op
 {
@@ -477,8 +473,8 @@ public partial struct Affine : IEquatable<Affine>
         {
             // Without rotation, skew or perspective: as from the corners, but
             // for the signs of zeros, rounding the products as Point does
-            // (float32 keeps them from fusing with the sums). Go swaps both
-            // ends from the old values; the port does the same.
+            // (float32 keeps them from fusing with the sums). Compute both ends
+            // from their original values.
             float x0 = A * r.X + X;
             float x1 = A * (r.X + r.W) + X;
             float y0 = D * r.Y + Y;
@@ -518,8 +514,7 @@ public partial struct Affine : IEquatable<Affine>
     /// <summary>Pixels expresses a DIP transform in device pixels.</summary>
     public readonly Affine Pixels(float scale)
     {
-        // Go's value receiver copies; a non-readonly struct method would
-        // scale the caller's map in place.
+        // Work on a copy to avoid scaling the caller's map in place.
         Affine m = this;
         if (m.Set)
         {

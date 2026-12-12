@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/outside_test.go.
-
 using System;
 using System.Collections.Generic;
 using Luno.Testing;
@@ -20,7 +18,7 @@ internal static class OutsideTests
 
     // UseOutside sets an outside value for the test, read with Read, and
     // returns the function telling of its changes and the owners of the
-    // bodies that read it. Go names it useOutside.
+    // bodies that read it.
     private static (Func<string> Read, Action Change, List<Owner> Bodies) UseOutside()
     {
         var reads = new AtomicU64();
@@ -75,7 +73,7 @@ internal static class OutsideTests
         NewEffect(() =>
         {
             untracked++;
-            Untrack((Func<string>)read); // Go: Untrack(func() string { return read() })
+            Untrack((Func<string>)read);
         });
         Owner body = null!;
         NewEffect(() =>

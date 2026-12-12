@@ -1,5 +1,5 @@
 // End-to-end CPU (Luno.Raster) vs GPU (Luno.Vulkan) pixel-by-pixel comparison
-// using MyGo's exact tolerance from docs/PLAN.md:
+// with the following pixel tolerances:
 //   - at most 1 in 200 pixels (0.5%) may differ by > 2/255 in any channel
 //   - no pixel may differ by > 24/255 in any channel
 

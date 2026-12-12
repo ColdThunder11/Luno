@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/gpu/vulkan/gen.go.
 // Compiles Luno.Vulkan's GLSL 4.50 shaders to SPIR-V ahead of time using
 // glslangValidator (from Vulkan SDK), writing compact binary .spv / .delta
 // artifacts plus Shaders.Generated.cs so regular builds and NativeAOT apps

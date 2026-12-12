@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/gpu/gpu.go.
 // Scissor rectangles, shader specialization classes, and draw batches.
 
 namespace Luno.Gpu;

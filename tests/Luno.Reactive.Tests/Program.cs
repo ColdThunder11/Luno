@@ -1,7 +1,3 @@
-// The tests of Luno.Reactive, ported from MyGo (MIT),
-// internal/reactive: one file per Go test file, each registering its
-// tests with Test.Run under the Go test names.
-
 using Luno.Testing;
 
 namespace Luno.Reactive.Tests;

@@ -1,29 +1,24 @@
-// Ported from MyGo (MIT), internal/reactive/store.go.
-
 using System;
 using System.Collections.Generic;
 using static Luno.Reactive.Reactive;
 
 namespace Luno.Reactive;
 
-// StoreRef is where a value is now: what Go passes as func() *T. A part
-// not there may return a reference to a zero value, whose writes are
-// lost, as Go's nil at does.
+// StoreRef locates the current value. Writes to a missing part's
+// temporary default value are discarded.
 public interface IStoreRef<T>
 {
     // Ref returns where the value is.
     ref T Ref();
 }
 
-// StoreUpdate edits a store's value in place as a draft: Go's fn
-// func(v *T).
+// StoreUpdate edits a store's draft in place.
 public delegate void StoreUpdate<T>(ref T v);
 
-// StorePart finds a part of a store's value: Go's fn func(v *T) *E,
-// which returns where the part is; it must only find it.
+// StorePart locates a part of the value without modifying it.
 public delegate ref E StorePart<T, E>(ref T v);
 
-// StoreFlags says what a store's node holds. Go names it storeFlags.
+// StoreFlags says what a store's node holds.
 [Flags]
 internal enum StoreFlags : byte
 {
@@ -37,10 +32,7 @@ internal enum StoreFlags : byte
     Told = 1 << 2,
 }
 
-// StoreKid is a node under another, diffed as an Update reaches it: a
-// Field, or ui.ForStore's rows over a store of a slice. Go names it
-// storeKid. Its span of addresses is dropped: C# has no addresses, and
-// the parts that hold nothing shared are diffed with the rest.
+// StoreKid is a child node checked for changes during an update.
 internal interface IStoreKid
 {
     // Diff compares the part with what it last told, tells its readers
@@ -56,19 +48,15 @@ internal interface IStoreKid
     void SetSlot(int i);
 }
 
-// StoreParent is what a node tells when its own Update changed it. Go
-// names it storeParent, and passes lo and hi, where the part is, which
-// the dropped spans take with them.
+// StoreParent receives changes made by a child node's own Update.
 internal interface IStoreParent
 {
     void Touched(IStoreKid from, bool deep);
 }
 
-// StoreKind is how a store tells that a value of a type changed. Go
-// derives it from the type by reflection (KindOf); C# states it: Flat
-// for a value compared whole, Pointer for a reference whose value is
-// compared (Go's pointer to a flat type), and Deep for what every
-// reaching Update may change.
+// StoreKind selects how changes are detected. Flat compares whole values,
+// Pointer compares references and their contents, and Deep treats each
+// update as a potential change.
 public sealed class StoreKind<T>
 {
     // Flat says the whole value is compared, with Equal: it holds nothing
@@ -77,9 +65,7 @@ public sealed class StoreKind<T>
     // Equal compares whole values; null for a deep kind, which every
     // Update that reaches it may have changed.
     public Func<T?, T?, bool>? Equal;
-    // PointeeEqual and PointeeClone, for a reference whose value is
-    // compared (Go's pointer to a flat type), compare the value pointed
-    // to and snapshot it; null otherwise.
+    // PointeeEqual and PointeeClone compare and snapshot the referenced value.
     public Func<T?, T?, bool>? PointeeEqual;
     public Func<T, T>? PointeeClone;
 
@@ -87,12 +73,10 @@ public sealed class StoreKind<T>
     private static StoreKind<T>? _deep;
 
     // IsDeep says the value holds what may change without Equal seeing
-    // it: every Update reaching it may have changed it. Go names it deep.
+    // it: every Update reaching it may have changed it.
     public bool IsDeep() => !Flat && PointeeEqual == null;
 
-    // FlatKind returns the kind of a value compared whole: Go's flat
-    // types, whose == compares the value. Go names the factory kindOf and
-    // the field flat; C# cannot have both Flat here.
+    // FlatKind compares values as a whole.
     public static StoreKind<T> FlatKind() =>
         _flat ??= new StoreKind<T>
         {
@@ -100,11 +84,7 @@ public sealed class StoreKind<T>
             Equal = static (a, b) => EqualityComparer<T>.Default.Equals(a, b),
         };
 
-    // FlatKind returns the kind of a class compared whole whose instances
-    // are edited in place: Go's flat struct, which a C# class takes the
-    // place of where a part is found through it. The snapshot is a copy,
-    // as Go's value snap is, or an edit in place would change what was
-    // told with it.
+    // Clone mutable instances so later edits cannot change the stored snapshot.
     public static StoreKind<T> FlatKind(Func<T, T> clone) =>
         new()
         {
@@ -113,9 +93,7 @@ public sealed class StoreKind<T>
             PointeeClone = clone,
         };
 
-    // Pointer returns the kind of a reference whose value is compared:
-    // Go's pointer to a flat type. The reference is compared first, and
-    // what it points to then.
+    // Pointer compares the reference first, then the value it points to.
     // Pointer is for a reference type: the reference itself is compared
     // first, then what it points to.
     public static StoreKind<T> Pointer(Func<T?, T?, bool> pointeeEqual, Func<T, T> pointeeClone) =>
@@ -141,7 +119,7 @@ public sealed class StoreKind<T>
 // unchanged wakes nothing, however many read it. Views are never diffed:
 // the data is.
 //
-// Go has no proxies to see which field a read touches, so the nodes are
+// Readers explicitly identify which fields they use. Nodes represent
 // the parts readers name, and Select derives a value from one with a memo
 // whose equality cuts off the rest. How a node tells that its part
 // changed depends on its type (see StoreKind): by equality for values that hold
@@ -203,8 +181,7 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
     // and then wakes the readers of the parts that changed, once, as a
     // handler's writes do. Writes belong in handlers and in a watch's apply,
     // as a signal's; one in a view's body, a memo or an effect is reported.
-    // An Update of a row whose row went does nothing. The batch runs in
-    // place, as the closure Go's Batch call would hold nothing else.
+    // Updating a removed row does nothing.
     public void Update(StoreUpdate<T> fn)
     {
         if (InOwned()) CheckWrite(N);
@@ -268,14 +245,14 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
         }, equal);
 
     // Ptr returns where the value is now. A part not there, a reference a
-    // Field found missing, reads as the zero value. Go names it ptr.
+    // Field found missing, reads as the zero value.
     internal ref T Ptr()
     {
         if (At == null) return ref Value;
         return ref At.Ref();
     }
 
-    // Bump wakes the node's readers. Go names it bump.
+    // Bump wakes the node's readers.
     internal void Bump()
     {
         N.Version++;
@@ -286,10 +263,10 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
         }
     }
 
-    // Remember records the value as told. Go names it remember.
+    // Remember records the value as told.
     internal void Remember() => RememberAt(ref Ptr());
 
-    // RememberAt records the value at p, as told. Go names it rememberAt.
+    // RememberAt records the value at p, as told.
     internal void RememberAt(ref T p)
     {
         if (Kind.IsDeep()) return;
@@ -307,11 +284,10 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
     }
 
     // Differs reports whether the value differs from what was told last.
-    // Go names it differs.
     internal bool Differs() => DiffersAt(ref Ptr());
 
     // DiffersAt reports whether the value at p differs from what was told
-    // last. Go names it differsAt.
+    // last.
     internal bool DiffersAt(ref T p)
     {
         if (Kind.IsDeep() || (Flags & StoreFlags.Told) == 0) return true;
@@ -323,9 +299,7 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
         return !Kind.PointeeEqual(p, Buf);
     }
 
-    // CloneElem snapshots what p, a reference, points to. Go names it
-    // copyElem, and copies into a reused buffer; here a snapshot is taken,
-    // as updates reach it only when what was told changed.
+    // CloneElem snapshots the value referenced by p.
     internal void CloneElem(ref T p)
     {
         if (p is null) return;
@@ -347,7 +321,7 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
         return true;
     }
 
-    // DiffKids diffs the kids. Go names it diffKids.
+    // DiffKids diffs the kids.
     internal void DiffKids()
     {
         for (int i = 0; i < Kids.Count; i++)
@@ -371,10 +345,8 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
 
     // Touched is told that from, a kid, changed with an Update of its own:
     // the kids it may have changed too are diffed, and the node tells its
-    // readers and its parent in turn. Go passes lo and hi, where from is;
-    // with the spans gone, the siblings that reach outside themselves and
-    // the rest alike are diffed, and a part whose value did not change
-    // wakes nothing all the same.
+    // readers and its parent in turn. Siblings are checked as well, but
+    // unchanged values do not wake readers.
     void IStoreParent.Touched(IStoreKid from, bool deep)
     {
         for (int i = 0; i < Kids.Count; i++)
@@ -392,15 +364,14 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
         if (Parent != null) Parent.Touched(this, deep);
     }
 
-    // AddKid adds k to the kids. Go names it addKid.
+    // AddKid adds k to the kids.
     internal void AddKid(IStoreKid k)
     {
         k.SetSlot(Kids.Count);
         Kids.Add(k);
     }
 
-    // RemoveKid takes k out of the kids, putting the last in its place. Go
-    // names it removeKid.
+    // RemoveKid removes k by moving the last child into its place.
     internal void RemoveKid(IStoreKid k)
     {
         int i = k.SlotOf(), last = Kids.Count - 1;
@@ -417,17 +388,13 @@ public sealed class Store<T> : IReader<T>, IStoreKid, IStoreParent
     void IStoreKid.SetSlot(int i) => Slot = i;
 }
 
-// FieldAt is where a part found by a StorePart is: what Field keeps as
-// At. Go holds it as a closure; here it is a class, as delegates cannot
-// return by reference.
+// FieldAt stores the location of a part selected by StorePart.
 internal sealed class FieldAt<T, E>(Store<T> parent, StorePart<T, E> fn) : IStoreRef<E>
 {
     public ref E Ref() => ref fn(ref parent.Ptr());
 }
 
-// StoreView is what ui.ForStore registers on a store of a slice to keep its
-// rows: an Update reaching the slice diffs it. Go's Span, where the
-// slice's elements are, is dropped with the spans.
+// StoreView tracks rows and compares them when the collection changes.
 public interface IStoreView
 {
     // Diff diffs the rows against the slice now, and reports whether
@@ -475,9 +442,7 @@ public static partial class Reactive
     // out, and nothing was told. ui sets it in development builds and Tester.
     public static Action? StoreWrittenOutside;
 
-    // NewStore returns a store holding v. Go derives the kind from T by
-    // reflection; C# takes it: Flat for values compared whole, Pointer for a
-    // reference whose value is compared, Deep for the rest.
+    // NewStore holds v and uses the supplied kind to detect changes.
     public static Store<T> NewStore<T>(T v, StoreKind<T> kind)
     {
         var s = new Store<T>(v, kind);
@@ -519,7 +484,7 @@ public static partial class Reactive
     }
 
     // Settle runs what writes outside a batch, a flush or a computation woke,
-    // as a signal's Set does. Go names it settle.
+    // as a signal's Set does.
     internal static void Settle()
     {
         if (Rt.Batch == 0 && Rt.Computing == 0 && !Rt.Flushing) FlushAll();

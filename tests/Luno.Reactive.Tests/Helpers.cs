@@ -1,5 +1,5 @@
-// Ported from MyGo (MIT), internal/reactive: the helpers the test files
-// share, and the test-local types the store's tests use.
+// The helpers the test files share, and the test-local types the store's tests
+// use.
 
 using System;
 using System.Collections.Generic;
@@ -13,10 +13,7 @@ internal static class Helpers
     private static readonly List<Owner> Roots = [];
     private static readonly List<Action> Cleanups = [];
 
-    // Run runs a test body under Test.Run, and disposes the owners made
-    // under Root and runs the cleanups made under Cleanup when it ends, as
-    // Go's t.Cleanup does. It is named Run, not Register, so that the test
-    // classes' Register methods may call it unqualified.
+    // Run disposes root owners and invokes registered cleanups at the end of each test.
     internal static void Run(string name, Action body) =>
         Test.Run(name, () =>
         {
@@ -40,7 +37,7 @@ internal static class Helpers
         return o;
     }
 
-    // Cleanup runs fn when the test ends: Go's t.Cleanup.
+    // Cleanup runs fn when the test ends.
     internal static void Cleanup(Action fn) => Cleanups.Add(fn);
 
     private static void Finish()
@@ -51,8 +48,7 @@ internal static class Helpers
         Roots.Clear();
     }
 
-    // Follow counts the runs of effects reading what it is given. Go names
-    // it follow.
+    // Follow counts effect runs for the supplied reader.
     internal static void Follow<T>(Action bump, Func<T> read) =>
         NewEffect(() =>
         {
@@ -61,8 +57,7 @@ internal static class Helpers
         });
 
     // AllocBytesPerRun returns how many bytes one run of body allocates,
-    // after one warm-up run: Go's testing.AllocsPerRun, in bytes instead
-    // of allocations.
+    // after one warm-up run.
     internal static long AllocBytesPerRun(int runs, Action body)
     {
         body();
@@ -87,8 +82,7 @@ internal static class Helpers
         }
     }
 
-    // Subscribers counts the readers of n. Go names it subscribers, in
-    // robust_test.go.
+    // Subscribers counts the readers of n.
     internal static int Subscribers(GNode n)
     {
         int c = 0;
@@ -96,12 +90,10 @@ internal static class Helpers
         return c;
     }
 
-    // LinksOf counts the readers of n. Go names it linksOf, in
-    // reactive_test.go.
+    // LinksOf counts the readers of n.
     internal static int LinksOf(GNode n) => Subscribers(n);
 
-    // DepsOf counts the sources n read. Go names it depsOf, in
-    // states_test.go.
+    // DepsOf counts the sources read by n.
     internal static int DepsOf(GNode n)
     {
         int c = 0;
@@ -110,8 +102,7 @@ internal static class Helpers
     }
 }
 
-// Boundary records what an owner's boundary is told. Go declares it in
-// async_test.go, and the states, recovery and features tests share it.
+// Records notifications sent to an owner's boundary.
 internal sealed class BoundaryRecorder
 {
     internal readonly List<object?> Fails = [];
@@ -129,12 +120,8 @@ internal sealed class BoundaryRecorder
         });
 }
 
-// The types the store's tests hold: Go declares them in store_test.go,
-// where their fields are compared whole (==) or pointed to. Record is a
-// record of a list, whose identity a Reconcile keeps; the settings are
-// compared whole.
+// Reconcile preserves each list item's identity. Settings are compared by value.
 
-// StoreTodo is Go's storeTodo, a record of a list.
 internal sealed class StoreTodo
 {
     public int Id;
@@ -148,14 +135,11 @@ internal sealed class StoreTodo
 
     public override int GetHashCode() => HashCode.Combine(Id, Title, Done);
 
-    // Clone returns a copy of the record, for a store of it to snapshot
-    // what was told: Go's storeTodo is a value, whose snap is a copy.
+    // Clone produces an independent snapshot for change detection.
     public StoreTodo Clone() => new() { Id = Id, Title = Title, Done = Done };
 }
 
-// StoreSettings is Go's storeSettings, a value compared whole: a C#
-// struct, so that a store's snapshot of it is a copy, as Go's is, and an
-// edit in place in a draft changes what was told.
+// Each snapshot copies the settings so a draft can be edited independently.
 internal struct StoreSettings : IEquatable<StoreSettings>
 {
     public string Theme;
@@ -174,7 +158,7 @@ internal struct StoreSettings : IEquatable<StoreSettings>
     public override int GetHashCode() => HashCode.Combine(Theme, Size);
 }
 
-// StoreModel is Go's storeModel, the root the fields are parts of.
+// StoreModel is the root of the test store.
 internal sealed class StoreModel
 {
     public string Name = "";

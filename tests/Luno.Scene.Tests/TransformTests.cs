@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/transform_test.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;
@@ -336,8 +334,7 @@ internal static class TransformTests
         ClipShape same = baseClip;
         same.Stops = new ListSlice<Stop>(new List<Stop>(baseClip.Stops.List!), baseClip.Stops.Start, baseClip.Stops.Count);
         Assert.True(baseClip.Same(in same), "the same clip is not the same");
-        // Each field apart makes it another. Go mutates &c through a pointer;
-        // the port's mutators return the changed copy.
+        // Each mutator returns a copy with one field changed.
         (string name, Func<ClipShape, ClipShape> mutate)[] mutations =
         [
             ("rect", static (ClipShape c) => { c.Rect.X++; return c; }),

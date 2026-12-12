@@ -1,5 +1,4 @@
 // Hand-written DirectWrite COM interop (zero third-party libraries, NativeAOT compatible).
-// Ported in spirit from MyGo (MIT), internal/text/dwrite_windows.go.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

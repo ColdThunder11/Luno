@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/watch.go.
-
 using System;
 using static Luno.Reactive.Reactive;
 
@@ -37,15 +35,13 @@ public sealed class Watch<T> : IComputer
         Compute = compute;
         Apply = apply;
         Equal = equal;
-        // Go wraps the watch in watchComputer, whose compute calls
-        // computeNode; here the watch computes itself.
+        // The watch computes its own value.
         N.Self = this;
     }
 
     bool IComputer.Compute() => ComputeNode();
 
-    // ComputeNode is compute, which the node's Self calls. Go names it
-    // computeNode.
+    // The node invokes ComputeNode through Self.
     internal bool ComputeNode()
     {
         try
@@ -105,7 +101,7 @@ public sealed class Watch<T> : IComputer
         }
     }
 
-    // Read computes, tracked. Go names it read.
+    // Read computes, tracked.
     private T Read()
     {
         var s = Begin(N);

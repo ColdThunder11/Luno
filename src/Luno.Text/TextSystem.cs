@@ -1,4 +1,3 @@
-// Ported in spirit from MyGo (MIT), internal/text/layout.go & raster.go.
 // Coordinates text layout, glyph rasterization into Scene atlases, and painting
 // glyphs into a Scene.
 

@@ -1,13 +1,8 @@
-// Ported from MyGo (MIT), internal/gpu/metal/shader.metal.
-// The one shader of the Metal renderer, as shader.hlsl is the Direct3D
-// one: every scene op is an instanced quad, and the fragment shader
-// computes the coverage of rounded rectangles, borders, gradients, stripes
-// and shadows from signed distances, as the CPU renderer (internal/raster)
-// does. Colors are straight (not premultiplied) and blending happens in
-// sRGB space, as in browsers, with a second color for the source's alpha
-// of each channel, which subpixel glyphs need. go generate compiles it
-// into shaderlib.go. The libraries of effects (scene.Effect) take its
-// start, with EFFECT defined, before effect.metal.
+// Luno compiles this embedded Metal source at runtime. Each scene operation
+// draws an instanced quad. The fragment shader computes coverage from signed
+// distances for rounded rectangles, borders, gradients, stripes and shadows.
+// Colors use straight alpha and blend in sRGB. A second output supplies
+// per-channel alpha for subpixel glyphs.
 
 #include <metal_stdlib>
 using namespace metal;
@@ -39,7 +34,7 @@ constant bool kImage = is_function_constant_defined(kImage_) ? kImage_ : true;
 // kGeneral: the function takes more than the plain fill's path.
 constant bool kGeneral = kTransformed || kFill || kShadow || kGlyph || kSubpixel || kImage;
 
-// One instance per op, as internal/gpu builds them.
+// One instance per op, built by Luno.Gpu.
 struct Inst {
 	float4 rect;      // x, y, width, height in pixels
 	float4 radii;     // top-left, top-right, bottom-right, bottom-left
@@ -123,8 +118,7 @@ float sdRoundRect(float2 p, float4 rect, float4 radii) {
 
 float coverage(float d) { return saturate(0.5f - d); }
 
-// Continuous corners are Core Animation's, as internal/raster/corner.go
-// explains: a corner of radius r whose curve leaves the edges e from it,
+// Continuous corners follow Core Animation. A corner of radius r whose curve leaves the edges e from it,
 // blended toward a quarter circle by cx along its horizontal edge and cy
 // along its vertical one, its curve's box ending at eff as clamped.
 constant float contExtent = 1.528665f;
@@ -521,7 +515,7 @@ float3 fromOklab(float3 lab) {
 // stopsAt returns the color at t of the gradient whose stops stops holds
 // from first, n of them (gpu.Builder.Stops): the first stop's before it,
 // the last's after it, and between two the colors of both mixed,
-// premultiplied, in sRGB, or in Oklab, as internal/raster's stopsAt.
+// premultiplied, in sRGB, or in Oklab, as Luno.Raster's stopsAt.
 float4 stopsAt(texture2d<float> stops, float4 c2, float t, bool oklab, bool wide) {
 	int first = int(c2.x), n = int(c2.y);
 	if (n <= 0) {

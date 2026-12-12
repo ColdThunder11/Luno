@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/afterflush_test.go.
-
 using System;
 using System.Collections.Generic;
 using Luno.Testing;

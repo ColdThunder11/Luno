@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/scene.go.
-
 using System.Numerics;
 
 namespace Luno.Core;

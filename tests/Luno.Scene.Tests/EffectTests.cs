@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/scene/effect_test.go.
-
 using System.Collections.Generic;
 using System.Numerics;
 using Luno.Core;
@@ -249,8 +247,7 @@ internal static class EffectTests
             InstanceWords = 6,
         };
         Assert.True(a.Same(in b), "the same effect op is not the same");
-        // Each field apart makes it another. Go mutates &c through a pointer;
-        // the port's mutators return the changed copy.
+        // Each mutator returns a copy with one field changed.
         (string name, Func<EffectOp, EffectOp> mutate)[] mutations =
         [
             ("effect", static (EffectOp o) => { o.Effect = new Effect { Name = "other" }; return o; }),
@@ -266,8 +263,7 @@ internal static class EffectTests
         foreach ((string name, Func<EffectOp, EffectOp> mutate) in mutations)
         {
             EffectOp c = b;
-            // Go copies Params by value; the array is cloned, as the structs'
-            // word lists are, so the mutations touch c alone.
+            // Clone the parameters and word lists so only c changes.
             c.Params = (Vector4[])b.Params.Clone();
             c.Uniforms = new ListSlice<uint>(new List<uint>(b.Uniforms.List!), b.Uniforms.Start, b.Uniforms.Count);
             c.WideUniforms = new ListSlice<uint>(new List<uint>(b.WideUniforms.List!), b.WideUniforms.Start, b.WideUniforms.Count);

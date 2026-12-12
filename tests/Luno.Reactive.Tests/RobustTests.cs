@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/robust_test.go.
-
 using System;
 using System.Collections.Generic;
 using Luno.Testing;
@@ -147,8 +145,7 @@ internal static class RobustTests
     }
 
     // What reads a source and a selector's answer of it sees them agree, and
-    // runs once. Go binds a [2]any, compared whole; here a tuple of the two
-    // values is compared instead.
+    // runs once. Compare both values together as a tuple.
     private static void TestSelectorDoesNotTear()
     {
         var src = NewSignal(0);

@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/async.go.
-
 using System;
 using System.Collections.Generic;
 using static Luno.Reactive.Reactive;
@@ -8,7 +6,7 @@ namespace Luno.Reactive;
 
 // NotReadyPanic is what a read of a value not ready throws with, in a
 // memo or an effect, which the graph recovers: a memo takes the status,
-// an effect holds. Go panics with a struct; here it is an exception.
+// an effect holds.
 internal sealed class NotReadyPanic : Exception
 {
     internal static readonly NotReadyPanic Instance = new();
@@ -29,9 +27,7 @@ public sealed class AsyncError : Exception
     }
 }
 
-// AsyncNode is what the graph asks of an Async's node. Go names it
-// asyncNode, and finds it by type assertion; here it is an interface
-// tested with is.
+// Operations the dependency graph needs from an async node.
 internal interface IAsyncNode
 {
     // Pending reports whether a newer value is on its way, and PendNode
@@ -61,8 +57,7 @@ public sealed class Async<T> : IReader<T>, IComputer, IAsyncNode
 
     internal Async()
     {
-        // Go wraps the Async in asyncSelf, so that its node's self holds
-        // both faces without allocating; here the Async is both.
+        // The async object also implements the node interface.
         N.Self = this;
         Adopt(N);
     }
@@ -111,7 +106,7 @@ public sealed class Async<T> : IReader<T>, IComputer, IAsyncNode
     // a value lands. The value before stays, for Peek.
     public void Reject(Exception err) => Settle(NodeStatus.Errored, new AsyncError(err));
 
-    // Settle lands st and err: Go names it settle.
+    // Settle records the result and any error.
     private void Settle(NodeStatus st, AsyncError? err)
     {
         if ((N.Flags & NodeFlags.Disposed) != 0) return;
@@ -162,8 +157,7 @@ public sealed class Async<T> : IReader<T>, IComputer, IAsyncNode
     // Any returns the value as an any, read as Get reads it.
     public object? Any() => Get();
 
-    // Format formats the value, read as Get reads it. Go formats through
-    // fmt.Formatter; here the value is shown as ToString.
+    // Format reads the value through Get before formatting it.
     public override string ToString() => Get()?.ToString() ?? "";
 }
 
@@ -175,7 +169,7 @@ public static partial class Reactive
 
     // ThrowStatus stops the memo or effect reading n, not ready or failed,
     // with n's status. Read outside any computation, n gives its value as it
-    // stands, as Peek does. Go names it throwStatus.
+    // stands, as Peek does.
     internal static void ThrowStatus(GNode n)
     {
         if (Rt.Observer == null) return;
@@ -220,16 +214,14 @@ public static partial class Reactive
         catch (Exception r) when (unobserved && (r is NotReadyPanic or AsyncError))
         {
             // Outside any computation a read gives what stands: one not
-            // ready ends fn early, and nothing panics. Go's recover lets
-            // these through; the rest go on.
+            // ready ends fn early.
         }
         return pending;
     }
 
     // ProbePending reports whether n, or what a memo n read, has a newer value
     // on its way, and subscribes obs to that, and to what the memos read,
-    // whose changes may have them read other sources. Go names it
-    // probePending.
+    // whose changes may have them read other sources.
     internal static bool ProbePending(GNode n, GNode? obs, ref Dictionary<GNode, bool>? seen)
     {
         switch (n.Kind)

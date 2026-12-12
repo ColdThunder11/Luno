@@ -1,5 +1,3 @@
-// Ported from MyGo (MIT), internal/reactive/signal.go.
-
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
@@ -65,9 +63,7 @@ public sealed class Signal<T> : IReader<T>
     // values of any type, as ui.Textf's arguments.
     public object? Any() => Get();
 
-    // Format formats the value, read as Get reads it, so that a signal
-    // prints as its value: fmt.Sprintf("%d", count). Go formats through
-    // fmt.Formatter; here the value is shown as ToString.
+    // Format reads the signal through Get and formats its current value.
     public override string ToString() => Get()?.ToString() ?? "";
 
     // Notify wakes what reads the signal, for a value changed in place.
@@ -158,7 +154,7 @@ public sealed class Memo<T> : IReader<T>, IComputer
     // dirty, with what it read before, to compute again when read again. One
     // that read a value not ready, or failed, stops there and reports its
     // status: the memo keeps what it read, clean, to compute again when that
-    // changes. Go names it get.
+    // changes.
     private (T Value, NodeStatus Status) TrackedGet()
     {
         var s = Begin(N);
@@ -169,7 +165,6 @@ public sealed class Memo<T> : IReader<T>, IComputer
         }
         catch (Exception r)
         {
-            // Go's deferred call: st = stopped(&m.n, s, recover()).
             return (default!, Stopped(N, s, r));
         }
         End(N, s, true);
@@ -231,8 +226,7 @@ public sealed class Memo<T> : IReader<T>, IComputer
     // Any returns the value as an any, tracked as Get is.
     public object? Any() => Get();
 
-    // Format formats the value, read as Get reads it. Go formats through
-    // fmt.Formatter; here the value is shown as ToString.
+    // Format reads the value through Get before formatting it.
     public override string ToString() => Get()?.ToString() ?? "";
 }
 
