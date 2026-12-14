@@ -28,6 +28,7 @@ internal sealed unsafe class XdndTarget
     private readonly LinuxBackend _backend;
     private nint _source;          // what is dragged over the window: its window
     private bool _carriesFiles;    // it says it has files
+    private int _rootX, _rootY;
     private bool _positioned;      // it said where the pointer is since it came over
     private bool _letGo;           // it let go before saying where the pointer was
     private MemoryStream? _pieces; // the files as they come in pieces
@@ -60,6 +61,8 @@ internal sealed unsafe class XdndTarget
         }
         if (type == atoms.XdndPosition)
         {
+            _rootX = (short)(ev.DataL2 >> 16);
+            _rootY = (short)ev.DataL2;
             _positioned = true;
             if (_letGo)
             {
@@ -212,7 +215,10 @@ internal sealed unsafe class XdndTarget
         _backend.Trace($"  {files.Length} files dropped");
         if (files.Length > 0)
         {
-            _window.Handler.FilesDropped(files);
+            if (Xlib.XTranslateCoordinates(_backend.Display, _backend.Root, _window.Handle,
+                _rootX, _rootY, out int x, out int y, out _) != 0)
+                _window.Handler.FilesDropped(files, x / _window.Scale, y / _window.Scale);
+            else _window.Handler.FilesDropped(files);
         }
         Finished(files.Length > 0);
     }

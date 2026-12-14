@@ -662,7 +662,12 @@ internal sealed unsafe class Window : IWindow
                     paths[i] = new string(p, 0, (int)copied);
                 }
             }
-            _handler.FilesDropped(paths);
+            if (Win32.DragQueryPoint(hDrop, out var point) != 0)
+            {
+                int dpi = Dpi.Of(Hwnd);
+                _handler.FilesDropped(paths, Dpi.ToDipF(point.X, dpi), Dpi.ToDipF(point.Y, dpi));
+            }
+            else _handler.FilesDropped(paths);
         }
         finally
         {

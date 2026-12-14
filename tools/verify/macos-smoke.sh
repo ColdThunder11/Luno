@@ -18,7 +18,7 @@ for mode in Metal CPU; do
     grep -Eq '^window: visible=True, content=[1-9][0-9]*x[1-9][0-9]*' "$log"
     grep -q '^demo completed: todos=4, done=2' "$log"
     grep -Eq "^closed cleanly: [1-9][0-9]* frames, renderer=$mode " "$log"
-    for page in tab0-todo tab1-dialog tab2-vlist tab3-light; do
+    for page in tab0-todo tab1-dialog tab2-vlist tab3-light tab4-table tab4-grid; do
         test -s "$out/$mode/example-$page.png"
     done
 done

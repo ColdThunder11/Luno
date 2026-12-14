@@ -305,6 +305,9 @@ internal static unsafe partial class Win32
     internal static partial uint DragQueryFileW(nint hDrop, uint iFile, char* file, uint cch);
 
     [LibraryImport("shell32.dll")]
+    internal static partial int DragQueryPoint(nint hDrop, out POINT point);
+
+    [LibraryImport("shell32.dll")]
     internal static partial void DragFinish(nint hDrop);
 
     [LibraryImport("shell32.dll")]

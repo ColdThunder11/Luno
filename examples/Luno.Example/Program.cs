@@ -142,6 +142,11 @@ internal static class Program
             win.Theme.Set(Theme.Light);
             SettleAndSnapshot(win.Tree, win.Native.Surface!, Path.Combine(demoDir, "example-tab3-light.png"));
 
+            state.ActiveTab.Set(4);
+            SettleAndSnapshot(win.Tree, win.Native.Surface!, Path.Combine(demoDir, "example-tab4-table.png"));
+            if (win.Tree.FindByTag("desktop-modes") is { } modes)
+                ClickElement(win.Tree, modes.Children[1]);
+            SettleAndSnapshot(win.Tree, win.Native.Surface!, Path.Combine(demoDir, "example-tab4-grid.png"));
             win.Theme.Set(Theme.Dark);
             state.ActiveTab.Set(0);
             report.AppendLine($"demo completed: todos={state.Todos.Peek().Count}, done={state.DoneCount.Peek()}");

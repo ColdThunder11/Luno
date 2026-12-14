@@ -17,6 +17,7 @@ internal static class Program
 {
     private static int Main()
     {
+        DesktopTests.Run();
         var shortcut = OperatingSystem.IsMacOS() ? Modifiers.Super : Modifiers.Ctrl;
 
         Test.Run("View runs once and signal updates only bound elements", () =>

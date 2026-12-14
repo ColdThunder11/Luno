@@ -607,16 +607,16 @@ public static partial class Views
         IReader<IReadOnlyList<TItem>> items,
         float rowHeight,
         Func<TItem, int, Element> rowBuilder,
-        int overscan = 2) =>
-        RichWidgets.CreateVirtualList(items.Get, rowHeight, rowBuilder, overscan);
+        int overscan = 2, ScrollController? scroll = null) =>
+        VirtualizingPanel.Build(items.Get, (_, i) => i, rowBuilder, Math.Max(1, rowHeight), scroll, 0, overscan, null).MinHeight(120);
 
     /// <summary>Fixed-row-height virtualized scrolling list mounting only visible rows.</summary>
     public static Element VirtualList<TItem>(
         Func<IReadOnlyList<TItem>> items,
         float rowHeight,
         Func<TItem, int, Element> rowBuilder,
-        int overscan = 2) =>
-        RichWidgets.CreateVirtualList(items, rowHeight, rowBuilder, overscan);
+        int overscan = 2, ScrollController? scroll = null) =>
+        VirtualizingPanel.Build(items, (_, i) => i, rowBuilder, Math.Max(1, rowHeight), scroll, 0, overscan, null).MinHeight(120);
 
     /// <summary>Modal dialog overlay mounted onto <see cref="UiTree.OverlayRoot"/> while <paramref name="open"/> is true.</summary>
     public static Element Dialog(

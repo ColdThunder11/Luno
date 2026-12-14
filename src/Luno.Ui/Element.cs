@@ -28,7 +28,7 @@ internal enum DirtyFlags : byte
     SubtreePaint = 1 << 3,
 }
 
-public struct PointerEvent
+public sealed class PointerEvent
 {
     public float X;
     public float Y;
@@ -40,7 +40,7 @@ public struct PointerEvent
     public bool Handled;
 }
 
-public struct KeyEvent
+public sealed class KeyEvent
 {
     public Key Key;
     public Key PhysicalKey;
@@ -54,7 +54,7 @@ public struct KeyEvent
 /// methods or bound reactively to <see cref="Signal{T}"/> / <see cref="Memo{T}"/>
 /// values so changes update only this node without rebuilding the view tree.
 /// </summary>
-public sealed class Element
+public sealed partial class Element
 {
     private readonly List<Element> _children = [];
     private readonly List<Action<UiTree>> _pendingAttachments = [];
@@ -144,6 +144,9 @@ public sealed class Element
     internal Func<float, float, bool>? ScrollWheelHandler { get; set; }
     internal Func<(float ContentHeight, float ViewHeight, float ScrollY)>? ScrollbarMetricsProvider { get; set; }
     internal Action<float>? ScrollToYHandler { get; set; }
+    internal Action<float, float>? Arranging;
+    internal Action? CaptureEnded;
+    internal Action<Element, PointerEvent>? ItemPressed;
     internal bool IsScrollbarHovered { get; set; }
     internal bool IsScrollbarDragging { get; set; }
 

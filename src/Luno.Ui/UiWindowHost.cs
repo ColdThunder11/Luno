@@ -56,6 +56,7 @@ public sealed class UiWindowHost : WindowHandler
     public void Attach(IWindow window)
     {
         _window = window;
+        Tree.DragDrop.StartNative = paths => window.Surface?.BeginFileDrag(paths) == true;
         Ready?.Invoke(window);
         window.Show();
         window.Surface?.RequestFrame();
@@ -72,6 +73,11 @@ public sealed class UiWindowHost : WindowHandler
     }
 
     public override void FilesDropped(string[] paths) => FilesReceived?.Invoke(paths);
+
+    public override void FilesDropped(string[] paths, double x, double y)
+    {
+        if (!Tree.DragDrop.Drop(new DragData(Files: paths), (float)x, (float)y)) FilesDropped(paths);
+    }
 
     public override void Closed()
     {

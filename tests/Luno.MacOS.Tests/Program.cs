@@ -125,6 +125,25 @@ internal static class Program
             Assert.True(ObjC.HasImageIO);
         });
 
+        Test.Run("[macOS] file URLs round-trip through a private pasteboard", () =>
+        {
+            ObjC.EnsureLoaded();
+            nint pool = ObjC.PushPool();
+            try
+            {
+                nint board = ObjC.SendNint(ObjC.GetClass("NSPasteboard"), ObjC.Sel("pasteboardWithUniqueName"));
+                try
+                {
+                    string[] paths = ["/tmp/Luno test #1.txt", "/tmp/文档.txt"];
+                    Assert.True(MacFileUrls.Write(board, paths));
+                    Assert.False(MacFileUrls.Write(board, ["relative.txt"]));
+                    Assert.True(MacFileUrls.Read(board).SequenceEqual(paths));
+                }
+                finally { ObjC.SendVoid(board, ObjC.Sel("releaseGlobally")); }
+            }
+            finally { ObjC.PopPool(pool); }
+        });
+
         if (Environment.GetEnvironmentVariable("LUNO_SKIP_METAL") == "1")
         {
             Console.WriteLine("skip [macOS] Metal GPU parity (LUNO_SKIP_METAL=1)");

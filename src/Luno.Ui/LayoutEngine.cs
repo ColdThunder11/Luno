@@ -236,6 +236,13 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             return;
         }
 
+        if (el.Arranging is { } resize)
+        {
+            resize(innerW, innerH);
+            // Virtualized children can mount after measurement on the first frame or resize.
+            if ((el.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) != 0)
+                foreach (var child in el.Children) Measure(child, innerW, innerH, textProps);
+        }
         int count = el.Children.Count;
         if (count == 0) return;
 
@@ -273,8 +280,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         }
         if (visCount == 0)
         {
-            el.ScrollX = 0f;
-            el.ScrollY = 0f;
+            if (el.ScrollbarMetricsProvider == null) el.ScrollX = el.ScrollY = 0f;
             return;
         }
 

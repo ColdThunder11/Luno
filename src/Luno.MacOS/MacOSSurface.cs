@@ -209,6 +209,9 @@ internal sealed unsafe class MacOSSurface : ISurface
         return ObjC.SendPoint(_nsView, ObjC.Sel("convertPoint:fromView:"), winPt, 0);
     }
 
+    // Valid only while AppKit is dispatching the mouse drag.
+    private nint _dragEvent;
+
     private void DispatchPointer(SurfaceEventKind kind, nint nsEvent, int button)
     {
         if (_disposed || _window.Closed) return;
@@ -221,7 +224,10 @@ internal sealed unsafe class MacOSSurface : ISurface
         _ev.Button = button;
         _ev.Clicks = (int)ObjC.SendNint(nsEvent, ObjC.Sel("clickCount"));
         _ev.Mods = MacKeyMap.TranslateModifiers(flags);
-        _window.Handler.SurfaceEvent(_ev);
+        _dragEvent = kind == SurfaceEventKind.PointerMove && ObjC.SendNint(nsEvent, ObjC.Sel("type")) == 6
+            ? nsEvent : 0; // NSEventTypeLeftMouseDragged
+        try { _window.Handler.SurfaceEvent(_ev); }
+        finally { _dragEvent = 0; }
     }
 
     private void DispatchScroll(nint nsEvent)
@@ -324,6 +330,10 @@ internal sealed unsafe class MacOSSurface : ISurface
         ObjC.AddMethod(cls, "selectedRange", (nint)(delegate* unmanaged[Cdecl]<nint, nint, CFRange>)&SelectedRange, "{_NSRange=QQ}@:");
         ObjC.AddMethod(cls, "validAttributesForMarkedText", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&ValidAttributesForMarkedText, "@@:");
         ObjC.AddMethod(cls, "firstRectForCharacterRange:actualRange:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, CFRange, CFRange*, CGRect>)&FirstRectForCharacterRange, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}");
+
+        ObjC.AddProtocol(cls, "NSDraggingSource");
+        ObjC.AddMethod(cls, "draggingSession:sourceOperationMaskForDraggingContext:",
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nuint>)&DraggingMask, "Q@:@q");
 
         // NSDraggingDestination methods
         ObjC.AddMethod(cls, "draggingEntered:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nuint>)&DraggingEntered, "Q@:@");
@@ -470,25 +480,39 @@ internal sealed unsafe class MacOSSurface : ISurface
     {
         if (!ViewMap.TryGetValue(self, out MacOSSurface? s)) return 0;
         nint pb = ObjC.SendNint(sender, ObjC.Sel("draggingPasteboard"));
-        nint cls = ObjC.GetClass("NSURL");
-        nint classes = ObjC.SendNint(ObjC.GetClass("NSArray"), ObjC.Sel("arrayWithObject:"), cls);
-        nint urls = ObjC.SendNint(pb, ObjC.Sel("readObjectsForClasses:options:"), classes, 0);
-        if (urls == 0) return 0;
+        var paths = MacFileUrls.Read(pb);
+        if (paths.Length == 0) return 0;
+        var point = ObjC.SendPoint(sender, ObjC.Sel("draggingLocation"));
+        point = ObjC.SendPoint(self, ObjC.Sel("convertPoint:fromView:"), point, 0);
+        s._window.Handler.FilesDropped(paths, point.X, point.Y);
+        return 1;
+    }
 
-        nint count = ObjC.CFArrayGetCount(urls);
-        if (count <= 0) return 0;
-        var paths = new List<string>((int)count);
-        for (nint i = 0; i < count; i++)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nuint DraggingMask(nint self, nint cmd, nint session, nint context) => 1; // copy only
+
+    public bool BeginFileDrag(IReadOnlyList<string> paths)
+    {
+        const string begin = "beginDraggingSessionWithItems:event:source:";
+        if (_disposed || _dragEvent == 0 || paths.Count == 0 || !ObjC.RespondsTo(_nsView, begin) ||
+            !ObjC.InstancesRespondTo("NSDraggingItem", "setDraggingFrame:contents:")) return false;
+
+        var point = EventPoint(_dragEvent);
+        nint items = ObjC.SendNint(ObjC.GetClass("NSMutableArray"), ObjC.Sel("array"));
+        nint workspace = ObjC.SendNint(ObjC.GetClass("NSWorkspace"), ObjC.Sel("sharedWorkspace"));
+        foreach (string path in paths)
         {
-            nint url = ObjC.CFArrayGetValueAtIndex(urls, i);
-            string path = ObjC.ReadNSString(ObjC.SendNint(url, ObjC.Sel("path")));
-            if (!string.IsNullOrEmpty(path)) paths.Add(path);
+            nint url = MacFileUrls.Create(path);
+            if (url == 0) return false;
+            nint icon = ObjC.SendNint(workspace, ObjC.Sel("iconForFile:"), ObjC.NSString(path));
+            if (icon == 0) return false;
+            nint alloc = ObjC.SendNint(ObjC.GetClass("NSDraggingItem"), ObjC.Sel("alloc"));
+            nint item = ObjC.SendNint(alloc, ObjC.Sel("initWithPasteboardWriter:"), url);
+            if (item == 0) return false;
+            ObjC.SendVoid(item, ObjC.Sel("setDraggingFrame:contents:"), new CGRect(point.X - 16, point.Y - 16, 32, 32), icon);
+            ObjC.SendVoid(items, ObjC.Sel("addObject:"), item);
+            ObjC.Release(item);
         }
-        if (paths.Count > 0)
-        {
-            s._window.Handler.FilesDropped([.. paths]);
-            return 1;
-        }
-        return 0;
+        return ObjC.SendNint(_nsView, ObjC.Sel(begin), items, _dragEvent, _nsView) != 0;
     }
 }

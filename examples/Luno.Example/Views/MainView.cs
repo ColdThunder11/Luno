@@ -45,7 +45,7 @@ internal sealed class MainView(AppState state) : Component
     ).Gap(10);
 
     private Element Navigation() => Row(
-        Tabs(state.ActiveTab, "任务清单 (IME)", "控件与桌面集成", "多行编辑与万行列表", "图形与弹簧动画").WithTag("main-tabs"),
+        Tabs(state.ActiveTab, "任务清单 (IME)", "控件与桌面集成", "多行编辑与万行列表", "图形与弹簧动画", "桌面控件").WithTag("main-tabs"),
         Spacer(),
         Label("右键弹出菜单").Caption().NoWrap()
     ).Gap(12);
@@ -55,6 +55,7 @@ internal sealed class MainView(AppState state) : Component
         0 => new TodoPage(state),
         1 => new ControlsPage(window, state),
         2 => new RichPage(state),
+        4 => new DesktopPage(),
         _ => new GraphicsPage(state),
     }).Grow();
 

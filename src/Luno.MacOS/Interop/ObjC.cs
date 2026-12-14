@@ -427,6 +427,9 @@ internal static unsafe class ObjC
     public static void SendVoid(nint t, nint s, CGRect a) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, CGRect, void>)_msgSend)(t, s, a);
 
+    public static void SendVoid(nint t, nint s, CGRect a, nint b) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, CGRect, nint, void>)_msgSend)(t, s, a, b);
+
     public static void SendVoid(nint t, nint s, CGRect a, byte b) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, CGRect, byte, void>)_msgSend)(t, s, a, b);
 

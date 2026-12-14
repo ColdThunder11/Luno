@@ -5,6 +5,8 @@ namespace Luno.Platform;
 public readonly record struct PlatformCapabilities
 {
     public bool Clipboard { get; init; }
+    public bool FileClipboard { get; init; }
+    public bool FileDragSource { get; init; }
     public bool FileDialogs { get; init; }
     public bool TrayIcon { get; init; }
     public bool Notifications { get; init; }

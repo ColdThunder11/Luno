@@ -19,6 +19,10 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     public PlatformCapabilities Capabilities => _nsApp == 0 || _disposed ? default : new()
     {
         Clipboard = MacOSClipboard.IsSupported,
+        FileClipboard = ObjC.InstancesRespondTo("NSPasteboard", "writeObjects:") &&
+            ObjC.InstancesRespondTo("NSPasteboard", "readObjectsForClasses:options:"),
+        FileDragSource = ObjC.InstancesRespondTo("NSView", "beginDraggingSessionWithItems:event:source:") &&
+            ObjC.InstancesRespondTo("NSDraggingItem", "setDraggingFrame:contents:"),
         FileDialogs = MacOSFileDialogs.IsSupported,
         TrayIcon = MacOSTrayIcon.IsSupported,
         Notifications = Notifications.IsSupported,
@@ -247,6 +251,26 @@ internal sealed class MacOSClipboard : IClipboard
         ObjC.RespondsTo(ObjC.GetClass("NSPasteboard"), "generalPasteboard") &&
         ObjC.InstancesRespondTo("NSPasteboard", "stringForType:") &&
         ObjC.InstancesRespondTo("NSPasteboard", "setString:forType:");
+
+    private static nint Pasteboard => ObjC.SendNint(ObjC.GetClass("NSPasteboard"), ObjC.Sel("generalPasteboard"));
+
+    public string[] ReadFiles()
+    {
+        if (!OperatingSystem.IsMacOS()) return [];
+        ObjC.EnsureLoaded();
+        nint pool = ObjC.PushPool();
+        try { return MacFileUrls.Read(Pasteboard); }
+        finally { ObjC.PopPool(pool); }
+    }
+
+    public bool WriteFiles(IReadOnlyList<string> paths)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        ObjC.EnsureLoaded();
+        nint pool = ObjC.PushPool();
+        try { return MacFileUrls.Write(Pasteboard, paths); }
+        finally { ObjC.PopPool(pool); }
+    }
 
     public string ReadText()
     {

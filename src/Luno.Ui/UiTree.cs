@@ -45,6 +45,18 @@ public sealed class UiTree : IDisposable
     public Element OverlayRoot { get; }
     public IClipboard Clipboard { get; set; }
     public Element? Focused => _focused;
+    public FocusManager FocusManager { get; }
+    public CommandManager Commands { get; } = new();
+    public DragDropManager DragDrop { get; }
+    public Element? PointerCapture => _pressed;
+    public void CapturePointer(Element target)
+    {
+        if (target.Tree == this && !target.IsDisabled && target.IsVisible) SetPressed(target);
+    }
+    public void ReleasePointer(Element target)
+    {
+        if (_pressed == target) SetPressed(null);
+    }
     public FrameClock Clock { get; } = new();
     public bool ReduceMotion { get; set; }
     public bool HasActiveAnimations => Clock.HasActiveAnimations;
@@ -86,6 +98,8 @@ public sealed class UiTree : IDisposable
         Signal<Theme>? themeSignal = null,
         IClipboard? clipboard = null)
     {
+        FocusManager = new(this);
+        DragDrop = new(this);
         _textSystem = textSystem;
         _ownsTextSystem = ownsTextSystem;
         _layout = new LayoutEngine(textSystem);
@@ -146,7 +160,7 @@ public sealed class UiTree : IDisposable
             _hovered = null;
             UpdateCursor();
         }
-        if (_pressed == el) _pressed = null;
+        if (_pressed == el) SetPressed(null);
         if (_focused == el)
         {
             _focused = null;
@@ -156,7 +170,7 @@ public sealed class UiTree : IDisposable
 
     public void Focus(Element? target)
     {
-        if (target is { IsDisabled: true } or { IsFocusable: false } or { IsVisible: false })
+        if (target?.Tree != this || target is { IsDisabled: true } or { IsFocusable: false } or { IsVisible: false })
         {
             target = null;
         }
@@ -167,10 +181,13 @@ public sealed class UiTree : IDisposable
         }
         if (_focused is { } prev)
         {
+            _focused = null;
             prev.IsFocused = false;
             prev.MarkPaintDirty();
             prev.FocusChangedHandler?.Invoke(false);
         }
+        // A blur handler can commit an edit and replace the item under the pointer.
+        if (target?.Tree != this) target = null;
         _focused = target;
         if (target is not null)
         {
@@ -289,6 +306,7 @@ public sealed class UiTree : IDisposable
                     DragScrollbarTo(scrollDrag, _pointerY);
                     return true;
                 }
+                if (DragDrop.Move(_pointerX, _pointerY, e.Mods)) return true;
                 if (_pressed is { IsDisabled: false } dragTarget)
                 {
                     var pe = MakePointerEvent(dragTarget, e);
@@ -328,6 +346,13 @@ public sealed class UiTree : IDisposable
                     {
                         SetPressed(target);
                         var pe = MakePointerEvent(target, e);
+                        DragDrop.Arm(target, pe);
+                        for (var parent = target.Parent; parent != null; parent = parent.Parent)
+                        {
+                            if (parent.ItemPressed == null) continue;
+                            parent.ItemPressed(target, pe);
+                            break;
+                        }
                         target.PointerDownHandler?.Invoke(pe);
                         SyncTextInputState();
                         return pe.Handled;
@@ -353,6 +378,11 @@ public sealed class UiTree : IDisposable
                 }
                 UpdateScrollbarHover(_pointerX, _pointerY);
                 UpdateHover(_pointerX, _pointerY);
+                if (e.Button == 0 && DragDrop.Finish(_pointerX, _pointerY, e.Mods))
+                {
+                    SetPressed(null);
+                    return true;
+                }
                 if (e.Button == 0 && _pressed is { } pressed)
                 {
                     SetPressed(null);
@@ -368,6 +398,7 @@ public sealed class UiTree : IDisposable
                 return false;
 
             case SurfaceEventKind.PointerCancel:
+                DragDrop.Cancel();
                 EndScrollbarDrag();
                 SetPressed(null);
                 return false;
@@ -376,6 +407,12 @@ public sealed class UiTree : IDisposable
                 return HandleScroll((float)e.X, (float)e.Y, (float)e.DX, (float)e.DY);
 
             case SurfaceEventKind.KeyPressed:
+                if (e.Key == Key.Escape && DragDrop.Active)
+                {
+                    DragDrop.Cancel();
+                    SetPressed(null);
+                    return true;
+                }
                 return HandleKeyDown(e);
 
             case SurfaceEventKind.KeyReleased:
@@ -400,6 +437,7 @@ public sealed class UiTree : IDisposable
                 return false;
 
             case SurfaceEventKind.Blur:
+                DragDrop.Cancel();
                 EndScrollbarDrag();
                 SetScrollbarHovered(null);
                 SetPressed(null);
@@ -424,6 +462,7 @@ public sealed class UiTree : IDisposable
             Repeat = e.Repeat,
         };
 
+        var shortcut = new Shortcut(e.Key == Key.Unknown ? e.PhysicalKey : e.Key, e.Mods);
         Element? cur = _focused;
         while (cur is not null)
         {
@@ -436,8 +475,10 @@ public sealed class UiTree : IDisposable
                     return true;
                 }
             }
+            if (!cur.IsDisabled && !e.Repeat && cur.Shortcuts?.Execute(shortcut) == true) return true;
             cur = cur.Parent;
         }
+        if (!e.Repeat && OverlayRoot.Children.Count == 0 && Commands.Execute(shortcut)) return true;
 
         // Default Tab / Shift+Tab focus traversal
         if (e.Key == Key.Tab && (e.Mods & (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Super)) == 0)
@@ -480,7 +521,7 @@ public sealed class UiTree : IDisposable
         return false;
     }
 
-    private bool HandleScroll(float x, float y, float dx, float dy)
+    internal bool HandleScroll(float x, float y, float dx, float dy)
     {
         Element? node = (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
         while (node is not null)
@@ -554,6 +595,9 @@ public sealed class UiTree : IDisposable
         }
         return null;
     }
+
+    internal Element? DropHit(float x, float y) =>
+        (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
 
     private static Element? HitTestAny(Element node, float x, float y)
     {
@@ -731,6 +775,7 @@ public sealed class UiTree : IDisposable
         if (_pressed is { } prev)
         {
             prev.IsPressed = false;
+            prev.CaptureEnded?.Invoke();
             prev.MarkPaintDirty();
         }
         _pressed = next;
@@ -759,6 +804,7 @@ public sealed class UiTree : IDisposable
     public void Dispose()
     {
         Clock.WakeRequested -= NotifyDirty;
+        DragDrop.Cancel();
         Clock.Clear();
         OverlayRoot.DetachFromTree();
         Root.DetachFromTree();

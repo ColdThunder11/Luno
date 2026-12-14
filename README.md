@@ -71,6 +71,25 @@ var list = ForEachLive(users, key: user => user.Id,
     empty: () => EmptyState("暂无用户"));
 ```
 
+### 桌面控件
+
+运行示例后打开[桌面控件](examples/Luno.Example/Views/DesktopPage.cs)页，可以在表格和网格之间切换，尝试多选、框选、调整列宽和编辑名称。示例使用一万条内存记录，拖放只更新状态提示。
+
+```csharp
+var rows = State<IReadOnlyList<string>>(["文档", "下载", "音乐"]);
+var selected = new SelectionModel<string>();
+var columns = new DataGridState<string>(
+    new DataColumn<string>("名称", 240, s => Label(s), string.CompareOrdinal));
+return DataGrid(rows.Get, s => s, selected, columns).Grow();
+```
+
+- `DataGrid` 支持拖动列边界调整宽度、拖动表头重排、Shift 点击追加排序。用 `DataColumn.Visible` 控制列的显隐。可与 `VirtualGrid` 共用 `SelectionModel<TKey>`。实际应用应选用重命名后仍保持唯一的键。
+- `VirtualizingPanel` 只挂载可见行和缓冲行，要求固定行高及受限的视口高度。`ScrollController.ScrollIntoView(index)` 可在布局后定位。用 `CollectionView<T>` 对响应式数据快照过滤、排序或分组。
+- `TreeView` 按展开状态读取子节点。异步场景可为每个分支持有一个 `AsyncChildren<T>`，将 `expansionChanged` 接到 `SetExpanded`，通过 UI 线程调度器回传结果，并在分支移除时释放。折叠后迟到的结果会被丢弃。
+- `SplitView`、`TabView` 和 `Breadcrumb` 可组合导航布局。`EditableLabel` 支持双击或 F2 编辑、Enter 提交、Escape 取消，设置 `selectStem: true` 可只选中扩展名前的文本。
+- `Command` 可复用于按钮、菜单项和快捷键。`BindCommand` 优先匹配焦点所在的局部范围。`UiTree.FocusManager.Save()` 返回恢复焦点的操作。为让 `Handled` 在事件传递中生效，`KeyEvent` 和 `PointerEvent` 已改为引用类型，依赖值复制的调用方需调整。
+- 使用 `Draggable` 和 `DropTarget` 传递应用数据或文件路径。文件操作、图像内容与缓存由应用负责，框架只分发拖放事件。
+
 ### 查询平台能力
 
 从 `OnReady` 开始，在主线程读取 `App.Capabilities`，即可获得当前的 [PlatformCapabilities](src/Luno.Platform/PlatformCapabilities.cs) 快照。例如，打开文件前可以检查 `App.Capabilities.FileDialogs`，缺少文件选择器时提示用户输入路径。
@@ -78,6 +97,7 @@ var list = ForEachLive(users, key: user => user.Id,
 | 属性 | 含义 |
 | --- | --- |
 | `Clipboard`、`FileDialogs`、`TrayIcon`、`Notifications` | 桌面服务是否可用。Linux 的托盘管理器可能随会话变化，使用前可重新查询 |
+| `FileClipboard`、`FileDragSource` | 是否支持文件路径剪贴板、向其他应用拖出文件。目前仅 macOS 后端实现这两项 |
 | `Metal`、`Vulkan` | 首次查询时能否获得相应的默认设备，结果会缓存。窗口实际使用的渲染器仍取决于配置和表面创建结果 |
 | `NativeImageDecoding` | 是否有系统图片解码器。Linux 缺少 gdk-pixbuf 时仍能解码 PNG |
 | `HarfBuzz`、`FriBidi`、`XShm` | Linux 可选的文本整形、双向排版和 X11 共享内存扩展 |
@@ -151,7 +171,7 @@ dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true
 sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/osx-arm64/publish/Luno.Example
 ```
 
-在 Apple M5、macOS 26.7.3、微软 .NET SDK 10.0.405 上，8 个测试项目共 197 项通过。Metal 离屏渐变及毛玻璃场景与 CPU 的最大通道差为 1/255。示例的 JIT 和 NativeAOT 版本均通过 Metal 与 CPU 两种模式的窗口检查。
+在 Apple M5、macOS 26.7.3、微软 .NET SDK 10.0.405 上，8 个测试项目共 210 项通过。Metal 离屏渐变及毛玻璃场景与 CPU 的最大通道差为 1/255。示例的 JIT 和 NativeAOT 版本均通过 Metal 与 CPU 两种模式的窗口检查。
 
 脚本检查 AppKit 窗口可见性、内容尺寸、实际渲染器、模拟中文输入提交、四个页面的光栅快照及自动退出。快照由 CPU 绘制，不能用来判断屏幕实际显示效果。系统输入法候选窗、拖放、文件对话框和通知仍需交互验证。
 

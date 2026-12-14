@@ -60,6 +60,9 @@ public interface ISurface : IDisposable
     /// lets go of them then.</summary>
     SurfaceNative Native { get; }
 
+    /// <summary>Start a native copy drag during a pointer move, when supported.</summary>
+    bool BeginFileDrag(IReadOnlyList<string> paths) => false;
+
     /// <summary>The size of the drawing area in DIPs and how many device pixels a DIP is.</summary>
     SurfaceSize Size();
 

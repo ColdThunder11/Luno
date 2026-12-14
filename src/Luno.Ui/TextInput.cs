@@ -20,6 +20,16 @@ internal sealed class TextInputController
     private readonly bool _isPassword;
     internal Action<string>? Submit { get; set; }
 
+    internal Action? CancelEdit;
+    internal Action? Blurred;
+    internal void SelectPrefix(int length)
+    {
+        _anchor = 0;
+        _caret = Math.Clamp(length, 0, _value.Peek().Length);
+        _scrollX = 0;
+        _el.MarkPaintDirty();
+    }
+
     internal void SetPlaceholder(string text)
     {
         _placeholder = text;
@@ -218,6 +228,7 @@ internal sealed class TextInputController
         else
         {
             StopCaretBlink();
+            Blurred?.Invoke();
             if (_composition.Length > 0)
             {
                 _composition = string.Empty;
@@ -482,7 +493,8 @@ internal sealed class TextInputController
                 return;
 
             case Key.Escape:
-                _el.Tree?.Focus(null);
+                if (CancelEdit != null) CancelEdit();
+                else _el.Tree?.Focus(null);
                 e.Handled = true;
                 return;
         }
