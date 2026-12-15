@@ -42,6 +42,7 @@ internal sealed unsafe class Atoms
         TextPlain = Xlib.XInternAtom(display, "text/plain", 0);
         TextPlainUtf8 = Xlib.XInternAtom(display, "text/plain;charset=utf-8", 0);
         TextUriList = Xlib.XInternAtom(display, "text/uri-list", 0);
+        GnomeCopiedFiles = Xlib.XInternAtom(display, "x-special/gnome-copied-files", 0);
         Incr = Xlib.XInternAtom(display, "INCR", 0);
         // Where the app asks selections to put what it asks them for.
         LunoSelection = Xlib.XInternAtom(display, "LUNO_SELECTION", 0);
@@ -96,6 +97,7 @@ internal sealed unsafe class Atoms
     internal nint TextPlain { get; }
     internal nint TextPlainUtf8 { get; }
     internal nint TextUriList { get; }
+    internal nint GnomeCopiedFiles { get; }
     internal nint Incr { get; }
     internal nint LunoSelection { get; }
 

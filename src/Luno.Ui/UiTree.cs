@@ -22,6 +22,7 @@ public sealed class UiTree : IDisposable
     private readonly bool _ownsTextSystem;
     private readonly LayoutEngine _layout;
     private readonly UiPainter _painter;
+    private readonly List<Element> _focusScratch = [];
 
     private float _laidWidth = -1f;
     private float _laidHeight = -1f;
@@ -68,6 +69,8 @@ public sealed class UiTree : IDisposable
     public event Action<Element?, float, float>? SecondaryClick;
 
     internal TextSystem TextSystem => _textSystem;
+    internal LayoutEngine LayoutEngine => _layout;
+    internal UiPainter Painter => _painter;
 
     /// <summary>Raised when layout or paint state becomes dirty so a host can schedule a frame.</summary>
     public event Action? DirtyChanged;
@@ -200,7 +203,8 @@ public sealed class UiTree : IDisposable
 
     public void FocusNext(bool reverse = false)
     {
-        var list = new List<Element>();
+        List<Element> list = _focusScratch;
+        list.Clear();
         // Trap Tab focus inside OverlayRoot whenever a focusable modal/popup overlay is active!
         if (OverlayRoot.Children.Count > 0)
         {
@@ -219,7 +223,9 @@ public sealed class UiTree : IDisposable
         int next = idx < 0
             ? (reverse ? list.Count - 1 : 0)
             : (idx + (reverse ? -1 : 1) + list.Count) % list.Count;
-        Focus(list[next]);
+        Element target = list[next];
+        list.Clear();
+        Focus(target);
     }
 
     internal void SyncTextInputState(bool force = false)

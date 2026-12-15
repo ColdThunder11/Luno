@@ -105,6 +105,15 @@ public sealed partial class Element
     /// <summary>Last measured size in DIPs.</summary>
     public (float Width, float Height) MeasuredSize { get; internal set; }
 
+    // Subtree layout cache (invalidated whenever Layout or SubtreeLayout dirty flags are set).
+    internal bool HasMeasureCache;
+    internal float CachedAvailW;
+    internal float CachedAvailH;
+    internal InheritedText CachedMeasureText;
+    internal bool HasArrangeCache;
+    internal Rect CachedArrangeRect;
+    internal InheritedText CachedArrangeText;
+
     /// <summary>Scroll state in DIPs for containers with <see cref="Overflow.Scroll"/>.</summary>
     public float ScrollX { get; internal set; }
     public float ScrollY { get; internal set; }
@@ -286,9 +295,13 @@ public sealed partial class Element
     internal void MarkLayoutDirty()
     {
         Dirty |= DirtyFlags.Layout | DirtyFlags.Paint;
+        HasMeasureCache = false;
+        HasArrangeCache = false;
         Element? p = Parent;
         while (p is not null)
         {
+            p.HasMeasureCache = false;
+            p.HasArrangeCache = false;
             if ((p.Dirty & (DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint)) == (DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint))
             {
                 break;

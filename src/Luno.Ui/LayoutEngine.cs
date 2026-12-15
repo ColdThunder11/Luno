@@ -38,6 +38,10 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 {
     private const float Unbounded = 1e6f;
 
+    internal int MeasureCacheHits { get; private set; }
+    internal int ArrangeCacheHits { get; private set; }
+    internal void ResetStats() { MeasureCacheHits = 0; ArrangeCacheHits = 0; }
+
     public void Layout(Element root, float viewportWidth, float viewportHeight, InheritedText rootText)
     {
         Measure(root, viewportWidth, viewportHeight, rootText);
@@ -49,18 +53,33 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         if (!el.IsVisible)
         {
             el.MeasuredSize = (0f, 0f);
+            el.HasMeasureCache = true;
+            el.CachedAvailW = availW;
+            el.CachedAvailH = availH;
+            el.CachedMeasureText = inherited;
             return (0f, 0f);
         }
 
         Style s = el.Style;
         InheritedText textProps = inherited.Resolve(s);
+        float maxW = ClampUpper(s.Width ?? availW, s.MaxWidth);
+        float maxH = ClampUpper(s.Height ?? availH, s.MaxHeight);
+
+        if ((el.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) == 0
+            && el.HasMeasureCache
+            && SameFloat(el.CachedAvailW, maxW)
+            && SameFloat(el.CachedAvailH, maxH)
+            && el.CachedMeasureText == textProps)
+        {
+            MeasureCacheHits++;
+            return el.MeasuredSize;
+        }
+
         Edges pad = s.Padding ?? Edges.Zero;
         float border = (s.BorderWidth ?? 0f) * 2f;
         float chromeW = pad.Horizontal + border;
         float chromeH = pad.Vertical + border;
 
-        float maxW = ClampUpper(s.Width ?? availW, s.MaxWidth);
-        float maxH = ClampUpper(s.Height ?? availH, s.MaxHeight);
         float innerAvailW = MathF.Max(0f, maxW - chromeW);
         float innerAvailH = MathF.Max(0f, maxH - chromeH);
 
@@ -208,13 +227,30 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         h = ClampBounds(h, s.MinHeight, s.MaxHeight);
 
         el.MeasuredSize = (w, h);
+        el.HasMeasureCache = true;
+        el.CachedAvailW = maxW;
+        el.CachedAvailH = maxH;
+        el.CachedMeasureText = textProps;
         return (w, h);
     }
 
     public void Arrange(Element el, Rect bounds, InheritedText inherited)
     {
+        if ((el.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) == 0
+            && el.HasArrangeCache
+            && el.Arranging is null
+            && SameRect(el.CachedArrangeRect, bounds)
+            && el.CachedArrangeText == inherited)
+        {
+            ArrangeCacheHits++;
+            return;
+        }
+
         el.LayoutRect = bounds;
         el.Dirty &= ~(DirtyFlags.Layout | DirtyFlags.SubtreeLayout);
+        el.HasArrangeCache = true;
+        el.CachedArrangeRect = bounds;
+        el.CachedArrangeText = inherited;
 
         if (!el.IsVisible)
         {
@@ -647,4 +683,9 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         if (max.HasValue && value > max.Value) value = max.Value;
         return value;
     }
+
+    private static bool SameFloat(float a, float b) => MathF.Abs(a - b) <= 0.001f;
+
+    private static bool SameRect(in Rect a, in Rect b) =>
+        SameFloat(a.X, b.X) && SameFloat(a.Y, b.Y) && SameFloat(a.W, b.W) && SameFloat(a.H, b.H);
 }

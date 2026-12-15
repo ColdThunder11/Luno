@@ -2,11 +2,23 @@
 
 namespace Luno.Platform;
 
+/// <summary>Controls whether closing the last window automatically terminates the application.</summary>
+public enum AppCloseMode : byte
+{
+    /// <summary>Automatically calls <see cref="IBackend.Quit"/> when the last open window closes (default).</summary>
+    ExitWhenLastWindowClosed = 0,
+    /// <summary>Keeps the event loop alive after all windows close (e.g. tray-resident apps).</summary>
+    KeepAlive = 1,
+}
+
 /// <summary>The options the backend is initialized with.</summary>
 public sealed class AppOptions
 {
     /// <summary>The app's name, as the system shows it.</summary>
     public string Name { get; set; } = "Luno";
+
+    /// <summary>Controls app shutdown behavior when the last window closes.</summary>
+    public AppCloseMode CloseMode { get; set; } = AppCloseMode.ExitWhenLastWindowClosed;
 }
 
 /// <summary>Receives app events from the backend. Every method runs on the
@@ -93,4 +105,7 @@ public interface IBackend
 
     /// <summary>Creates a system tray notification icon.</summary>
     ITrayIcon CreateTrayIcon(string tooltip, Action? onClick = null, Action? onRightClick = null);
+
+    /// <summary>Native application top menu bar (macOS <c>NSMenu</c>; no-op on platforms without a global menu bar).</summary>
+    IAppMenu AppMenu => NullAppMenu.Instance;
 }

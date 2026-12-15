@@ -91,6 +91,8 @@ internal sealed unsafe class LinuxSurface : ISurface
         }
     }
 
+    public bool BeginFileDrag(IReadOnlyList<string> paths) => !_disposed && _window.BeginFileDrag(paths);
+
     public SurfaceSize Size()
     {
         return _disposed

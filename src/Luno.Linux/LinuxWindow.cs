@@ -50,6 +50,7 @@ internal sealed unsafe class LinuxWindow : IWindow, IXEventSink
     private readonly List<nint> _states = []; // what the window is to have: above, full screen
     private LinuxSurface? _surface;
     private XdndTarget? _dnd;
+    private XdndSource? _dndSource;
 
     private int _x, _y, _width, _height;
     private int _screenX, _screenY; // the window's place on the screen, in pixels
@@ -112,6 +113,7 @@ internal sealed unsafe class LinuxWindow : IWindow, IXEventSink
         {
             _surface = new LinuxSurface(this);
             _dnd = new XdndTarget(this);
+            _dndSource = new XdndSource(this);
         }
         _backend.ActiveAppIcon?.ApplyTo(this);
     }
@@ -531,9 +533,15 @@ internal sealed unsafe class LinuxWindow : IWindow, IXEventSink
 
     /// <summary>Takes the events of the window: the window manager's messages
     /// and the changes of its state and geometry, and hands the input to the surface.</summary>
+    internal bool BeginFileDrag(IReadOnlyList<string> paths) => _dndSource?.Begin(paths) == true;
+
     public void Event(XEvent ev)
     {
         if (_closed)
+        {
+            return;
+        }
+        if (_dndSource?.HandleEvent(ev) == true)
         {
             return;
         }
@@ -606,6 +614,7 @@ internal sealed unsafe class LinuxWindow : IWindow, IXEventSink
             case Ev.DestroyNotify:
                 // The window went without the app closing it.
                 _destroying = true;
+                _dndSource?.Cancel();
                 _surface?.Dispose();
                 _surface = null;
                 _backend.Unregister(Handle);

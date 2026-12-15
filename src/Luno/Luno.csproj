@@ -23,7 +23,7 @@
     <ProjectReference Include="../Luno.Analyzers/Luno.Analyzers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="../Luno.Analyzers/bin/$(Configuration)/$(TargetFramework)/Luno.Analyzers.dll"
+    <None Include="../Luno.Analyzers/bin/$(Configuration)/netstandard2.0/Luno.Analyzers.dll"
           Pack="true"
           PackagePath="analyzers/dotnet/cs"
           Visible="false" />

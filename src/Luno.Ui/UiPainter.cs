@@ -10,6 +10,8 @@ namespace Luno.Ui;
 
 internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
 {
+    internal int CulledElements { get; private set; }
+
     public void Paint(
         Scene.Scene scene,
         Element root,
@@ -20,23 +22,50 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         Color clearColor,
         InheritedText rootText)
     {
+        CulledElements = 0;
         int widthPx = Math.Max(1, (int)MathF.Round(viewportWidthDip * scale));
         int heightPx = Math.Max(1, (int)MathF.Round(viewportHeightDip * scale));
         scene.Reset(widthPx, heightPx, clearColor);
         scene.Scale = scale;
         scene.Background = clearColor;
 
-        PaintElement(scene, root, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText);
+        PaintElement(scene, root, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText, clipDip: null, parentClipsFlow: false);
         if (overlayRoot is not null && overlayRoot.Children.Count > 0)
         {
-            PaintElement(scene, overlayRoot, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText);
+            PaintElement(scene, overlayRoot, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText, clipDip: null, parentClipsFlow: false);
         }
     }
 
-    private void PaintElement(Scene.Scene scene, Element el, float scale, float parentOpacity, float offsetX, float offsetY, InheritedText inherited)
+    private void PaintElement(Scene.Scene scene, Element el, float scale, float parentOpacity, float offsetX, float offsetY, InheritedText inherited, Rect? clipDip, bool parentClipsFlow)
     {
         el.Dirty &= ~(DirtyFlags.Paint | DirtyFlags.SubtreePaint);
         if (!el.IsVisible) return;
+
+        // Early viewport culling for elements completely outside an enclosing clip/scroll container.
+        if (clipDip is { } clip && !el.IsExiting && el.TransitionState is null && el.Style.Position != PositionMode.Absolute)
+        {
+            bool canCull = el.Children.Count == 0
+                || (el.Style.Overflow ?? Overflow.Visible) != Overflow.Visible
+                || parentClipsFlow;
+            if (canCull && (el.Style.TranslateX ?? 0f) == 0f && (el.Style.TranslateY ?? 0f) == 0f && (el.Style.Scale ?? 1f) == 1f)
+            {
+                Rect r = el.LayoutRect;
+                float margin = 2f;
+                if (el.Style.Shadow is { Inset: false } cullShadow)
+                {
+                    margin += cullShadow.Blur * 3f + MathF.Max(MathF.Abs(cullShadow.OffsetX), MathF.Abs(cullShadow.OffsetY)) + MathF.Max(0f, cullShadow.Spread);
+                }
+                float left = r.X + offsetX - margin;
+                float top = r.Y + offsetY - margin;
+                float right = r.X + offsetX + r.W + margin;
+                float bottom = r.Y + offsetY + r.H + margin;
+                if (right <= clip.X || left >= clip.X + clip.W || bottom <= clip.Y || top >= clip.Y + clip.H)
+                {
+                    CulledElements++;
+                    return;
+                }
+            }
+        }
 
         Style baseStyle = el.Style;
         Style? focusOverlay = !el.IsDisabled && !el.IsExiting && el.IsFocused ? el.FocusedStyle : null;
@@ -243,6 +272,8 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
 
         // 4. Optional clip
         bool clipped = hasArea && overflow is Overflow.Hidden or Overflow.Scroll;
+        Rect? childClipDip = clipDip;
+        bool childParentClipsFlow = overflow == Overflow.Scroll;
         if (clipped)
         {
             scene.Ops.Add(new Op
@@ -252,6 +283,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                 Radii = radiiPx,
                 Continuous = radius.Continuous,
             });
+            childClipDip = clipDip is { } prevClip ? IntersectRect(prevClip, dipRect) : dipRect;
         }
 
         // 5. Text content, custom paint, or children
@@ -308,14 +340,14 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                         for (int i = 0; i < childCount; i++) snapshot[i] = el.Children[i];
                         for (int i = 0; i < snapshot.Length; i++)
                         {
-                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps);
+                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                     else
                     {
                         for (int i = 0; i < childCount; i++)
                         {
-                            PaintElement(scene, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps);
+                            PaintElement(scene, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                 }
@@ -328,14 +360,14 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                         for (int i = 0; i < order.Length; i++) snapshot[i] = el.Children[order[i]];
                         for (int i = 0; i < snapshot.Length; i++)
                         {
-                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps);
+                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                     else
                     {
                         for (int i = 0; i < order.Length; i++)
                         {
-                            PaintElement(scene, el.Children[order[i]], scale, opacity, totalOffX, totalOffY, textProps);
+                            PaintElement(scene, el.Children[order[i]], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                 }
@@ -434,5 +466,14 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             order[j + 1] = idx;
         }
         return order;
+    }
+
+    private static Rect IntersectRect(in Rect a, in Rect b)
+    {
+        float x0 = MathF.Max(a.X, b.X);
+        float y0 = MathF.Max(a.Y, b.Y);
+        float x1 = MathF.Min(a.X + a.W, b.X + b.W);
+        float y1 = MathF.Min(a.Y + a.H, b.Y + b.H);
+        return new Rect(x0, y0, MathF.Max(0f, x1 - x0), MathF.Max(0f, y1 - y0));
     }
 }

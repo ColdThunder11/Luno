@@ -5,6 +5,9 @@
     <Description>Retained desktop UI framework with Flex, Grid, and Stack layouts, spring animations, overlays, and rich controls for Luno.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Luno.Ui.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
     <ProjectReference Include="../Luno.Reactive/Luno.Reactive.csproj" />
     <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />

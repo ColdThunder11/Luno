@@ -5,6 +5,10 @@ using System;
 
 namespace Luno.Scene;
 
+/// <summary>Thrown by a GPU <see cref="ISurfaceRenderer"/> when the underlying graphics device or surface is lost and must be recreated or fallen back.</summary>
+public sealed class SurfaceDeviceLostException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
 /// <summary>Renders a retained <see cref="Scene"/> to a platform surface.</summary>
 public interface ISurfaceRenderer : IDisposable
 {

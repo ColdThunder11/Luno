@@ -21,6 +21,8 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     public PlatformCapabilities Capabilities => _appHwnd == 0 || _exiting ? default : new()
     {
         Clipboard = true,
+        FileClipboard = true,
+        FileDragSource = true,
         FileDialogs = true,
         TrayIcon = true,
         Notifications = Notifications.IsSupported,

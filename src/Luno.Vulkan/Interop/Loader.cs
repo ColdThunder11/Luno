@@ -15,8 +15,19 @@ namespace Luno.Vulkan.Interop;
 /// <summary>A Vulkan function's failure.</summary>
 public class VkException(string message) : Exception(message)
 {
+    public const int ErrorDeviceLost = -4;
+    public const int ErrorSurfaceLostKhr = -1000000000;
+
+    /// <summary>Raw Vulkan VkResult code, or 0 when not originating from a VkResult check.</summary>
+    public int Result { get; }
+
+    public bool IsDeviceLost => Result is ErrorDeviceLost or ErrorSurfaceLostKhr;
+
     internal VkException(string what, int result)
-        : this(what + " failed (" + Loader.ResultName(result) + ")") { }
+        : this(what + " failed (" + Loader.ResultName(result) + ")")
+    {
+        Result = result;
+    }
 }
 
 internal static unsafe partial class Native

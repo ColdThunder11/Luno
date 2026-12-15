@@ -32,6 +32,8 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
     public PlatformCapabilities Capabilities => _display == 0 || _disposed ? default : new()
     {
         Clipboard = true,
+        FileClipboard = true,
+        FileDragSource = true,
         FileDialogs = LinuxFileDialogs.IsSupported,
         TrayIcon = Xlib.XGetSelectionOwner(_display, Atoms.NetSystemTray) != 0,
         Notifications = Notifications.IsSupported,
@@ -80,7 +82,8 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
 
     // The exception a handler threw inside the loop, which Run rethrows.
     private ExceptionDispatchInfo? _pending;
-    private ITheme? _theme;
+    private LinuxTheme? _theme;
+    private int _themeRefreshQueued;
     private X11Clipboard? _clipboard;
     private IFileDialogs? _fileDialogs;
     private INotificationCenter? _notifications;
@@ -229,6 +232,7 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
         try
         {
             InitializeDisplay();
+            (_theme ??= new LinuxTheme()).StartWatching(QueueThemeCheck);
         }
         catch
         {
@@ -661,6 +665,19 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
 
     /// <summary>Destroys what the backend made. It runs before the process
     /// exits, so that Xlib does not report the connection closing as an error.</summary>
+    private void QueueThemeCheck()
+    {
+        if (_disposed || Interlocked.CompareExchange(ref _themeRefreshQueued, 1, 0) != 0) return;
+        Post(() =>
+        {
+            Interlocked.Exchange(ref _themeRefreshQueued, 0);
+            if (!_disposed && _theme?.Refresh() == true)
+            {
+                _handler.ThemeChanged();
+            }
+        });
+    }
+
     public void Dispose()
     {
         if (_disposed || _display == 0 || !IsMainThread)
@@ -682,6 +699,7 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
         Xlib.XCloseDisplay(_display);
         _display = 0;
         _fd = -1;
+        _theme?.Dispose();
         if (_wakeRead >= 0)
         {
             LibC.CloseFd(_wakeRead);

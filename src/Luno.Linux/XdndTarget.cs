@@ -273,4 +273,45 @@ internal sealed unsafe class XdndTarget
         }
         return [.. files];
     }
+
+    /// <summary>Encodes local file paths as RFC 2483 <c>text/uri-list</c> bytes.</summary>
+    internal static byte[] FormatUriList(IReadOnlyList<string> paths)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < paths.Count; i++)
+        {
+            string? p = paths[i];
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            sb.Append(ToFileUri(p)).Append("\r\n");
+        }
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>Encodes local file paths as <c>x-special/gnome-copied-files</c> copy payload.</summary>
+    internal static byte[] FormatGnomeCopiedFiles(IReadOnlyList<string> paths)
+    {
+        var sb = new StringBuilder("copy");
+        for (int i = 0; i < paths.Count; i++)
+        {
+            string? p = paths[i];
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            sb.Append('\n').Append(ToFileUri(p));
+        }
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    internal static string ToFileUri(string path)
+    {
+        string normalized = path.Replace('\\', '/');
+        if (!normalized.StartsWith('/')) normalized = "/" + normalized;
+        var sb = new StringBuilder("file://", normalized.Length + 16);
+        foreach (byte b in Encoding.UTF8.GetBytes(normalized))
+        {
+            bool safe = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+                || b is (byte)'/' or (byte)'-' or (byte)'_' or (byte)'.' or (byte)'~';
+            if (safe) sb.Append((char)b);
+            else sb.Append('%').Append(b.ToString("X2"));
+        }
+        return sb.ToString();
+    }
 }

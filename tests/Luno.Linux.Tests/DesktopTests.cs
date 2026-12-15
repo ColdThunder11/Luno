@@ -107,5 +107,22 @@ internal static class DesktopTests
             Assert.Equal(0, XdndTarget.Files([]).Length, "an empty list ");
             Assert.Equal(0, XdndTarget.Files("https://example.com/only"u8).Length, "no files ");
         });
+
+        Test.Run("XdndTarget formats text/uri-list and gnome-copied-files roundtrip with spaces and UTF-8", () =>
+        {
+            string[] paths = ["/home/me/hello world.txt", "/home/me/中文文档.md"];
+            byte[] uriList = XdndTarget.FormatUriList(paths);
+            string[] parsedUri = XdndTarget.Files(uriList);
+            Assert.Equal(2, parsedUri.Length, "uri-list roundtrip count ");
+            Assert.Equal(paths[0], parsedUri[0], "uri-list path 0 ");
+            Assert.Equal(paths[1], parsedUri[1], "uri-list path 1 ");
+
+            byte[] gnome = XdndTarget.FormatGnomeCopiedFiles(paths);
+            string gnomeText = Encoding.UTF8.GetString(gnome);
+            Assert.True(gnomeText.StartsWith("copy\nfile://", StringComparison.Ordinal), "gnome-copied-files header");
+            string[] parsedGnome = XdndTarget.Files(gnome);
+            Assert.Equal(2, parsedGnome.Length, "gnome-copied-files roundtrip count ");
+            Assert.Equal(paths[1], parsedGnome[1], "gnome-copied-files utf8 path ");
+        });
     }
 }

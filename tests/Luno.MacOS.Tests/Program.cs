@@ -100,6 +100,17 @@ internal static class Program
             Assert.Equal(default(PlatformCapabilities), macBackend.Capabilities, "before init ");
             Assert.True(macBackend.AppIcon is not null, "macOS AppIcon (Dock) available");
             Assert.True(macBackend.Notifications is not null, "macOS Notifications available");
+            Assert.True(macBackend.AppMenu is not null, "macOS AppMenu available");
+
+            (string k1, nuint m1) = MacOSAppMenu.ParseShortcut("Cmd+S");
+            Assert.Equal("s", k1, "Cmd+S key ");
+            Assert.Equal((nuint)(1 << 20), m1, "Cmd+S mask ");
+            (string k2, nuint m2) = MacOSAppMenu.ParseShortcut("Cmd+Shift+Z");
+            Assert.Equal("z", k2, "Cmd+Shift+Z key ");
+            Assert.Equal((nuint)((1 << 20) | (1 << 17)), m2, "Cmd+Shift+Z mask ");
+            (string k3, nuint m3) = MacOSAppMenu.ParseShortcut("Ctrl+Opt+Comma");
+            Assert.Equal(",", k3, "Ctrl+Opt+Comma key ");
+            Assert.Equal((nuint)((1 << 18) | (1 << 19)), m3, "Ctrl+Opt+Comma mask ");
             Assert.Equal("", MacOSTrayIcon.FormatMenuBarTitle("", "", hasImage: true, "Luno"), "icon-only menu bar title ");
             Assert.Equal(" 3", MacOSTrayIcon.FormatMenuBarTitle("", "3", hasImage: true, "Luno"), "icon + badge menu bar title ");
             Assert.Equal(" Luno (99+)", MacOSTrayIcon.FormatMenuBarTitle("Luno", "99+", hasImage: true, "Tip"), "icon + title + badge ");

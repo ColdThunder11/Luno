@@ -151,3 +151,34 @@ public interface IAppIcon
     /// <summary>Stops any active taskbar flash or Dock bounce.</summary>
     void CancelAttention();
 }
+
+/// <summary>An item inside a native application menu bar group (e.g. File → Save, Shortcut: "Cmd+S").</summary>
+public sealed record AppMenuItem(
+    string Label,
+    Action? OnClick = null,
+    string Shortcut = "",
+    bool IsSeparator = false,
+    bool Enabled = true,
+    bool Checked = false)
+{
+    public static AppMenuItem Separator { get; } = new(string.Empty, null, IsSeparator: true);
+}
+
+/// <summary>A top-level menu group in the native application menu bar (e.g. "File", "Edit", "View").</summary>
+public sealed record AppMenuGroup(string Title, params AppMenuItem[] Items);
+
+/// <summary>Cross-platform controller for the native application menu bar (macOS top <c>NSMenu</c>).</summary>
+public interface IAppMenu
+{
+    bool IsSupported { get; }
+    void SetMenuBar(params AppMenuGroup[] menus);
+    void Clear();
+}
+
+internal sealed class NullAppMenu : IAppMenu
+{
+    public static readonly NullAppMenu Instance = new();
+    public bool IsSupported => false;
+    public void SetMenuBar(params AppMenuGroup[] menus) { }
+    public void Clear() { }
+}

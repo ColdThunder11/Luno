@@ -40,6 +40,8 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     private nint _nsApp;
     private nint _runLoop;
     private nint _wakeSource;
+    private nint _themeObserver;
+    private static nint _themeObserverClass;
     private int _signaled;
     private bool _readySent;
     private bool _disposed;
@@ -50,6 +52,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     private MacOSNotificationCenter? _notifications;
     private MacOSDockIcon? _appIcon;
     private MacOSImageDecoder? _imageDecoder;
+    private MacOSAppMenu? _appMenu;
 
     internal static MacOSBackend? Current => _current;
 
@@ -60,6 +63,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
     public INotificationCenter Notifications => _notifications ??= new MacOSNotificationCenter();
     public IAppIcon AppIcon => _appIcon ??= new MacOSDockIcon();
     public IImageDecoder ImageDecoder => _imageDecoder ??= new MacOSImageDecoder();
+    public IAppMenu AppMenu => _appMenu ??= new MacOSAppMenu();
 
     public void Init(AppHandler handler, AppOptions options)
     {
@@ -77,6 +81,8 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
             var ctx = new CFRunLoopSourceContext { Perform = &OnRunLoopWake };
             _wakeSource = ObjC.CFRunLoopSourceCreate(0, 0, &ctx);
             ObjC.CFRunLoopAddSource(_runLoop, _wakeSource, ObjC.KCFRunLoopCommonModes);
+
+            RegisterThemeObserver();
         }
         finally
         {
@@ -202,10 +208,74 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
         }
     }
 
+    private void RegisterThemeObserver()
+    {
+        nint centerCls = ObjC.GetClass("NSDistributedNotificationCenter");
+        if (centerCls == 0 || !ObjC.RespondsTo(centerCls, "defaultCenter")) return;
+        nint center = ObjC.SendNint(centerCls, ObjC.Sel("defaultCenter"));
+        if (center == 0) return;
+
+        if (_themeObserverClass == 0)
+        {
+            nint existing = ObjC.GetClass("LunoThemeObserver");
+            if (existing != 0)
+            {
+                _themeObserverClass = existing;
+            }
+            else
+            {
+                nint cls = ObjC.AllocateClassPair("NSObject", "LunoThemeObserver");
+                if (cls == 0) return;
+                ObjC.AddMethod(cls, "onThemeChanged:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnThemeNotification, "v@:@");
+                ObjC.RegisterClassPair(cls);
+                _themeObserverClass = cls;
+            }
+        }
+
+        _themeObserver = ObjC.SendNint(ObjC.SendNint(_themeObserverClass, ObjC.Sel("alloc")), ObjC.Sel("init"));
+        if (_themeObserver != 0)
+        {
+            ObjC.SendVoid(center, ObjC.Sel("addObserver:selector:name:object:"),
+                _themeObserver, ObjC.Sel("onThemeChanged:"), ObjC.NSString("AppleInterfaceThemeChangedNotification"), 0);
+        }
+    }
+
+    private void UnregisterThemeObserver()
+    {
+        if (_themeObserver == 0) return;
+        nint centerCls = ObjC.GetClass("NSDistributedNotificationCenter");
+        if (centerCls != 0 && ObjC.RespondsTo(centerCls, "defaultCenter"))
+        {
+            nint center = ObjC.SendNint(centerCls, ObjC.Sel("defaultCenter"));
+            if (center != 0)
+            {
+                ObjC.SendVoid(center, ObjC.Sel("removeObserver:"), _themeObserver);
+            }
+        }
+        ObjC.Release(_themeObserver);
+        _themeObserver = 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void OnThemeNotification(nint self, nint cmd, nint notification)
+    {
+        MacOSBackend? backend = _current;
+        if (backend is null || backend._disposed) return;
+        backend.Post(() =>
+        {
+            if (!backend._disposed)
+            {
+                backend._handler.ThemeChanged();
+            }
+        });
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        UnregisterThemeObserver();
+        _appMenu?.Dispose();
         _appIcon?.Dispose();
         foreach (MacOSTrayIcon icon in _trayIcons.ToArray()) icon.Dispose();
         foreach (MacOSWindow win in _windows.ToArray()) win.Dispose();

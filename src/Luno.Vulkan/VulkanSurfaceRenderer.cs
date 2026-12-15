@@ -22,6 +22,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
     private readonly Differ _differ = new();
     private readonly FrameSlot[] _slots = new FrameSlot[RingSize];
     private int _slotIndex;
+    private bool _deviceLost;
     private bool _disposed;
 
     public string Name => $"Vulkan ({_device.Name})";
@@ -83,6 +84,19 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
     public bool Render(Scene.Scene scene)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        try
+        {
+            return RenderCore(scene);
+        }
+        catch (VkException ex) when (ex.IsDeviceLost)
+        {
+            _deviceLost = true;
+            throw new SurfaceDeviceLostException(ex.Message, ex);
+        }
+    }
+
+    private bool RenderCore(Scene.Scene scene)
+    {
 
         int width = scene.Width;
         int height = scene.Height;
@@ -170,7 +184,11 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         if (_disposed) return;
         _disposed = true;
 
-        _device.WaitIdle();
+        if (!_deviceLost)
+        {
+            try { _device.WaitIdle(); }
+            catch (VkException ex) when (ex.IsDeviceLost) { _deviceLost = true; }
+        }
         for (int i = 0; i < _slots.Length; i++)
         {
             if (_slots[i] is { } slot)
@@ -182,6 +200,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         _pass?.Dispose();
         _swapchain?.Dispose();
         _allocator.Dispose();
-        Devices.Keep(_device);
+        if (_deviceLost) Devices.DiscardLost(_device);
+        else Devices.Keep(_device);
     }
 }

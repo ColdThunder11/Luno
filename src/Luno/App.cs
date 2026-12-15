@@ -70,6 +70,9 @@ public static class App
     /// <summary>Primary background-resident system tray icon (Windows, Linux) / top menu-bar icon (macOS), when configured via <see cref="AppBuilder.Tray"/>.</summary>
     public static ITrayIcon? Tray { get; internal set; }
 
+    /// <summary>Native application top menu bar (macOS <c>NSMenu</c>).</summary>
+    public static IAppMenu Menu => Backend.AppMenu;
+
     /// <summary>Zero-dependency native OS image decoder (Windows WIC / macOS ImageIO; on Linux Luno's own PNG decoder with the desktop's gdk-pixbuf).</summary>
     public static IImageDecoder ImageDecoder => Backend.ImageDecoder;
 

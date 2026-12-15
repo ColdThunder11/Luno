@@ -39,7 +39,7 @@ dotnet run --project examples/Luno.Example -c Release --no-build -- --cpu
 dotnet add package Luno --prerelease
 ```
 
-> 主包 `Luno` 会自动引入全部 13 个模块化子包（`Luno.Core`、`Luno.Reactive`、`Luno.Ui` 与各平台/渲染后端），并在 `analyzers/dotnet/cs/` 内附带 `net10.0` 编译期分析器 `Luno.Analyzers`（适用于 `dotnet build`、VS Code 与 Rider）。只需单独使用响应式图或软光栅等子模块时，也可单独安装对应子包。
+> 主包 `Luno` 会自动引入全部 13 个模块化子包（`Luno.Core`、`Luno.Reactive`、`Luno.Ui` 与各平台/渲染后端），并在 `analyzers/dotnet/cs/` 内附带 `netstandard2.0` 编译期分析器 `Luno.Analyzers`（兼容 Visual Studio、Rider、VS Code 与 `dotnet build`）。只需单独使用响应式图或软光栅等子模块时，也可单独安装对应子包。
 
 ```csharp
 using Luno;
@@ -112,7 +112,7 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 
 ### 编译期检查
 
-通过 NuGet 安装主包 `Luno` 时，分析器 `Luno.Analyzers`（`net10.0` 目标，适用于 `dotnet build`、VS Code 与 Rider）会随 `analyzers/dotnet/cs/` 自动生效。仓库内源码开发时，示例项目通过 [分析器项目引用](examples/Luno.Example/Luno.Example.csproj) 启用检查；分析器使用 .NET SDK 随附的 Roslyn 程序集，不参与应用运行。其他源码项目可按相对路径添加同样的 `ProjectReference`，设置 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"`。
+通过 NuGet 安装主包 `Luno` 时，分析器 `Luno.Analyzers`（`netstandard2.0` 目标，兼容 Visual Studio、Rider、VS Code 与 `dotnet build`）会随 `analyzers/dotnet/cs/` 自动生效。仓库内源码开发时，示例项目通过 [分析器项目引用](examples/Luno.Example/Luno.Example.csproj) 启用检查；分析器仅在编译期与 IDE 中运行，不参与应用运行。其他源码项目可按相对路径添加同样的 `ProjectReference`，设置 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"`。
 
 | 编号 | 检查范围 |
 | --- | --- |

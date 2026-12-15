@@ -116,6 +116,7 @@ public sealed class WindowBuilder
     private readonly WindowOptions _options = new() { Surface = true, Center = true };
     private Signal<Theme>? _themeSignal;
     private Theme? _initialTheme;
+    private bool? _followSystemTheme;
     private Func<ISurface, ISurfaceRenderer>? _rendererFactory;
     private Scene.Image? _icon;
     private Func<LunoWindow, Element>? _content;
@@ -123,6 +124,9 @@ public sealed class WindowBuilder
     private Action<LunoWindow, string[]>? _filesDropped;
     private Action<LunoWindow>? _onReady;
     private Action<LunoWindow>? _onFramePresented;
+    private Func<LunoWindow, bool>? _onClosing;
+    private bool _hideOnClose;
+    private bool _explicitRenderer;
 
     public WindowBuilder Title(string title) { _options.Title = title; return this; }
     public WindowBuilder Size(int width, int height) { _options.Width = width; _options.Height = height; return this; }
@@ -133,15 +137,21 @@ public sealed class WindowBuilder
     public WindowBuilder AlwaysOnTop(bool topMost = true) { _options.AlwaysOnTop = topMost; return this; }
     public WindowBuilder Maximized(bool maximized = true) { _options.Maximized = maximized; return this; }
     public WindowBuilder Options(Action<WindowOptions> configure) { configure(_options); return this; }
-    public WindowBuilder Theme(Theme theme) { _initialTheme = theme; return this; }
-    public WindowBuilder Theme(Signal<Theme> themeSignal) { _themeSignal = themeSignal; return this; }
-    public WindowBuilder Renderer(RenderBackend backend) { _rendererFactory = surface => LunoApp.CreateRenderer(surface, backend); return this; }
-    public WindowBuilder Renderer(Func<ISurface, ISurfaceRenderer> factory) { _rendererFactory = factory; return this; }
-    public WindowBuilder UseAuto() { _rendererFactory = LunoApp.CreateAutoRenderer; return this; }
-    public WindowBuilder UseGpu() { _rendererFactory = LunoApp.CreateGpuRenderer; return this; }
-    public WindowBuilder UseVulkan() { _rendererFactory = LunoApp.CreateVulkanRenderer; return this; }
-    public WindowBuilder UseMetal() { _rendererFactory = LunoApp.CreateMetalRenderer; return this; }
-    public WindowBuilder UseCpu(bool cpu = true) { _rendererFactory = cpu ? LunoApp.CreateCpuRenderer : LunoApp.CreateAutoRenderer; return this; }
+    public WindowBuilder Theme(Theme theme) { _initialTheme = theme; _followSystemTheme = false; return this; }
+    public WindowBuilder Theme(Signal<Theme> themeSignal) { _themeSignal = themeSignal; _followSystemTheme = false; return this; }
+    /// <summary>Follow the operating system's light/dark appearance dynamically for this window.</summary>
+    public WindowBuilder SystemTheme() { _initialTheme = null; _followSystemTheme = true; return this; }
+    public WindowBuilder Renderer(RenderBackend backend) { _rendererFactory = surface => LunoApp.CreateRenderer(surface, backend); _explicitRenderer = backend != RenderBackend.Auto; return this; }
+    public WindowBuilder Renderer(Func<ISurface, ISurfaceRenderer> factory) { _rendererFactory = factory; _explicitRenderer = true; return this; }
+    public WindowBuilder UseAuto() { _rendererFactory = LunoApp.CreateAutoRenderer; _explicitRenderer = false; return this; }
+    public WindowBuilder UseGpu() { _rendererFactory = LunoApp.CreateGpuRenderer; _explicitRenderer = true; return this; }
+    public WindowBuilder UseVulkan() { _rendererFactory = LunoApp.CreateVulkanRenderer; _explicitRenderer = true; return this; }
+    public WindowBuilder UseMetal() { _rendererFactory = LunoApp.CreateMetalRenderer; _explicitRenderer = true; return this; }
+    public WindowBuilder UseCpu(bool cpu = true) { _rendererFactory = cpu ? LunoApp.CreateCpuRenderer : LunoApp.CreateAutoRenderer; _explicitRenderer = cpu; return this; }
+    /// <summary>Hides the window instead of closing it when the user clicks the close button (ideal for tray-resident apps).</summary>
+    public WindowBuilder HideOnClose(bool hide = true) { _hideOnClose = hide; return this; }
+    /// <summary>Intercepts user close attempts; return <see langword="false"/> to keep the window open.</summary>
+    public WindowBuilder OnClosing(Func<LunoWindow, bool> handler) { _onClosing = handler; return this; }
     public WindowBuilder Icon(Scene.Image image) { _icon = image; return this; }
 
     public WindowBuilder Content(Func<LunoWindow, Element> build) { _content = build; return this; }
@@ -179,9 +189,18 @@ public sealed class WindowBuilder
         return this;
     }
 
-    internal LunoWindow CreateAndShow(Theme defaultTheme)
+    internal LunoWindow CreateAndShow(
+        Theme defaultTheme,
+        bool defaultFollowSystem = false,
+        List<Signal<Theme>>? systemThemeSignals = null,
+        Action? onWindowClosed = null)
     {
+        bool followSystem = _followSystemTheme ?? (_themeSignal is null && _initialTheme is null && defaultFollowSystem);
         Signal<Theme> theme = _themeSignal ?? Reactive.Reactive.NewSignal(_initialTheme ?? defaultTheme);
+        if (followSystem && systemThemeSignals is not null)
+        {
+            systemThemeSignals.Add(theme);
+        }
         var win = new LunoWindow(theme);
 
         if (_icon is { } img)
@@ -192,6 +211,9 @@ public sealed class WindowBuilder
         Func<LunoWindow, Element> content = _content ?? (_ => Views.Box());
         ITextEngine textEngine = LunoApp.CreateDefaultTextEngine();
         Func<ISurface, ISurfaceRenderer> rendererFactory = _rendererFactory ?? LunoApp.CreateAutoRenderer;
+        Func<ISurface, ISurfaceRenderer>? fallbackFactory = !_explicitRenderer && LunoApp.EnableCpuFallback
+            ? LunoApp.CreateCpuRenderer
+            : null;
 
         var host = new UiWindowHost(
             buildView: () => Views.Provide(win, () => content(win)),
@@ -199,7 +221,22 @@ public sealed class WindowBuilder
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
-            postToMain: App.Post);
+            postToMain: App.Post,
+            fallbackRendererFactory: fallbackFactory);
+
+        if (_hideOnClose || _onClosing is not null)
+        {
+            host.ShouldCloseHandler = () =>
+            {
+                if (_onClosing is { } check && !check(win)) return false;
+                if (_hideOnClose)
+                {
+                    win.Native.Hide();
+                    return false;
+                }
+                return true;
+            };
+        }
 
         if (_contextMenu is { } menuProvider)
         {
@@ -222,6 +259,15 @@ public sealed class WindowBuilder
         {
             host.FramePresented += () => frameHandler(win);
         }
+
+        host.ClosedEvent += () =>
+        {
+            if (followSystem && systemThemeSignals is not null)
+            {
+                systemThemeSignals.Remove(theme);
+            }
+            onWindowClosed?.Invoke();
+        };
 
         IWindow native = App.NewWindow(_options, host);
         win.Bind(host, native);
@@ -274,13 +320,22 @@ public sealed class AppBuilder
     private readonly AppOptions _options = new();
     private readonly List<WindowBuilder> _windows = [];
     private readonly List<TrayBuilder> _trays = [];
+    private readonly List<Signal<Theme>> _systemThemeSignals = [];
+    private AppMenuGroup[]? _menuBar;
+    private int _openWindows;
     private Action? _onReady;
+    private Action<bool>? _onThemeChanged;
 
     private Theme? _defaultTheme = Ui.Theme.Dark;
 
     public AppBuilder Theme(Theme theme) { _defaultTheme = theme; return this; }
-    /// <summary>Read the system appearance when creating each window.</summary>
+    /// <summary>Follow the system light/dark appearance dynamically for windows without an explicit theme.</summary>
     public AppBuilder SystemTheme() { _defaultTheme = null; return this; }
+    /// <summary>Configures how the application handles shutdown when the last window closes.</summary>
+    public AppBuilder CloseMode(AppCloseMode mode) { _options.CloseMode = mode; return this; }
+    /// <summary>Configures the native application top menu bar (macOS <c>NSMenu</c>).</summary>
+    public AppBuilder Menu(params AppMenuGroup[] menus) { _menuBar = menus; return this; }
+    public AppBuilder OnThemeChanged(Action<bool> handler) { _onThemeChanged += handler; return this; }
     public AppBuilder Window<T>(string title, int width = 800, int height = 600) where T : Component, new() =>
         Window(title, width, height, w => w.Content(() => new T().Build()));
     public void Run() => LunoApp.RunBuilder(this);
@@ -322,16 +377,44 @@ public sealed class AppBuilder
     {
         ImageLoader.NativeDecoder ??= App.ImageDecoder;
         ImageLoader.PostToMain ??= App.Post;
+        if (_menuBar is { Length: > 0 } menus)
+        {
+            App.Menu.SetMenuBar(menus);
+        }
         _onReady?.Invoke();
         foreach (TrayBuilder tb in _trays)
         {
             ITrayIcon tray = tb.Create();
             App.Tray ??= tray;
         }
+        bool followSystem = _defaultTheme is null;
+        Theme resolvedDefault = _defaultTheme ?? (App.Theme.IsDark ? Ui.Theme.Dark : Ui.Theme.Light);
         foreach (WindowBuilder wb in _windows)
         {
-            wb.CreateAndShow(_defaultTheme ?? (App.Theme.IsDark ? Ui.Theme.Dark : Ui.Theme.Light));
+            _openWindows++;
+            wb.CreateAndShow(resolvedDefault, followSystem, _systemThemeSignals, OnWindowClosed);
         }
+    }
+
+    private void OnWindowClosed()
+    {
+        if (--_openWindows <= 0 && _options.CloseMode == AppCloseMode.ExitWhenLastWindowClosed)
+        {
+            App.Quit();
+        }
+    }
+
+    internal void HandleSystemThemeChanged(bool isDark)
+    {
+        Theme next = isDark ? Ui.Theme.Dark : Ui.Theme.Light;
+        Reactive.Reactive.Batch(() =>
+        {
+            for (int i = 0; i < _systemThemeSignals.Count; i++)
+            {
+                _systemThemeSignals[i].Set(next);
+            }
+        });
+        _onThemeChanged?.Invoke(isDark);
     }
 }
 
@@ -500,5 +583,6 @@ public static class LunoApp
     private sealed class BuilderAppHandler(AppBuilder builder) : AppHandler
     {
         public override void Ready() => builder.Start();
+        public override void ThemeChanged() => builder.HandleSystemThemeChanged(App.Theme.IsDark);
     }
 }

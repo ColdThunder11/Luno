@@ -44,6 +44,7 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
     private readonly List<Outgoing> _outgoing = []; // transfers in pieces, to the clients that asked
 
     private string _text = string.Empty; // what the app copied
+    private string[] _files = [];        // local file paths when files were copied
     private bool _own;                   // the owner window holds the CLIPBOARD selection
 
     // What the owner of a selection was asked for, and its answer.
@@ -88,9 +89,78 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
             return;
         }
         _text = text ?? string.Empty;
+        _files = [];
         _own = true;
         Xlib.XSetSelectionOwner(_backend.Display, _backend.Atoms.Clipboard, _window, 0);
         Xlib.XFlush(_backend.Display);
+    }
+
+    public bool WriteFiles(IReadOnlyList<string> paths)
+    {
+        if (paths is null || paths.Count == 0) return false;
+        var list = new List<string>(paths.Count);
+        for (int i = 0; i < paths.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(paths[i])) list.Add(paths[i]);
+        }
+        if (list.Count == 0) return false;
+        string[] copy = [.. list];
+        if (!_backend.IsMainThread)
+        {
+            _backend.Post(() => OwnFiles(copy));
+            return true;
+        }
+        return OwnFiles(copy);
+    }
+
+    private bool OwnFiles(string[] files)
+    {
+        if (_disposed || files.Length == 0) return false;
+        _files = files;
+        _text = string.Join('\n', files);
+        _own = true;
+        Xlib.XSetSelectionOwner(_backend.Display, _backend.Atoms.Clipboard, _window, 0);
+        Xlib.XFlush(_backend.Display);
+        return true;
+    }
+
+    public string[] ReadFiles()
+    {
+        if (!_backend.IsMainThread)
+        {
+            using var answered = new ManualResetEventSlim();
+            string[] files = [];
+            _backend.Post(() =>
+            {
+                try { files = ReadFilesOnLoop(); }
+                finally { answered.Set(); }
+            });
+            return answered.Wait(TimeSpan.FromMilliseconds(AnswerTimeoutMs * 4)) ? files : [];
+        }
+        return ReadFilesOnLoop();
+    }
+
+    private string[] ReadFilesOnLoop()
+    {
+        nint display = _backend.Display;
+        Atoms atoms = _backend.Atoms;
+        if (_own && Xlib.XGetSelectionOwner(display, atoms.Clipboard) == _window)
+        {
+            return [.. _files];
+        }
+        if (Xlib.XGetSelectionOwner(display, atoms.Clipboard) == 0)
+        {
+            return [];
+        }
+        if (Ask(atoms.Clipboard, atoms.TextUriList) is { Length: > 0 } bytes)
+        {
+            return XdndTarget.Files(bytes);
+        }
+        if (!_timedOut && Ask(atoms.Clipboard, atoms.GnomeCopiedFiles) is { Length: > 0 } gnomeBytes)
+        {
+            return XdndTarget.Files(gnomeBytes);
+        }
+        return [];
     }
 
     /// <summary>Pastes: what was copied to the clipboard, or, where nothing
@@ -233,9 +303,19 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
         {
             if (request.Target == atoms.Targets)
             {
-                XProperties.Set(display, request.Requestor, property, Xa.Atom,
-                    [atoms.Targets, atoms.Utf8String, atoms.TextPlainUtf8, atoms.TextPlain, atoms.Text, Xa.String]);
+                long[] offered = _files.Length > 0
+                    ? [atoms.Targets, atoms.TextUriList, atoms.GnomeCopiedFiles, atoms.Utf8String, atoms.TextPlainUtf8, atoms.TextPlain, atoms.Text, Xa.String]
+                    : [atoms.Targets, atoms.Utf8String, atoms.TextPlainUtf8, atoms.TextPlain, atoms.Text, Xa.String];
+                XProperties.Set(display, request.Requestor, property, Xa.Atom, offered);
                 given = true;
+            }
+            else if (_files.Length > 0 && request.Target == atoms.TextUriList)
+            {
+                given = Give(request, property, atoms.TextUriList, XdndTarget.FormatUriList(_files));
+            }
+            else if (_files.Length > 0 && request.Target == atoms.GnomeCopiedFiles)
+            {
+                given = Give(request, property, atoms.GnomeCopiedFiles, XdndTarget.FormatGnomeCopiedFiles(_files));
             }
             else if (request.Target == atoms.Utf8String || request.Target == atoms.TextPlainUtf8
                 || request.Target == atoms.TextPlain || request.Target == atoms.Text)

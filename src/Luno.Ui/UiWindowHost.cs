@@ -3,7 +3,6 @@
 
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 using Luno.Platform;
 using Luno.Reactive;
 using Luno.Scene;
@@ -20,21 +19,28 @@ public sealed class UiWindowHost : WindowHandler
 {
     private readonly Scene.Scene _scene = new();
     private readonly Func<ISurface, ISurfaceRenderer> _rendererFactory;
+    private readonly Func<ISurface, ISurfaceRenderer>? _fallbackRendererFactory;
     private readonly Action<Action>? _postToMain;
+    private readonly object _timerGate = new();
 
     private IWindow? _window;
     private ISurfaceRenderer? _renderer;
+    private Timer? _wakeTimer;
     private string _rendererName = "uninitialized";
     private bool _rendererInitTried;
-    private int _wakeGeneration;
+    private bool _closed;
 
     public UiTree Tree { get; }
     public int FramesDrawn { get; private set; }
     public string RendererName => _renderer?.Name ?? _rendererName;
 
+    /// <summary>Optional handler invoked before closing the window; returning false vetoes destruction (e.g. hide to tray).</summary>
+    public Func<bool>? ShouldCloseHandler { get; set; }
+
     public event Action<IWindow>? Ready;
     public event Action? FramePresented;
     public event Action<string[]>? FilesReceived;
+    public event Action? ClosedEvent;
 
     public UiWindowHost(
         Func<Element> buildView,
@@ -43,9 +49,11 @@ public sealed class UiWindowHost : WindowHandler
         Theme? initialTheme = null,
         Signal<Theme>? themeSignal = null,
         IClipboard? clipboard = null,
-        Action<Action>? postToMain = null)
+        Action<Action>? postToMain = null,
+        Func<ISurface, ISurfaceRenderer>? fallbackRendererFactory = null)
     {
         _rendererFactory = rendererFactory ?? throw new ArgumentNullException(nameof(rendererFactory));
+        _fallbackRendererFactory = fallbackRendererFactory;
         _postToMain = postToMain;
         Tree = new UiTree(buildView, textEngine, initialTheme, themeSignal, clipboard);
         Tree.DirtyChanged += OnTreeDirty;
@@ -66,6 +74,8 @@ public sealed class UiWindowHost : WindowHandler
     private void OnCursorChanged(Cursor cursor) => _window?.Surface?.SetCursor(cursor);
     private void OnTextInputChanged(TextInputState state) => _window?.Surface?.SetTextInput(in state);
 
+    public override bool ShouldClose() => ShouldCloseHandler?.Invoke() ?? true;
+
     public override void Resized()
     {
         _renderer?.InvalidateSize();
@@ -81,13 +91,19 @@ public sealed class UiWindowHost : WindowHandler
 
     public override void Closed()
     {
-        Interlocked.Increment(ref _wakeGeneration);
+        _closed = true;
+        lock (_timerGate)
+        {
+            _wakeTimer?.Dispose();
+            _wakeTimer = null;
+        }
         Tree.DirtyChanged -= OnTreeDirty;
         Tree.CursorChanged -= OnCursorChanged;
         Tree.TextInputChanged -= OnTextInputChanged;
         _renderer?.Dispose();
         _renderer = null;
         Tree.Dispose();
+        ClosedEvent?.Invoke();
     }
 
     public override bool SurfaceEvent(SurfaceEvent e)
@@ -127,32 +143,94 @@ public sealed class UiWindowHost : WindowHandler
         Tree.Tick();
         Tree.Paint(_scene, widthDip, heightDip, scale);
 
-        if (_renderer.Render(_scene))
+        if (RenderWithRecovery(surface))
         {
             surface.MarkPresented();
             FramesDrawn++;
             FramePresented?.Invoke();
         }
 
-        // Demand-driven animation scheduling: 0 idle frames when at rest!
+        // Demand-driven animation scheduling: 0 idle frames and 0 timer allocations when at rest!
         if (Tree.HasActiveAnimations)
         {
+            CancelWakeTimer();
             surface.RequestFrame();
         }
         else if (Tree.NextWakeDelaySeconds is { } delay && _postToMain is not null)
         {
-            int gen = Interlocked.Increment(ref _wakeGeneration);
             int delayMs = Math.Clamp((int)Math.Ceiling(delay * 1000.0), 10, 60_000);
-            _ = Task.Delay(delayMs).ContinueWith(_ =>
-            {
-                if (Volatile.Read(ref _wakeGeneration) == gen)
-                {
-                    _postToMain(() => _window?.Surface?.RequestFrame());
-                }
-            }, TaskScheduler.Default);
+            ScheduleWakeTimer(delayMs);
+        }
+        else
+        {
+            CancelWakeTimer();
         }
 
         return false;
+    }
+
+    private bool RenderWithRecovery(ISurface surface)
+    {
+        try
+        {
+            return _renderer!.Render(_scene);
+        }
+        catch (SurfaceDeviceLostException)
+        {
+            // GPU device lost (driver reset / sleep-wake / GPU switch): try recreating primary renderer once,
+            // then seamlessly fall back to CPU software renderer if configured.
+            _renderer?.Dispose();
+            _renderer = null;
+
+            try
+            {
+                _renderer = _rendererFactory(surface);
+                _rendererName = _renderer.Name;
+                return _renderer.Render(_scene);
+            }
+            catch
+            {
+                _renderer?.Dispose();
+                _renderer = null;
+                if (_fallbackRendererFactory is not null)
+                {
+                    _renderer = _fallbackRendererFactory(surface);
+                    _rendererName = _renderer.Name;
+                    return _renderer.Render(_scene);
+                }
+                throw;
+            }
+        }
+    }
+
+    private void ScheduleWakeTimer(int delayMs)
+    {
+        lock (_timerGate)
+        {
+            if (_closed) return;
+            _wakeTimer ??= new Timer(static state => ((UiWindowHost)state!).OnWakeTimerFired(), this, Timeout.Infinite, Timeout.Infinite);
+            _wakeTimer.Change(delayMs, Timeout.Infinite);
+        }
+    }
+
+    private void CancelWakeTimer()
+    {
+        lock (_timerGate)
+        {
+            _wakeTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+    }
+
+    private void OnWakeTimerFired()
+    {
+        if (_closed) return;
+        _postToMain?.Invoke(() =>
+        {
+            if (!_closed)
+            {
+                _window?.Surface?.RequestFrame();
+            }
+        });
     }
 
     private void EnsureRenderer(ISurface surface)

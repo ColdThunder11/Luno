@@ -22,7 +22,7 @@ public sealed class ViewAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor Unstable = Rule("LUNO004", "Unstable row identity",
         "Use a stable item key instead of generating a new key on each update");
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Snapshot, Branch, Rebuild, Unstable];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Snapshot, Branch, Rebuild, Unstable);
 
     public override void Initialize(AnalysisContext context)
     {

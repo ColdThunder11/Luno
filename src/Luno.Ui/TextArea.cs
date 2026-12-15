@@ -33,6 +33,7 @@ internal sealed class TextAreaController
     private string? _layoutText;
     private TextStyle _layoutStyle;
     private float _layoutWidth = -1f;
+    private readonly TextUndoStack _undo = new();
 
     public TextAreaController(Element el, Signal<string> value, string placeholder)
     {
@@ -258,6 +259,7 @@ internal sealed class TextAreaController
         else { _anchor = _caret = idx; }
 
         EnsureCaretVisible(tl, _caret);
+        _undo.BreakCoalescing();
         ResetCaretBlink();
         _el.MarkPaintDirty();
     }
@@ -271,6 +273,7 @@ internal sealed class TextAreaController
         (float innerX, float innerY, _, _) = InnerBox();
         _caret = tl.HitTest(e.X - innerX, e.Y - innerY + _scrollY);
         EnsureCaretVisible(tl, _caret);
+        _undo.BreakCoalescing();
         ResetCaretBlink();
         _el.MarkPaintDirty();
     }
@@ -457,11 +460,33 @@ internal sealed class TextAreaController
                 e.Handled = true;
                 return;
 
+            case Key.Z when cmd && !shift:
+                if (_undo.TryUndo(raw, _caret, _anchor, out TextSnapshot undoSnap))
+                {
+                    ApplySnapshot(undoSnap);
+                }
+                e.Handled = true;
+                return;
+
+            case Key.Y when cmd:
+            case Key.Z when cmd && shift:
+                if (_undo.TryRedo(raw, _caret, _anchor, out TextSnapshot redoSnap))
+                {
+                    ApplySnapshot(redoSnap);
+                }
+                e.Handled = true;
+                return;
+
             case Key.V when cmd:
                 if (_el.Tree is { } treeV)
                 {
                     string pasted = treeV.Clipboard.ReadText().Replace("\r\n", "\n").Replace('\r', '\n');
-                    if (pasted.Length > 0) ReplaceSelection(pasted);
+                    if (pasted.Length > 0)
+                    {
+                        _undo.BreakCoalescing();
+                        ReplaceSelection(pasted);
+                        _undo.BreakCoalescing();
+                    }
                 }
                 e.Handled = true;
                 return;
@@ -485,8 +510,27 @@ internal sealed class TextAreaController
         start = Math.Clamp(start, 0, raw.Length);
         end = Math.Clamp(end, start, raw.Length);
         string updated = string.Concat(raw.AsSpan(0, start), replacement, raw.AsSpan(end));
+        if (updated == raw) return;
+
+        TextEditKind kind = replacement.Length == 1 && start == end ? TextEditKind.Insert
+            : replacement.Length == 0 && end - start == 1 ? TextEditKind.Delete
+            : TextEditKind.Other;
+        bool hasBreak = replacement.Length > 0 && (char.IsWhiteSpace(replacement[0]) || replacement[0] == '\n');
+        _undo.RecordBeforeEdit(raw, _caret, _anchor, kind, start, replacement.Length, hasBreak);
+
         _caret = _anchor = start + replacement.Length;
         _value.Set(updated);
+        string display = BuildDisplayText(out _, out _, out int visualCaret);
+        EnsureCaretVisible(EnsureLayout(display), visualCaret);
+        _el.MarkPaintDirty();
+    }
+
+    private void ApplySnapshot(TextSnapshot snap)
+    {
+        _preferredX = -1f;
+        _caret = Math.Clamp(snap.Caret, 0, snap.Text.Length);
+        _anchor = Math.Clamp(snap.Anchor, 0, snap.Text.Length);
+        _value.Set(snap.Text);
         string display = BuildDisplayText(out _, out _, out int visualCaret);
         EnsureCaretVisible(EnsureLayout(display), visualCaret);
         _el.MarkPaintDirty();

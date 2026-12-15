@@ -292,5 +292,256 @@ internal static class DesktopTests
             Assert.Equal(1, view.Groups(x => x % 2).Count);
             Assert.Equal(4, view.Get()[0]);
         });
+
+        Test.Run("Layout subtree caching skips clean branches and invalidates on dirty child", () =>
+        {
+            var widthA = State(80f);
+            using var tree = new UiTree(() =>
+                Row(
+                    Box().Width(widthA).Height(40f).WithTag("branchA"),
+                    Column(
+                        Label("Static child 1"),
+                        Label("Static child 2"),
+                        Label("Static child 3")
+                    ).Width(160f).WithTag("branchB")
+                ).Gap(10f));
+
+            tree.Layout(400f, 200f);
+            tree.LayoutEngine.ResetStats();
+
+            // Mutate only branchA -> branchB subtree should hit both Measure & Arrange caches.
+            widthA.Set(120f);
+            tree.Layout(400f, 200f);
+
+            Assert.Near(120f, tree.FindByTag("branchA")!.LayoutRect.W, 0.5f, "branchA resized ");
+            Assert.Near(130f, tree.FindByTag("branchB")!.LayoutRect.X, 0.5f, "branchB shifted ");
+            Assert.Greater(tree.LayoutEngine.MeasureCacheHits, 0, "clean subtree hit Measure cache ");
+
+            // Second mutation that keeps branchB at same rect (e.g. inside branchA child) -> Arrange cache hits too.
+            tree.LayoutEngine.ResetStats();
+            tree.FindByTag("branchA")!.MarkLayoutDirty();
+            tree.Layout(400f, 200f);
+            Assert.Greater(tree.LayoutEngine.ArrangeCacheHits, 0, "clean subtree hit Arrange cache ");
+        });
+
+        Test.Run("UiPainter culls off-screen children inside scrolled containers", () =>
+        {
+            var items = new Element[80];
+            for (int i = 0; i < items.Length; i++)
+            {
+                items[i] = Box(Label($"Item #{i}")).Height(30f);
+            }
+            using var tree = new UiTree(() =>
+                ScrollView(Column(items).Gap(4f)).Size(300f, 120f));
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 300f, 120f, 1f);
+            Assert.Greater(tree.Painter.CulledElements, 60, "most off-screen scroll items culled ");
+        });
+
+        Test.Run("TextInput and TextArea support coalesced Undo/Redo (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)", () =>
+        {
+            var mod = OperatingSystem.IsMacOS() ? Modifiers.Super : Modifiers.Ctrl;
+            var single = State("hi");
+            var multi = State("line1");
+            using var tree = new UiTree(() => Column(
+                TextInput(single).Size(240f, 38f).WithTag("in"),
+                TextArea(multi).Size(240f, 100f).WithTag("area")
+            ).Gap(8f));
+            tree.Layout(300f, 200f);
+
+            Element input = tree.FindByTag("in")!;
+            tree.Focus(input);
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = " " });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "a" });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "b" });
+            Assert.Equal("hi ab", single.Peek(), "typed text ");
+
+            // Undo coalesced word "ab", then space " "
+            Press(tree, Key.Z, mod);
+            Assert.Equal("hi ", single.Peek(), "undo word ");
+            Press(tree, Key.Z, mod);
+            Assert.Equal("hi", single.Peek(), "undo space ");
+
+            // Redo with Ctrl+Y and Ctrl+Shift+Z
+            Press(tree, Key.Y, mod);
+            Assert.Equal("hi ", single.Peek(), "redo Ctrl+Y ");
+            Press(tree, Key.Z, mod | Modifiers.Shift);
+            Assert.Equal("hi ab", single.Peek(), "redo Ctrl+Shift+Z ");
+
+            // TextArea undo/redo across newline
+            Element area = tree.FindByTag("area")!;
+            tree.Focus(area);
+            Press(tree, Key.Enter);
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "line2" });
+            Assert.Equal("line1\nline2", multi.Peek(), "area edited ");
+            Press(tree, Key.Z, mod);
+            Assert.Equal("line1\n", multi.Peek(), "area undo line2 ");
+            Press(tree, Key.Z, mod);
+            Assert.Equal("line1", multi.Peek(), "area undo newline ");
+            Press(tree, Key.Y, mod);
+            Assert.Equal("line1\n", multi.Peek(), "area redo newline ");
+        });
+
+        Test.Run("SplitView drags divider with min-size clamping and double-click reset", () =>
+        {
+            var ratio = State(0.5f);
+            using var tree = new UiTree(() =>
+                SplitView(
+                    Box().WithTag("left"),
+                    Box().WithTag("right"),
+                    Direction.Row,
+                    initialRatio: 0.4f,
+                    minFirst: 80f,
+                    minSecond: 100f,
+                    splitterSize: 6f,
+                    ratio: ratio).Size(406f, 200f));
+
+            tree.Layout(406f, 200f);
+            tree.Layout(406f, 200f); // settle reactive Arranging span
+            Assert.Near(200f, tree.FindByTag("left")!.LayoutRect.W, 1f, "initial 50% width ");
+
+            // Drag handle from x=203 to x=50 (should clamp at minFirst=80)
+            Pointer(tree, SurfaceEventKind.PointerDown, 203f, 100f);
+            Pointer(tree, SurfaceEventKind.PointerMove, 50f, 100f);
+            Pointer(tree, SurfaceEventKind.PointerUp, 50f, 100f);
+            tree.Layout(406f, 200f);
+            Assert.Near(80f, tree.FindByTag("left")!.LayoutRect.W, 1f, "clamped minFirst ");
+
+            // Double-click handle resets to initialRatio (0.4 -> 160px)
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 83f, Y = 100f, Button = 0, Clicks = 2 });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = 83f, Y = 100f, Button = 0 });
+            tree.Layout(406f, 200f);
+            Assert.Near(160f, tree.FindByTag("left")!.LayoutRect.W, 1f, "double-click reset to 0.4 ");
+        });
+
+        Test.Run("RichText renders inline spans, triggers LinkSpan clicks, and updates reactively", () =>
+        {
+            int linkClicks = 0;
+            var highlight = State("v1");
+            using var tree = new UiTree(() =>
+                RichText(() =>
+                [
+                    Span("Hello "),
+                    CodeSpan(highlight.Get()),
+                    Span(" "),
+                    LinkSpan("docs", () => linkClicks++),
+                ]).Width(300f));
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 300f, 100f, 1f);
+            Assert.Greater(scene.Ops.Count, 0, "RichText painted ops ");
+
+            // Find the clickable link token and click its center
+            Element? linkEl = FindInteractive(tree.Root);
+            Assert.NotNull(linkEl, "LinkSpan interactive element found ");
+            var lr = linkEl!.LayoutRect;
+            Click(tree, lr.X + lr.W * 0.5f, lr.Y + lr.H * 0.5f);
+            Assert.Equal(1, linkClicks, "LinkSpan clicked ");
+
+            highlight.Set("v2");
+            tree.Paint(scene, 300f, 100f, 1f);
+            Assert.True(CollectAllText(tree.Root).Contains("v2"), "reactive RichText updated to v2");
+        });
+
+        Test.Run("UiWindowHost recovers from SurfaceDeviceLostException via fallback renderer and respects ShouldCloseHandler", () =>
+        {
+            int primaryCreates = 0;
+            int fallbackRenders = 0;
+            var host = new UiWindowHost(
+                buildView: () => Label("Recovery Test"),
+                rendererFactory: _ =>
+                {
+                    primaryCreates++;
+                    return new FailingGpuRenderer(failOnRender: primaryCreates == 1, throwOnCreate: primaryCreates > 1);
+                },
+                fallbackRendererFactory: _ => new CountingFallbackRenderer(() => fallbackRenders++));
+
+            host.ShouldCloseHandler = () => false;
+            Assert.False(host.ShouldClose(), "ShouldCloseHandler vetoed close");
+
+            var fakeWin = new FakeRecoveryWindow();
+            host.Attach(fakeWin);
+            host.SurfaceEvent(new SurfaceEvent { Kind = SurfaceEventKind.Frame });
+
+            Assert.Equal(2, primaryCreates, "retried primary renderer once before falling back ");
+            Assert.Equal(1, fallbackRenders, "fallback CPU renderer rendered frame ");
+            Assert.Equal("CPU Fallback", host.RendererName, "active renderer switched to fallback ");
+            Assert.Equal(1, host.FramesDrawn, "frame presented cleanly ");
+            host.Closed();
+        });
+    }
+
+    private static Element? FindInteractive(Element root)
+    {
+        if (root.ClickHandler is not null) return root;
+        for (int i = 0; i < root.Children.Count; i++)
+        {
+            if (FindInteractive(root.Children[i]) is { } hit) return hit;
+        }
+        return null;
+    }
+
+    private static string CollectAllText(Element root)
+    {
+        string s = root.TextContent;
+        for (int i = 0; i < root.Children.Count; i++) s += CollectAllText(root.Children[i]);
+        return s;
+    }
+
+    private sealed class FailingGpuRenderer(bool failOnRender, bool throwOnCreate) : Scene.ISurfaceRenderer
+    {
+        public string Name => "MockGPU";
+        public void InvalidateSize() { }
+        public bool Render(Scene.Scene scene)
+        {
+            if (throwOnCreate) throw new InvalidOperationException("GPU permanently unavailable");
+            if (failOnRender) throw new Scene.SurfaceDeviceLostException("VK_ERROR_DEVICE_LOST");
+            return true;
+        }
+        public void Dispose() { }
+    }
+
+    private sealed class CountingFallbackRenderer(Action onRender) : Scene.ISurfaceRenderer
+    {
+        public string Name => "CPU Fallback";
+        public void InvalidateSize() { }
+        public bool Render(Scene.Scene scene) { onRender(); return true; }
+        public void Dispose() { }
+    }
+
+    private sealed class FakeRecoverySurface : ISurface
+    {
+        public SurfaceNative Native => default;
+        public SurfaceSize Size() => new(320, 200, 1);
+        public void RequestFrame() { }
+        public double RefreshRate() => 60;
+        public void PresentPixels(ReadOnlySpan<byte> pixels, int stride, int width, int height) { }
+        public void MarkPresented() { }
+        public void SetTextInput(in TextInputState state) { }
+        public void SetCursor(Cursor cursor) { }
+        public void Dispose() { }
+    }
+
+    private sealed class FakeRecoveryWindow : IWindow
+    {
+        public nint Handle => 0;
+        public ISurface? Surface { get; } = new FakeRecoverySurface();
+        public string Title { get; set; } = "";
+        public bool IsVisible => true;
+        public void Show() { }
+        public void ShowInactive() { }
+        public void Hide() { }
+        public void Close() { }
+        public void Activate() { }
+        public DipRect Bounds { get; set; }
+        public DipSize ContentSize { get; set; }
+        public bool IsResizable => true;
+        public bool IsMinimized => false;
+        public bool IsMaximized => false;
+        public void BeginDragMove() { }
+        public void Minimize() { }
+        public void ToggleMaximize() { }
+        public void Dispose() { }
     }
 }

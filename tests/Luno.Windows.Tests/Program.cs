@@ -378,6 +378,78 @@ internal static class Program
             Assert.Equal(255, decGif.PremulRgba[3], "WIC GIF A ");
         });
 
+        Test.Run("Win32 file clipboard (CF_HDROP) and OLE IDataObject structs & roundtrip", () =>
+        {
+            unsafe
+            {
+                Assert.Equal(20, sizeof(DROPFILES), "DROPFILES size ");
+                Assert.Equal(32, sizeof(FORMATETC), "FORMATETC x64 size ");
+                Assert.Equal(24, sizeof(STGMEDIUM), "STGMEDIUM x64 size ");
+            }
+
+            string[] paths = [System.IO.Path.GetFullPath("README.md"), System.IO.Path.GetFullPath("LICENSE")];
+            nint hGlobal = Win32Clipboard.BuildDropFilesGlobal(paths);
+            Assert.True(hGlobal != 0, "DROPFILES HGLOBAL allocated");
+            try
+            {
+                string[] parsed = Win32Clipboard.ReadDropFiles(hGlobal);
+                Assert.Equal(2, parsed.Length, "HDROP path count ");
+                Assert.Equal(paths[0], parsed[0], "HDROP path 0 ");
+                Assert.Equal(paths[1], parsed[1], "HDROP path 1 ");
+            }
+            finally
+            {
+                Win32.GlobalFree(hGlobal);
+            }
+
+            unsafe
+            {
+                nint dataObj = Win32FileDrag.CreateTestDataObject(paths);
+                Assert.True(dataObj != 0, "IDataObject created");
+                try
+                {
+                    FORMATETC hdropFmt = new() { cfFormat = (ushort)Win32Clipboard.CfHDrop, dwAspect = 1, lindex = -1, tymed = 1 };
+                    FORMATETC textFmt = new() { cfFormat = (ushort)ImeConst.CfUnicodeText, dwAspect = 1, lindex = -1, tymed = 1 };
+                    Assert.Equal(0, Win32FileDrag.QueryTestDataObject(dataObj, &hdropFmt), "IDataObject accepts CF_HDROP ");
+                    Assert.True(Win32FileDrag.QueryTestDataObject(dataObj, &textFmt) < 0, "IDataObject rejects CF_UNICODETEXT");
+
+                    STGMEDIUM med = default;
+                    Assert.Equal(0, Win32FileDrag.GetTestDataObject(dataObj, &hdropFmt, &med), "IDataObject GetData S_OK ");
+                    Assert.Equal(1u, med.tymed, "STGMEDIUM TYMED_HGLOBAL ");
+                    Assert.True(med.hGlobal != 0, "STGMEDIUM hGlobal valid");
+                    try
+                    {
+                        string[] fromOle = Win32Clipboard.ReadDropFiles(med.hGlobal);
+                        Assert.Equal(2, fromOle.Length, "OLE HDROP count ");
+                        Assert.Equal(paths[0], fromOle[0], "OLE HDROP path 0 ");
+                    }
+                    finally
+                    {
+                        Win32.ReleaseStgMedium(&med);
+                    }
+                }
+                finally
+                {
+                    Win32FileDrag.ReleaseTestDataObject(dataObj);
+                }
+            }
+
+            var clip = new Win32Clipboard(() => 0);
+            string prevText = clip.ReadText();
+            try
+            {
+                Assert.True(clip.WriteFiles(paths), "Win32Clipboard.WriteFiles succeeded");
+                string[] readBack = clip.ReadFiles();
+                Assert.Equal(2, readBack.Length, "Win32Clipboard.ReadFiles count ");
+                Assert.Equal(paths[0], readBack[0], "Win32Clipboard.ReadFiles path 0 ");
+                Assert.Equal(paths[1], readBack[1], "Win32Clipboard.ReadFiles path 1 ");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(prevText)) clip.WriteText(prevText);
+            }
+        });
+
         return Test.Exit();
     }
 }

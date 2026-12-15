@@ -11,7 +11,7 @@ namespace Luno.Analyzers;
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ReactiveArgumentFix)), Shared]
 public sealed class ReactiveArgumentFix : CodeFixProvider
 {
-    public override ImmutableArray<string> FixableDiagnosticIds => ["LUNO001"];
+    public override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create("LUNO001");
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
 
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)

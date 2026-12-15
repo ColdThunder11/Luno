@@ -464,6 +464,28 @@ internal static class Devices
         Release(device);
     }
 
+    /// <summary>Discards a lost device so the next <see cref="Acquire"/> creates a fresh logical device.</summary>
+    internal static void DiscardLost(SharedDevice device)
+    {
+        lock (Gate)
+        {
+            if (ReferenceEquals(_kept, device))
+            {
+                _kept = null;
+            }
+            if (ReferenceEquals(_current, device))
+            {
+                _current = null;
+            }
+            if (--device.Refs > 0)
+            {
+                return;
+            }
+            try { device.Destroy(); }
+            catch { /* Best-effort cleanup after VK_ERROR_DEVICE_LOST. */ }
+        }
+    }
+
     /// <summary>Lets go of the device, freeing it with its last renderer.</summary>
     internal static void Release(SharedDevice device)
     {

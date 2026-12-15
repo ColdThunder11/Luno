@@ -101,6 +101,8 @@ internal sealed unsafe class Surface : ISurface
     /// <summary>Tells that the content's first frame reached the surface.</summary>
     public void MarkPresented() => _drawn = true;
 
+    public bool BeginFileDrag(IReadOnlyList<string> paths) => Win32FileDrag.BeginFileDrag(paths);
+
     public void SetTextInput(in TextInputState state)
     {
         bool enable = state.Active && !state.Secure;

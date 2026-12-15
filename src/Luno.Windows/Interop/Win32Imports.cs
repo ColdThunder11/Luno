@@ -287,6 +287,15 @@ internal static unsafe partial class Win32
     internal static partial int CoInitializeEx(void* reserved, uint coinit);
 
     [LibraryImport("ole32.dll")]
+    internal static partial int OleInitialize(void* reserved);
+
+    [LibraryImport("ole32.dll")]
+    internal static partial int DoDragDrop(nint pDataObj, nint pDropSource, uint dwOKEffects, uint* pdwEffect);
+
+    [LibraryImport("ole32.dll")]
+    internal static partial void ReleaseStgMedium(void* pmedium);
+
+    [LibraryImport("ole32.dll")]
     internal static partial int CoCreateInstance(Guid* rclsid, nint pUnkOuter, uint dwClsContext, Guid* riid, nint* ppv);
 
     [LibraryImport("dwmapi.dll")]
