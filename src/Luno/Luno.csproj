@@ -20,7 +20,7 @@
     <ProjectReference Include="../Luno.Windows/Luno.Windows.csproj" />
     <ProjectReference Include="../Luno.MacOS/Luno.MacOS.csproj" />
     <ProjectReference Include="../Luno.Linux/Luno.Linux.csproj" />
-    <ProjectReference Include="../Luno.Analyzers/Luno.Analyzers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../Luno.Analyzers/Luno.Analyzers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" Condition="'$(PublishAot)' != 'true'" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../Luno.Analyzers/bin/$(Configuration)/netstandard2.0/Luno.Analyzers.dll"

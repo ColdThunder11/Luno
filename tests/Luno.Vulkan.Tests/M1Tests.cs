@@ -30,15 +30,33 @@ internal static class M1Tests
         AssertValidSpirv(BuiltinShaders.PassVertex, "pass_vertex.spv");
         AssertValidSpirv(BuiltinShaders.Down, "down.spv");
         AssertValidSpirv(BuiltinShaders.Blur, "blur.spv");
-        AssertValidSpirv(BuiltinShaders.EffectStub, "effect_stub.spv");
 
         Assert.False(BuiltinShaders.Fragment.SequenceEqual(BuiltinShaders.FragmentDual),
             "fragmentDual must differ from fragment");
 
-        string normalized = (BuiltinShaders.ShaderSource + BuiltinShaders.EffectTemplate)
-            .Replace("\r\n", "\n", StringComparison.Ordinal);
-        string actualSum = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
-        Assert.Equal(BuiltinShaders.ShaderSum, actualSum, "ShaderSum mismatch against embedded GLSL ");
+        // Source GLSL and effect_stub.spv are verified from disk (not embedded in runtime DLL).
+        string? shadersDir = FindShadersDirectory();
+        if (shadersDir is not null)
+        {
+            AssertValidSpirv(File.ReadAllBytes(Path.Combine(shadersDir, "Compiled", "effect_stub.spv")), "effect_stub.spv");
+            string glsl = File.ReadAllText(Path.Combine(shadersDir, "shader.glsl"))
+                + File.ReadAllText(Path.Combine(shadersDir, "effect.glsl"));
+            string normalized = glsl.Replace("\r\n", "\n", StringComparison.Ordinal);
+            string actualSum = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+            Assert.Equal(BuiltinShaders.ShaderSum, actualSum, "ShaderSum mismatch against GLSL sources ");
+        }
+    }
+
+    private static string? FindShadersDirectory()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "Luno.Vulkan", "Shaders");
+            if (Directory.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+        return null;
     }
 
     public static void DeltaPatchRoundTrip()

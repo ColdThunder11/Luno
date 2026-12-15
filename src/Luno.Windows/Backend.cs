@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using Luno.Platform;
-using Microsoft.Win32;
 using Luno.Windows.Interop;
 
 namespace Luno.Windows;
@@ -372,11 +371,25 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     }
 }
 
-/// <summary>The system's appearance, from the user's preferences.</summary>
-internal sealed class Theme : ITheme
+/// <summary>The system's appearance, from the user's preferences (via advapi32 RegGetValueW, no Microsoft.Win32.Registry dependency).</summary>
+internal sealed unsafe class Theme : ITheme
 {
-    private const string PersonalizeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    private static readonly nint HKeyCurrentUser = unchecked((nint)0x80000001);
+    private const uint RrfRtRegDword = 0x00000010;
+    private const string PersonalizeSubKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     /// <summary>Whether the system's apps are in their dark appearance.</summary>
-    public bool IsDark => Registry.GetValue(PersonalizeKey, "AppsUseLightTheme", null) is int light && light == 0;
+    public bool IsDark
+    {
+        get
+        {
+            uint value = 1;
+            uint size = sizeof(uint);
+            fixed (char* subKey = PersonalizeSubKey)
+            fixed (char* name = "AppsUseLightTheme")
+            {
+                return Win32.RegGetValueW(HKeyCurrentUser, subKey, name, RrfRtRegDword, null, &value, &size) == 0 && value == 0;
+            }
+        }
+    }
 }

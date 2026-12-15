@@ -71,6 +71,55 @@ public static partial class Views
         return host;
     }
 
+    /// <summary>Two proportional panes with a draggable divider; double-clicking resets to <paramref name="initialRatio"/>.</summary>
+    public static Element SplitView(Element first, Element second, Direction direction = Direction.Row,
+        float initialRatio = 0.5f, float minFirst = 80f, float minSecond = 80f, float splitterSize = 6f,
+        Signal<float>? ratio = null)
+    {
+        bool row = direction == Direction.Row;
+        float def = Math.Clamp(initialRatio, 0.05f, 0.95f);
+        Signal<float> splitRatio = ratio ?? State(def);
+        Signal<float> span = State(0f);
+        float ClampSize(float total, float r)
+        {
+            float usable = MathF.Max(0f, total - splitterSize);
+            if (usable <= 0f) return 0f;
+            float lo = MathF.Min(minFirst, usable * 0.5f);
+            return Math.Clamp(usable * Math.Clamp(r, 0f, 1f), lo, MathF.Max(lo, usable - minSecond));
+        }
+
+        float origin = 0f, start = 0f;
+        var paneA = Box(first).Overflow(Overflow.Hidden).NoShrink();
+        var paneB = Box(second).Overflow(Overflow.Hidden).Grow().MinWidth(0f).MinHeight(0f);
+        paneA.BindStyle(el =>
+        {
+            float total = span.Get();
+            if (total <= 0f) return;
+            float size = ClampSize(total, splitRatio.Get());
+            if (row) el.Width(size); else el.Height(size);
+        });
+        var handle = Box().NoShrink().AlignSelf(Align.Stretch).Cursor(row ? Cursor.ResizeColumn : Cursor.ResizeRow)
+            .ThemeStyle((el, t) => el.Background(t.BorderSubtle).Hover(h => h.Background = t.Accent.WithAlpha(0.55f)).Pressed(p => p.Background = t.Accent))
+            .OnPointerDown(e =>
+            {
+                if (e.Clicks >= 2) { splitRatio.Set(def); return; }
+                origin = row ? e.X : e.Y;
+                start = ClampSize(span.Peek(), splitRatio.Peek());
+            })
+            .OnPointerMove(e =>
+            {
+                if (span.Peek() <= splitterSize) return;
+                float usable = MathF.Max(1f, span.Peek() - splitterSize);
+                float lo = MathF.Min(minFirst, usable * 0.5f);
+                float next = Math.Clamp(start + (row ? e.X : e.Y) - origin, lo, MathF.Max(lo, usable - minSecond));
+                splitRatio.Set(next / usable);
+            });
+        if (row) handle.Width(splitterSize); else handle.Height(splitterSize);
+        var host = (row ? Row(paneA, handle, paneB) : Column(paneA, handle, paneB)).Overflow(Overflow.Hidden);
+        host.Arranging = (w, h) => { float s = row ? w : h; if (MathF.Abs(s - span.Peek()) > 0.5f) span.Set(s); };
+        return host;
+    }
+
     public static Element Breadcrumb<T, TKey>(Func<IReadOnlyList<T>> path, Func<T, TKey> key,
         Func<T, string> label, Action<T> navigate) where TKey : notnull =>
         ForEach(path, key, (item, index) => Row(

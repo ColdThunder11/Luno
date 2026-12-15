@@ -9,7 +9,8 @@ namespace Luno;
 /// thread.</summary>
 public static class App
 {
-    private static readonly Lazy<IBackend> Made = new(() => BackendFactory!());
+    private static readonly object BackendGate = new();
+    private static IBackend? _backend;
 
     /// <summary>Makes the backend: the platform's own, unless the app sets
     /// another here before the backend is first used.</summary>
@@ -17,7 +18,17 @@ public static class App
 
     /// <summary>The backend, made on the thread that first asks for it: the
     /// main thread, whose event loop it needs.</summary>
-    public static IBackend Backend => Made.Value;
+    public static IBackend Backend
+    {
+        get
+        {
+            if (_backend is { } existing) return existing;
+            lock (BackendGate)
+            {
+                return _backend ??= BackendFactory!();
+            }
+        }
+    }
 
     /// <summary>Query on the main thread from OnReady onwards. Device probes
     /// are cached. Desktop services are sampled on each call.</summary>
@@ -29,13 +40,13 @@ public static class App
             return Backend switch
             {
 #if LUNO_MACOS
-                MacOS.MacOSBackend => features with { Metal = MetalAvailable.Value },
+                MacOS.MacOSBackend => features with { Metal = _metalAvailable ??= Metal.MetalDevice.IsAvailable() },
 #endif
 #if LUNO_WINDOWS
-                Windows.WindowsBackend => features with { Vulkan = VulkanAvailable.Value },
+                Windows.WindowsBackend => features with { Vulkan = _vulkanAvailable ??= Vulkan.VulkanStatus.IsAvailable() },
 #endif
 #if LUNO_LINUX
-                Linux.LinuxBackend => features with { Vulkan = VulkanAvailable.Value },
+                Linux.LinuxBackend => features with { Vulkan = _vulkanAvailable ??= Vulkan.VulkanStatus.IsAvailable() },
 #endif
                 _ => features,
             };
@@ -43,10 +54,10 @@ public static class App
     }
 
 #if LUNO_MACOS
-    private static readonly Lazy<bool> MetalAvailable = new(Metal.MetalDevice.IsAvailable);
+    private static bool? _metalAvailable;
 #endif
 #if LUNO_WINDOWS || LUNO_LINUX
-    private static readonly Lazy<bool> VulkanAvailable = new(Vulkan.VulkanStatus.IsAvailable);
+    private static bool? _vulkanAvailable;
 #endif
 
     /// <summary>Whether the calling thread is the one the event loop runs on.</summary>

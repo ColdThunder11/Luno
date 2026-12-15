@@ -169,6 +169,22 @@ dotnet pack Luno.slnx -c Release -o artifacts/nupkg
 </ItemGroup>
 ```
 
+若希望进一步压缩 NativeAOT 可执行文件体积（Luno 文本排版不依赖 .NET ICU 文化表），可在应用项目中添加官方体积优先开关：
+
+```xml
+<PropertyGroup>
+  <OptimizationPreference>Size</OptimizationPreference>
+  <InvariantGlobalization>true</InvariantGlobalization>
+  <StackTraceSupport>false</StackTraceSupport>
+  <EventSourceSupport>false</EventSourceSupport>
+  <DebuggerSupport>false</DebuggerSupport>
+  <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+  <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+</PropertyGroup>
+```
+
+> 如需通过 `ImageLoader.FromUrlAsync` 或 `Views.Image("https://...")` 加载远程网络图片，请在应用启动时注册 `ImageLoader.UrlFetcher = (url, ct) => httpClient.GetByteArrayAsync(url, ct)`；默认不内置 `HttpClient`，离线应用发布 NativeAOT 时不会引入 `System.Net.Http` / TLS / 加密库。
+
 ## macOS（Apple Silicon）
 
 在已登录的图形桌面中运行。若同时安装了 Homebrew Formula 和微软官方 SDK，请用 `dotnet --info` 确认实际使用的 SDK 路径。微软安装包通常位于 `/usr/local/share/dotnet`。

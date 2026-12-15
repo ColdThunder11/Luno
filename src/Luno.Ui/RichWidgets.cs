@@ -180,8 +180,8 @@ internal static class RichWidgets
         bool pixelated = false,
         bool grayscale = false)
     {
-        if (Uri.TryCreate(pathOrUrl, UriKind.Absolute, out Uri? uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        if (pathOrUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || pathOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             return CreateImageFromUrl(pathOrUrl, fit, placeholder, pixelated, grayscale);
         }

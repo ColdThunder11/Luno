@@ -1,11 +1,11 @@
 // High-level multi-format image loader and ImageFit geometry calculator.
 // Delegates decoding exclusively to the platform's zero-dependency native OS image codec
-// (Windows WIC / macOS ImageIO).
+// (Windows WIC / macOS ImageIO / Linux PNG+gdk-pixbuf).
+// Remote URL fetching is opt-in via UrlFetcher so offline NativeAOT apps omit System.Net.Http / TLS / Crypto.
 
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Luno.Core;
@@ -28,18 +28,24 @@ public enum ImageFit : byte
     ScaleDown = 4,
 }
 
-/// <summary>Decodes and caches images via native OS codecs (Windows WIC / macOS ImageIO).</summary>
+/// <summary>Decodes and caches images via native OS codecs (Windows WIC / macOS ImageIO / Linux).</summary>
 public static class ImageLoader
 {
-    private static readonly ConcurrentDictionary<(string Path, long Ticks), Scene.Image> FileCache = new();
-    private static readonly ConcurrentDictionary<string, Scene.Image> UrlCache = new(StringComparer.Ordinal);
-    private static readonly Lazy<HttpClient> SharedHttp = new(() => new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
+    private static readonly object CacheGate = new();
+    private static readonly Dictionary<string, (long Ticks, Scene.Image Image)> FileCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, Scene.Image> UrlCache = new(StringComparer.Ordinal);
 
-    /// <summary>Native platform decoder wired automatically by <c>LunoApp</c> (Windows WIC / macOS ImageIO).</summary>
+    /// <summary>Native platform decoder wired automatically by <c>LunoApp</c>.</summary>
     public static IImageDecoder? NativeDecoder { get; set; }
 
     /// <summary>Main-thread dispatcher wired automatically by <c>LunoApp</c> for async image loads.</summary>
     public static Action<Action>? PostToMain { get; set; }
+
+    /// <summary>
+    /// Optional async fetcher for HTTP(S) image URLs (e.g. <c>(url, ct) =&gt; httpClient.GetByteArrayAsync(url, ct)</c>).
+    /// Kept opt-in so offline NativeAOT apps do not link <c>System.Net.Http</c> or TLS/cryptography assemblies.
+    /// </summary>
+    public static Func<string, CancellationToken, Task<byte[]>>? UrlFetcher { get; set; }
 
     /// <summary>Decodes encoded image bytes (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF, etc.) via the native OS codec.</summary>
     public static Scene.Image FromBytes(ReadOnlySpan<byte> bytes)
@@ -57,9 +63,15 @@ public static class ImageLoader
             ?? throw new InvalidOperationException("No native IImageDecoder is registered. Start via LunoApp.Run or set ImageLoader.NativeDecoder.");
         string fullPath = Path.GetFullPath(path);
         long ticks = File.GetLastWriteTimeUtc(fullPath).Ticks;
-        if (cache && FileCache.TryGetValue((fullPath, ticks), out Scene.Image? cached))
+        if (cache)
         {
-            return cached;
+            lock (CacheGate)
+            {
+                if (FileCache.TryGetValue(fullPath, out var entry) && entry.Ticks == ticks)
+                {
+                    return entry.Image;
+                }
+            }
         }
 
         DecodedImage decoded = decoder.DecodeFile(fullPath);
@@ -67,7 +79,10 @@ public static class ImageLoader
 
         if (cache)
         {
-            FileCache[(fullPath, ticks)] = img;
+            lock (CacheGate)
+            {
+                FileCache[fullPath] = (ticks, img);
+            }
         }
         return img;
     }
@@ -85,24 +100,36 @@ public static class ImageLoader
         }
     }
 
-    /// <summary>Downloads and decodes an image asynchronously on a background thread (with in-memory URL caching).</summary>
+    /// <summary>Downloads and decodes an image asynchronously using <see cref="UrlFetcher"/> (with in-memory URL caching).</summary>
     public static async Task<Scene.Image> FromUrlAsync(string url, CancellationToken cancellationToken = default)
     {
-        if (UrlCache.TryGetValue(url, out Scene.Image? cached))
+        lock (CacheGate)
         {
-            return cached;
+            if (UrlCache.TryGetValue(url, out Scene.Image? cached))
+            {
+                return cached;
+            }
         }
-        byte[] data = await SharedHttp.Value.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false);
+        Func<string, CancellationToken, Task<byte[]>> fetcher = UrlFetcher
+            ?? throw new InvalidOperationException(
+                "No ImageLoader.UrlFetcher is registered. Set ImageLoader.UrlFetcher = (u, ct) => httpClient.GetByteArrayAsync(u, ct) to load remote images.");
+        byte[] data = await fetcher(url, cancellationToken).ConfigureAwait(false);
         Scene.Image decoded = await Task.Run(() => FromBytes(data), cancellationToken).ConfigureAwait(false);
-        UrlCache[url] = decoded;
+        lock (CacheGate)
+        {
+            UrlCache[url] = decoded;
+        }
         return decoded;
     }
 
     /// <summary>Clears cached file and URL images.</summary>
     public static void ClearCache()
     {
-        FileCache.Clear();
-        UrlCache.Clear();
+        lock (CacheGate)
+        {
+            FileCache.Clear();
+            UrlCache.Clear();
+        }
     }
 
     /// <summary>Computes destination DIP rect and source pixel crop rect for <paramref name="fit"/>.</summary>

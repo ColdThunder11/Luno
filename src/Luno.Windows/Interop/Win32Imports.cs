@@ -322,6 +322,9 @@ internal static unsafe partial class Win32
     [LibraryImport("uiautomationcore.dll")]
     internal static partial int UiaClientsAreListening();
 
+    [LibraryImport("advapi32.dll")]
+    internal static partial int RegGetValueW(nint hkey, char* lpSubKey, char* lpValue, uint dwFlags, uint* pdwType, void* pvData, uint* pcbData);
+
     [LibraryImport("ole32.dll")]
     internal static partial int CoCreateInstance(Guid* rclsid, nint pUnkOuter, uint dwClsContext, Guid* riid, nint* ppv);
 

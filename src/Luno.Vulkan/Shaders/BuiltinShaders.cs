@@ -1,10 +1,8 @@
 // Loads the ahead-of-time compiled SPIR-V shader modules embedded in Luno.Vulkan,
 // and reconstructs the dual-source fragment shader from its compact word delta.
 
-using System.Buffers.Binary;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Luno.Vulkan.Shaders;
 
@@ -12,37 +10,19 @@ internal static partial class BuiltinShaders
 {
     private static readonly Assembly ResourceAssembly = typeof(BuiltinShaders).Assembly;
 
-    private static readonly Lazy<byte[]> VertexBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.vertex.spv"));
-    private static readonly Lazy<byte[]> FragmentBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.fragment.spv"));
-    private static readonly Lazy<byte[]> FragmentDualDeltaBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.fragment_dual.delta"));
-    private static readonly Lazy<byte[]> FragmentDualBytes = new(() => ApplyDelta(FragmentBytes.Value, FragmentDualDeltaBytes.Value));
-    private static readonly Lazy<byte[]> PassVertexBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.pass_vertex.spv"));
-    private static readonly Lazy<byte[]> DownBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.down.spv"));
-    private static readonly Lazy<byte[]> BlurBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.blur.spv"));
-    private static readonly Lazy<byte[]> EffectStubBytes = new(() => LoadBytes("Luno.Vulkan.Shaders.effect_stub.spv"));
+    private static byte[]? _vertex;
+    private static byte[]? _fragment;
+    private static byte[]? _fragmentDual;
+    private static byte[]? _passVertex;
+    private static byte[]? _down;
+    private static byte[]? _blur;
 
-    public static ReadOnlySpan<byte> Vertex => VertexBytes.Value;
-    public static ReadOnlySpan<byte> Fragment => FragmentBytes.Value;
-    public static ReadOnlySpan<byte> FragmentDual => FragmentDualBytes.Value;
-    public static ReadOnlySpan<byte> PassVertex => PassVertexBytes.Value;
-    public static ReadOnlySpan<byte> Down => DownBytes.Value;
-    public static ReadOnlySpan<byte> Blur => BlurBytes.Value;
-    public static ReadOnlySpan<byte> EffectStub => EffectStubBytes.Value;
-
-    public static string ShaderSource => LoadText("Luno.Vulkan.Shaders.shader.glsl");
-    public static string EffectTemplate => LoadText("Luno.Vulkan.Shaders.effect.glsl");
-
-    /// <summary>Assembles a custom effect's full Vulkan GLSL 4.50 fragment shader source.</summary>
-    public static string BuildEffectSource(string effectGlsl)
-    {
-        string template = EffectTemplate.Replace("\r\n", "\n", StringComparison.Ordinal);
-        string shader = ShaderSource.Replace("\r\n", "\n", StringComparison.Ordinal);
-        const string marker = "\n// effect\n";
-        int cut = template.IndexOf(marker, StringComparison.Ordinal);
-        string head = cut >= 0 ? template[..cut] : template;
-        string tail = cut >= 0 ? template[(cut + marker.Length)..] : string.Empty;
-        return "#version 450\n#define EFFECT\n" + shader + "\n" + head + "\n" + effectGlsl + "\n" + tail;
-    }
+    public static ReadOnlySpan<byte> Vertex => _vertex ??= LoadBytes("Luno.Vulkan.Shaders.vertex.spv");
+    public static ReadOnlySpan<byte> Fragment => _fragment ??= LoadBytes("Luno.Vulkan.Shaders.fragment.spv");
+    public static ReadOnlySpan<byte> FragmentDual => _fragmentDual ??= ApplyDelta(Fragment, LoadBytes("Luno.Vulkan.Shaders.fragment_dual.delta"));
+    public static ReadOnlySpan<byte> PassVertex => _passVertex ??= LoadBytes("Luno.Vulkan.Shaders.pass_vertex.spv");
+    public static ReadOnlySpan<byte> Down => _down ??= LoadBytes("Luno.Vulkan.Shaders.down.spv");
+    public static ReadOnlySpan<byte> Blur => _blur ??= LoadBytes("Luno.Vulkan.Shaders.blur.spv");
 
     /// <summary>Applies a [keep, drop, insertCount, inserted...] word delta to a SPIR-V module.</summary>
     internal static byte[] ApplyDelta(ReadOnlySpan<byte> baseBytes, ReadOnlySpan<byte> deltaBytes)
@@ -95,6 +75,4 @@ internal static partial class BuiltinShaders
         stream.ReadExactly(buffer);
         return buffer;
     }
-
-    private static string LoadText(string resourceName) => Encoding.UTF8.GetString(LoadBytes(resourceName));
 }
