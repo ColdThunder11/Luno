@@ -72,6 +72,9 @@ internal sealed class TextInputController
 
         el.IsPassword = isPassword;
         el.AcceptsTextInput = true;
+        el.AccessibleRole(AccessibilityRole.TextInput, leaf: true)
+          .AccessibleValue(() => value.Get() ?? string.Empty, s => value.Set(SanitizeSingleLine(s)));
+        if (!string.IsNullOrEmpty(placeholder)) el.AccessibleDescription(placeholder);
         el.Focusable(true)
           .Cursor(Cursor.Text)
           .Overflow(Overflow.Hidden)

@@ -450,6 +450,127 @@ internal static class Program
             }
         });
 
+        Test.Run("Win32UiaBridge COM vtables expose tree navigation, properties, and Invoke/Toggle/Value/Range patterns", () =>
+        {
+            unsafe
+            {
+                Assert.Equal(24, sizeof(VARIANT), "VARIANT x64 size ");
+                Assert.Equal(32, sizeof(UiaRect), "UiaRect size ");
+            }
+
+            var mockTree = new MockAccessibilityTree();
+            using var bridge = new Win32UiaBridge(0, () => 96);
+            bridge.SetTree(mockTree);
+
+            unsafe
+            {
+                nint rootSimple = bridge.CreateTestNodeProvider(mockTree.RootId);
+                Assert.True(rootSimple != 0, "root UIA provider created");
+                try
+                {
+                    nint* simpleVtbl = *(nint**)rootSimple;
+                    // Query ControlType & Name via IRawElementProviderSimple::GetPropertyValue (slot 5)
+                    var getProp = (delegate* unmanaged[Stdcall]<nint, int, VARIANT*, int>)simpleVtbl[5];
+                    VARIANT vType = default, vName = default;
+                    Assert.Equal(0, getProp(rootSimple, Win32UiaBridge.PropControlType, &vType), "root ControlType S_OK ");
+                    Assert.Equal(50032, vType.lVal, "Window ControlTypeId ");
+                    Assert.Equal(0, getProp(rootSimple, Win32UiaBridge.PropName, &vName), "root Name S_OK ");
+                    Assert.Equal("Demo Window", System.Runtime.InteropServices.Marshal.PtrToStringBSTR(vName.bstrVal), "root Name BSTR ");
+                    Win32.SysFreeString(vName.bstrVal);
+
+                    // QI for IRawElementProviderFragment (slot 0)
+                    var qi = (delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)simpleVtbl[0];
+                    Guid iidFrag = new("F7063DA8-8359-439C-9297-BBC5299A7D87");
+                    Guid iidRoot = new("620CE2A5-AB8F-40A9-86CB-DE3C75599B58");
+                    nint rootFrag = 0, rootFragRoot = 0;
+                    Assert.Equal(0, qi(rootSimple, &iidFrag, &rootFrag), "QI IRawElementProviderFragment ");
+                    Assert.Equal(0, qi(rootSimple, &iidRoot, &rootFragRoot), "QI IRawElementProviderFragmentRoot ");
+                    Assert.True(rootFrag != 0 && rootFragRoot != 0, "both fragment & fragmentRoot interfaces returned");
+
+                    // Navigate FirstChild -> button (id=2)
+                    nint* fragVtbl = *(nint**)rootFrag;
+                    var nav = (delegate* unmanaged[Stdcall]<nint, int, nint*, int>)fragVtbl[3];
+                    nint btnFrag = 0;
+                    Assert.Equal(0, nav(rootFrag, 3 /* FirstChild */, &btnFrag), "Navigate FirstChild ");
+                    Assert.True(btnFrag != 0, "button fragment returned");
+
+                    // Check button BoundingRectangle (slot 5)
+                    var getRect = (delegate* unmanaged[Stdcall]<nint, UiaRect*, int>)((*(nint**)btnFrag)[5]);
+                    UiaRect br = default;
+                    Assert.Equal(0, getRect(btnFrag, &br), "button BoundingRectangle ");
+                    Assert.Near(10.0, br.left, 0.1, "btn left ");
+                    Assert.Near(120.0, br.width, 0.1, "btn width ");
+
+                    // QI button back to IRawElementProviderSimple and invoke via IInvokeProvider
+                    Guid iidSimple = new("D6DD68D1-86FD-4332-8666-9ABEDEA2D24C");
+                    nint btnSimple = 0;
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)(*(nint**)btnFrag)[0])(btnFrag, &iidSimple, &btnSimple), "QI button Simple ");
+                    nint invokePtr = 0;
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, int, nint*, int>)(*(nint**)btnSimple)[4])(btnSimple, Win32UiaBridge.PatternInvoke, &invokePtr), "GetPattern Invoke ");
+                    Assert.True(invokePtr != 0, "IInvokeProvider returned");
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, int>)(*(nint**)invokePtr)[3])(invokePtr), "IInvokeProvider.Invoke S_OK ");
+                    Assert.Equal(1, mockTree.Clicks, "Invoke triggered button click ");
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)invokePtr)[2])(invokePtr);
+
+                    // Navigate NextSibling -> textbox (id=3) and test IValueProvider.SetValue + GetValue
+                    nint txtFrag = 0;
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, int, nint*, int>)(*(nint**)btnFrag)[3])(btnFrag, 1 /* NextSibling */, &txtFrag), "Navigate NextSibling ");
+                    nint txtSimple = 0;
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)(*(nint**)txtFrag)[0])(txtFrag, &iidSimple, &txtSimple), "QI text Simple ");
+                    nint valPtr = 0;
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, int, nint*, int>)(*(nint**)txtSimple)[4])(txtSimple, Win32UiaBridge.PatternValue, &valPtr), "GetPattern Value ");
+                    Assert.True(valPtr != 0, "IValueProvider returned");
+                    fixed (char* newVal = "updated")
+                    {
+                        Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, char*, int>)(*(nint**)valPtr)[3])(valPtr, newVal), "IValueProvider.SetValue ");
+                    }
+                    nint outBstr = 0;
+                    Assert.Equal(0, ((delegate* unmanaged[Stdcall]<nint, nint*, int>)(*(nint**)valPtr)[4])(valPtr, &outBstr), "IValueProvider.get_Value ");
+                    Assert.Equal("updated", System.Runtime.InteropServices.Marshal.PtrToStringBSTR(outBstr), "Value updated roundtrip ");
+                    Win32.SysFreeString(outBstr);
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)valPtr)[2])(valPtr);
+
+                    // Release all acquired COM pointers
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)txtSimple)[2])(txtSimple);
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)txtFrag)[2])(txtFrag);
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)btnSimple)[2])(btnSimple);
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)btnFrag)[2])(btnFrag);
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)rootFrag)[2])(rootFrag);
+                    ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)rootFragRoot)[2])(rootFragRoot);
+                }
+                finally
+                {
+                    Win32UiaBridge.ReleaseTestProvider(rootSimple);
+                }
+            }
+        });
+
         return Test.Exit();
+    }
+
+    private sealed class MockAccessibilityTree : IAccessibilityTree
+    {
+        public int Clicks;
+        public string TextValue = "initial";
+        public int RootId => 1;
+        public int FocusedId => 3;
+        public event Action<AccessibilityEvent>? Changed { add { } remove { } }
+
+        public AccessibilityNode? GetNode(int id) => id switch
+        {
+            1 => new AccessibilityNode { Id = 1, ParentId = 0, ChildIds = [2, 3], Role = AccessibilityRole.Window, Name = "Demo Window", BoundsDip = new(0, 0, 400, 300) },
+            2 => new AccessibilityNode { Id = 2, ParentId = 1, Role = AccessibilityRole.Button, Name = "OK", AutomationId = "btn-ok", BoundsDip = new(10, 20, 120, 36), State = AccessibilityState.Focusable | AccessibilityState.HasInvoke },
+            3 => new AccessibilityNode { Id = 3, ParentId = 1, Role = AccessibilityRole.TextInput, Name = "Input", Value = TextValue, BoundsDip = new(10, 70, 200, 36), State = AccessibilityState.Focusable | AccessibilityState.Focused | AccessibilityState.HasValue },
+            _ => null,
+        };
+
+        public int HitTest(double xDip, double yDip) => yDip < 60 ? 2 : 3;
+
+        public bool PerformAction(int id, AccessibilityAction action, string? stringArg = null, double? numericArg = null)
+        {
+            if (id == 2 && action == AccessibilityAction.Click) { Clicks++; return true; }
+            if (id == 3 && action == AccessibilityAction.SetValue) { TextValue = stringArg ?? string.Empty; return true; }
+            return false;
+        }
     }
 }

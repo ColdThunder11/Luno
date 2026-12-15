@@ -22,6 +22,7 @@ public sealed class UiTree : IDisposable
     private readonly bool _ownsTextSystem;
     private readonly LayoutEngine _layout;
     private readonly UiPainter _painter;
+    private readonly UiAccessibilityTree _accessibility;
     private readonly List<Element> _focusScratch = [];
 
     private float _laidWidth = -1f;
@@ -46,6 +47,8 @@ public sealed class UiTree : IDisposable
     public Element OverlayRoot { get; }
     public IClipboard Clipboard { get; set; }
     public Element? Focused => _focused;
+    public IAccessibilityTree Accessibility => _accessibility;
+    internal UiAccessibilityTree AccessibilityInternal => _accessibility;
     public FocusManager FocusManager { get; }
     public CommandManager Commands { get; } = new();
     public DragDropManager DragDrop { get; }
@@ -103,6 +106,7 @@ public sealed class UiTree : IDisposable
     {
         FocusManager = new(this);
         DragDrop = new(this);
+        _accessibility = new UiAccessibilityTree(this);
         _textSystem = textSystem;
         _ownsTextSystem = ownsTextSystem;
         _layout = new LayoutEngine(textSystem);
@@ -144,6 +148,10 @@ public sealed class UiTree : IDisposable
         host.Run(() => child = Reactive.Reactive.NewOwner());
         return child;
     }
+
+    internal void RegisterElement(Element el) => _accessibility.Register(el);
+    internal void UnregisterElement(Element el) => _accessibility.Unregister(el);
+    internal void NotifyAccessibility(AccessibilityEventKind kind, int nodeId) => _accessibility.Raise(kind, nodeId);
 
     internal void NotifyDirty()
     {
@@ -199,6 +207,7 @@ public sealed class UiTree : IDisposable
             target.FocusChangedHandler?.Invoke(true);
         }
         SyncTextInputState(force: true);
+        _accessibility.Raise(AccessibilityEventKind.FocusChanged, _accessibility.FocusedId);
     }
 
     public void FocusNext(bool reverse = false)

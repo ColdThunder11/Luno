@@ -35,6 +35,7 @@ internal sealed unsafe class MacOSSurface : ISurface
 
     // Cursor state
     private Cursor _cursor = Cursor.Default;
+    private MacOSAccessibilityBridge? _accessibility;
 
     internal MacOSSurface(MacOSWindow window, int width, int height)
     {
@@ -128,6 +129,17 @@ internal sealed unsafe class MacOSSurface : ISurface
     public double RefreshRate() => 60.0;
 
     public void MarkPresented() { }
+
+    public void SetAccessibility(IAccessibilityTree? tree)
+    {
+        if (tree is null)
+        {
+            _accessibility?.SetTree(null);
+            return;
+        }
+        _accessibility ??= new MacOSAccessibilityBridge(_window.NsWindow, _nsView);
+        _accessibility.SetTree(tree);
+    }
 
     public void PresentPixels(ReadOnlySpan<byte> pixels, int stride, int width, int height)
     {
@@ -294,6 +306,8 @@ internal sealed unsafe class MacOSSurface : ISurface
     {
         if (_disposed) return;
         _disposed = true;
+        _accessibility?.Dispose();
+        _accessibility = null;
         ViewMap.TryRemove(_nsView, out _);
         ObjC.Release(_layer);
         ObjC.Release(_nsView);
@@ -339,9 +353,34 @@ internal sealed unsafe class MacOSSurface : ISurface
         ObjC.AddMethod(cls, "draggingEntered:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nuint>)&DraggingEntered, "Q@:@");
         ObjC.AddMethod(cls, "performDragOperation:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&PerformDragOperation, "c@:@");
 
+        // NSAccessibility container methods
+        ObjC.AddMethod(cls, "isAccessibilityElement", (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&ViewIsAccessibilityElement, "c@:");
+        ObjC.AddMethod(cls, "accessibilityRole", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&ViewAccessibilityRole, "@@:");
+        ObjC.AddMethod(cls, "accessibilityChildren", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&ViewAccessibilityChildren, "@@:");
+        ObjC.AddMethod(cls, "accessibilityFocusedUIElement", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&ViewAccessibilityFocused, "@@:");
+        ObjC.AddMethod(cls, "accessibilityHitTest:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, CGPoint, nint>)&ViewAccessibilityHitTest, "@@:{CGPoint=dd}");
+
         ObjC.RegisterClassPair(cls);
         _viewClass = cls;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ViewIsAccessibilityElement(nint self, nint cmd) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ViewAccessibilityRole(nint self, nint cmd) => ObjC.NSString("AXGroup");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ViewAccessibilityChildren(nint self, nint cmd) =>
+        ViewMap.TryGetValue(self, out MacOSSurface? s) && s._accessibility is { } ax ? ax.GetChildrenArrayForView() : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ViewAccessibilityFocused(nint self, nint cmd) =>
+        ViewMap.TryGetValue(self, out MacOSSurface? s) && s._accessibility is { } ax ? ax.GetFocusedElementForView() : self;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ViewAccessibilityHitTest(nint self, nint cmd, CGPoint pt) =>
+        ViewMap.TryGetValue(self, out MacOSSurface? s) && s._accessibility is { } ax ? ax.HitTestScreenPoint(pt) : self;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte IsFlipped(nint self, nint cmd) => 1;

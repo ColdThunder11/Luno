@@ -111,6 +111,17 @@ internal static class Program
             (string k3, nuint m3) = MacOSAppMenu.ParseShortcut("Ctrl+Opt+Comma");
             Assert.Equal(",", k3, "Ctrl+Opt+Comma key ");
             Assert.Equal((nuint)((1 << 18) | (1 << 19)), m3, "Ctrl+Opt+Comma mask ");
+
+            Assert.Equal("AXButton", MacOSAccessibilityBridge.RoleName(AccessibilityRole.Button), "AXButton ");
+            Assert.Equal("AXCheckBox", MacOSAccessibilityBridge.RoleName(AccessibilityRole.Switch), "Switch AXRole ");
+            Assert.Equal("AXSwitch", MacOSAccessibilityBridge.SubroleName(AccessibilityRole.Switch, AccessibilityState.None), "Switch AXSubrole ");
+            Assert.Equal("AXSecureTextField", MacOSAccessibilityBridge.SubroleName(AccessibilityRole.TextInput, AccessibilityState.Password), "Password AXSubrole ");
+            Assert.Equal("AXTextArea", MacOSAccessibilityBridge.RoleName(AccessibilityRole.TextArea), "AXTextArea ");
+            Assert.Equal("AXSlider", MacOSAccessibilityBridge.RoleName(AccessibilityRole.Slider), "AXSlider ");
+            Assert.Equal("AXTable", MacOSAccessibilityBridge.RoleName(AccessibilityRole.DataGrid), "AXTable ");
+            Assert.Equal("AXOutline", MacOSAccessibilityBridge.RoleName(AccessibilityRole.Tree), "AXOutline ");
+            Assert.Equal("AXSheet", MacOSAccessibilityBridge.RoleName(AccessibilityRole.Dialog), "AXSheet ");
+            Assert.Equal("AXDialog", MacOSAccessibilityBridge.SubroleName(AccessibilityRole.Dialog, AccessibilityState.Modal), "AXDialog subrole ");
             Assert.Equal("", MacOSTrayIcon.FormatMenuBarTitle("", "", hasImage: true, "Luno"), "icon-only menu bar title ");
             Assert.Equal(" 3", MacOSTrayIcon.FormatMenuBarTitle("", "3", hasImage: true, "Luno"), "icon + badge menu bar title ");
             Assert.Equal(" Luno (99+)", MacOSTrayIcon.FormatMenuBarTitle("Luno", "99+", hasImage: true, "Tip"), "icon + title + badge ");

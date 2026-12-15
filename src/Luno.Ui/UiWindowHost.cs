@@ -64,6 +64,8 @@ public sealed class UiWindowHost : WindowHandler
     public void Attach(IWindow window)
     {
         _window = window;
+        Tree.AccessibilityInternal.WindowTitle = window.Title;
+        window.Surface?.SetAccessibility(Tree.Accessibility);
         Tree.DragDrop.StartNative = paths => window.Surface?.BeginFileDrag(paths) == true;
         Ready?.Invoke(window);
         window.Show();
@@ -92,6 +94,7 @@ public sealed class UiWindowHost : WindowHandler
     public override void Closed()
     {
         _closed = true;
+        _window?.Surface?.SetAccessibility(null);
         lock (_timerGate)
         {
             _wakeTimer?.Dispose();

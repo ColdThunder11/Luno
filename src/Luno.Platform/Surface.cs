@@ -87,4 +87,7 @@ public interface ISurface : IDisposable
 
     /// <summary>Sets the pointer cursor shape shown over this surface.</summary>
     void SetCursor(Cursor cursor);
+
+    /// <summary>Attaches or detaches the live semantic accessibility tree for native OS assistive technologies.</summary>
+    void SetAccessibility(IAccessibilityTree? tree) { }
 }

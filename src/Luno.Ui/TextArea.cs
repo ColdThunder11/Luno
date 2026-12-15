@@ -43,6 +43,9 @@ internal sealed class TextAreaController
         _caret = _anchor = (value.Peek() ?? string.Empty).Length;
 
         el.AcceptsTextInput = true;
+        el.AccessibleRole(AccessibilityRole.TextArea, leaf: true)
+          .AccessibleValue(() => value.Get() ?? string.Empty, s => value.Set(s.Replace("\r\n", "\n").Replace('\r', '\n')));
+        if (!string.IsNullOrEmpty(placeholder)) el.AccessibleDescription(placeholder);
         el.Focusable(true)
           .Cursor(Cursor.Text)
           .Overflow(Overflow.Hidden)

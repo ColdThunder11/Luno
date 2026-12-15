@@ -16,4 +16,5 @@ public readonly record struct PlatformCapabilities
     public bool XShm { get; init; }
     public bool Metal { get; init; }
     public bool Vulkan { get; init; }
+    public bool Accessibility { get; init; }
 }

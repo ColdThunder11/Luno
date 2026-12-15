@@ -153,7 +153,7 @@ public static partial class Views
 
         if (isLink)
         {
-            el.Cursor(Cursor.Pointer).OnClick(span.OnClick!);
+            el.Cursor(Cursor.Pointer).OnClick(span.OnClick!).AccessibleRole(AccessibilityRole.Link, leaf: true);
         }
 
         if (span.Underline)

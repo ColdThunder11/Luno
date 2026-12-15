@@ -27,6 +27,7 @@ public sealed unsafe class MacOSBackend : IBackend, IDisposable
         TrayIcon = MacOSTrayIcon.IsSupported,
         Notifications = Notifications.IsSupported,
         NativeImageDecoding = ObjC.HasImageIO,
+        Accessibility = MacOSAccessibilityBridge.IsSupported,
     };
 
     private static MacOSBackend? _current;

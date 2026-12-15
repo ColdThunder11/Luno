@@ -169,6 +169,7 @@ public sealed partial class Element
             _text = value;
             InvalidateTextCache();
             MarkLayoutDirty();
+            _tree?.NotifyAccessibility(AccessibilityEventKind.NameChanged, AccessibilityId);
         }
     }
 
@@ -187,6 +188,7 @@ public sealed partial class Element
         if (_tree is not null)
         {
             child.AttachToTree(_tree);
+            _tree.NotifyAccessibility(AccessibilityEventKind.StructureChanged, AccessibilityId);
         }
         MarkLayoutDirty();
         return this;
@@ -251,6 +253,7 @@ public sealed partial class Element
     {
         if (_tree == tree) return;
         _tree = tree;
+        tree.RegisterElement(this);
         if (_pendingAttachments.Count > 0)
         {
             foreach (Action<UiTree> attach in _pendingAttachments)
@@ -271,6 +274,7 @@ public sealed partial class Element
         if (_tree is not null)
         {
             TransitionState?.Detach(_tree);
+            _tree.UnregisterElement(this);
             _tree.OnElementDetached(this);
         }
         _tree = null;

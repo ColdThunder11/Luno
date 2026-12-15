@@ -225,7 +225,7 @@ public static partial class Views
         {
             btn.OnClick(onClick);
         }
-        return btn;
+        return btn.AccessibleRole(AccessibilityRole.Button, leaf: true);
     }
 
     public static Element Checkbox(Signal<bool> value, string label = "")
@@ -234,6 +234,7 @@ public static partial class Views
             .FontSize(12f)
             .FontWeight(FontWeight.Bold)
             .NoWrap()
+            .AccessibleHidden()
             .BindVisible(() => value.Get());
 
         Element box = Row(mark)
@@ -284,7 +285,9 @@ public static partial class Views
                       f.BorderColor = t.Accent;
                   });
             })
-            .OnClick(() => value.Update(v => !v));
+            .OnClick(() => value.Update(v => !v))
+            .AccessibleRole(AccessibilityRole.CheckBox, leaf: true)
+            .AccessibleChecked(() => value.Get(), () => value.Update(v => !v));
     }
 
     /// <summary>Pill toggle switch bound to a <see cref="Signal{T}"/> boolean, with spring-animated thumb motion.</summary>
@@ -374,7 +377,9 @@ public static partial class Views
                       f.BorderColor = t.Accent;
                   });
             })
-            .OnClick(() => value.Update(v => !v));
+            .OnClick(() => value.Update(v => !v))
+            .AccessibleRole(AccessibilityRole.Switch, leaf: true)
+            .AccessibleChecked(() => value.Get(), () => value.Update(v => !v));
     }
 
     /// <summary>Interactive horizontal slider bound to a <see cref="Signal{T}"/> float in [min, max].</summary>
@@ -385,7 +390,9 @@ public static partial class Views
             .Height(28f)
             .MinWidth(120f)
             .Cursor(Cursor.Pointer)
-            .Focusable(true);
+            .Focusable(true)
+            .AccessibleRole(AccessibilityRole.Slider, leaf: true)
+            .AccessibleRange(() => value.Get(), min, max, span * 0.05f, v => value.Set((float)Math.Clamp(v, min, max)));
 
         void UpdateFromPointer(PointerEvent e)
         {
@@ -491,7 +498,9 @@ public static partial class Views
         AnimatedFloat? animated = null;
         Element bar = Box()
             .Height(height)
-            .Radius(height * 0.5f);
+            .Radius(height * 0.5f)
+            .AccessibleRole(AccessibilityRole.ProgressBar, leaf: true)
+            .AccessibleRange(() => Math.Clamp(fraction(), 0f, 1f) * 100.0, 0.0, 100.0, 1.0);
 
         bar.RunInScope(scope =>
         {
@@ -648,6 +657,8 @@ public static partial class Views
                 .FlexShrink(0f)
                 .Cursor(Cursor.Pointer)
                 .Focusable(true)
+                .AccessibleRole(AccessibilityRole.Tab, leaf: true)
+                .AccessibleSelected(() => activeIndex.Get() == idx)
                 .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
                 .OnClick(() => activeIndex.Set(idx))
                 .BindStyle(el =>
@@ -676,6 +687,7 @@ public static partial class Views
             .Gap(4f)
             .Padding(4f)
             .Radius(11f)
+            .AccessibleRole(AccessibilityRole.TabList)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);

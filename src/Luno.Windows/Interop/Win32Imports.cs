@@ -295,6 +295,33 @@ internal static unsafe partial class Win32
     [LibraryImport("ole32.dll")]
     internal static partial void ReleaseStgMedium(void* pmedium);
 
+    [LibraryImport("oleaut32.dll")]
+    internal static partial nint SysAllocStringLen(char* strIn, uint ui);
+
+    [LibraryImport("oleaut32.dll")]
+    internal static partial void SysFreeString(nint bstr);
+
+    [LibraryImport("oleaut32.dll")]
+    internal static partial nint SafeArrayCreateVector(ushort vt, int lLbound, uint cElements);
+
+    [LibraryImport("oleaut32.dll")]
+    internal static partial int SafeArrayPutElement(nint psa, int* rgIndices, void* pv);
+
+    [LibraryImport("uiautomationcore.dll")]
+    internal static partial nint UiaReturnRawElementProvider(nint hwnd, nuint wParam, nint lParam, nint el);
+
+    [LibraryImport("uiautomationcore.dll")]
+    internal static partial int UiaHostProviderFromHwnd(nint hwnd, nint* ppProvider);
+
+    [LibraryImport("uiautomationcore.dll")]
+    internal static partial int UiaRaiseAutomationEvent(nint pProvider, int id);
+
+    [LibraryImport("uiautomationcore.dll")]
+    internal static partial int UiaRaiseStructureChangedEvent(nint pProvider, int structureChangeType, int* pRuntimeId, int cRuntimeIdLen);
+
+    [LibraryImport("uiautomationcore.dll")]
+    internal static partial int UiaClientsAreListening();
+
     [LibraryImport("ole32.dll")]
     internal static partial int CoCreateInstance(Guid* rclsid, nint pUnkOuter, uint dwClsContext, Guid* riid, nint* ppv);
 

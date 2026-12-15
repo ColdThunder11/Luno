@@ -208,6 +208,7 @@ internal static unsafe class ObjC
     // AppKit string constants
     internal static nint NSPasteboardTypeString;
     internal static nint NSPasteboardTypeFileURL;
+    internal static delegate* unmanaged[Cdecl]<nint, nint, void> NSAccessibilityPostNotification;
 
     public static void EnsureLoaded()
     {
@@ -322,6 +323,8 @@ internal static unsafe class ObjC
             // AppKit constants
             if (NativeLibrary.TryGetExport(_libAppKit, "NSPasteboardTypeString", out nint pbStr)) NSPasteboardTypeString = *(nint*)pbStr;
             if (NativeLibrary.TryGetExport(_libAppKit, "NSPasteboardTypeFileURL", out nint pbFile)) NSPasteboardTypeFileURL = *(nint*)pbFile;
+            if (NativeLibrary.TryGetExport(_libAppKit, "NSAccessibilityPostNotification", out nint axNotify))
+                NSAccessibilityPostNotification = (delegate* unmanaged[Cdecl]<nint, nint, void>)axNotify;
 
             if (!RespondsTo(GetClass("NSApplication"), "sharedApplication") ||
                 GetClass("NSWindow") == 0 || GetClass("NSView") == 0 || !RespondsTo(GetClass("CALayer"), "layer"))
@@ -517,4 +520,21 @@ internal static unsafe class ObjC
         }
         return ((delegate* unmanaged[Cdecl]<nint, nint, CGRect, CGRect>)_msgSend)(t, s, r);
     }
+
+    public static CGRect SendRect(nint t, nint s, CGRect r, nint view)
+    {
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        {
+            CGRect res;
+            ((delegate* unmanaged[Cdecl]<CGRect*, nint, nint, CGRect, nint, void>)_msgSendStret)(&res, t, s, r, view);
+            return res;
+        }
+        return ((delegate* unmanaged[Cdecl]<nint, nint, CGRect, nint, CGRect>)_msgSend)(t, s, r, view);
+    }
+
+    public static CGPoint SendPoint(nint t, nint s, CGPoint p) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, CGPoint, CGPoint>)_msgSend)(t, s, p);
+
+    public static nint SendNint(nint t, nint s, int a) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, int, nint>)_msgSend)(t, s, a);
 }

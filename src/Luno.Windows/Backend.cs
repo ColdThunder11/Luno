@@ -27,6 +27,7 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
         TrayIcon = true,
         Notifications = Notifications.IsSupported,
         NativeImageDecoding = true,
+        Accessibility = true,
     };
 
     private AppHandler _handler = null!;

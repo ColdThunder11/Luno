@@ -470,6 +470,89 @@ internal static class DesktopTests
             Assert.Equal(1, host.FramesDrawn, "frame presented cleanly ");
             host.Closed();
         });
+
+        Test.Run("UiAccessibilityTree exposes semantic widgets, flattens layout boxes, hit-tests, and performs actions", () =>
+        {
+            int clicks = 0;
+            var checkedSig = State(false);
+            var switchSig = State(true);
+            var sliderSig = State(25f);
+            var textSig = State("hello");
+            var tabSig = State(0);
+            var events = new List<AccessibilityEvent>();
+
+            using var tree = new UiTree(() =>
+                Column(
+                    Box(Box(PrimaryButton("Save", () => clicks++).WithTag("btn-save").Size(100f, 36f))),
+                    Checkbox(checkedSig, "Remember").WithTag("chk-rem"),
+                    Switch(switchSig, "Dark").WithTag("sw-dark"),
+                    Slider(sliderSig, 0f, 100f).WithTag("sl-vol").Size(160f, 28f),
+                    TextInput(textSig, "Name").WithTag("in-name").Size(180f, 36f),
+                    Tabs(tabSig, "One", "Two").WithTag("tabs"),
+                    Box(Label("Decorative")).AccessibleHidden()
+                ).Gap(8f).Padding(10f));
+
+            tree.Accessibility.Changed += e => events.Add(e);
+            tree.Layout(400f, 400f);
+
+            AccessibilityNode root = tree.Accessibility.GetNode(tree.Accessibility.RootId)!;
+            Assert.Equal(AccessibilityRole.Window, root.Role, "root role ");
+            // Wrapper Box(Box(Button)) flattened; hidden Box excluded -> 6 top-level semantic nodes!
+            Assert.Equal(6, root.ChildIds.Length, "flattened semantic child count ");
+
+            AccessibilityNode btn = tree.Accessibility.GetNode(root.ChildIds[0])!;
+            Assert.Equal(AccessibilityRole.Button, btn.Role, "button role ");
+            Assert.Equal("Save", btn.Name, "button auto-name ");
+            Assert.Equal("btn-save", btn.AutomationId, "button automationId ");
+            Assert.Equal(0, btn.ChildIds.Length, "leaf button hides inner text node ");
+            Assert.True(tree.Accessibility.PerformAction(btn.Id, AccessibilityAction.Click), "a11y click button");
+            Assert.Equal(1, clicks, "button click invoked via a11y ");
+
+            // HitTest finds button at its layout center
+            int hitId = tree.Accessibility.HitTest(btn.BoundsDip.X + 10, btn.BoundsDip.Y + 10);
+            Assert.Equal(btn.Id, hitId, "a11y HitTest hits button ");
+
+            // Toggle Checkbox & Switch via a11y
+            AccessibilityNode chk = tree.Accessibility.GetNode(root.ChildIds[1])!;
+            Assert.Equal(AccessibilityRole.CheckBox, chk.Role, "checkbox role ");
+            Assert.False((chk.State & AccessibilityState.Checked) != 0, "checkbox initially unchecked");
+            Assert.True(tree.Accessibility.PerformAction(chk.Id, AccessibilityAction.Toggle), "a11y toggle checkbox");
+            Assert.True(checkedSig.Peek(), "checkbox signal toggled true");
+            Assert.True((tree.Accessibility.GetNode(chk.Id)!.State & AccessibilityState.Checked) != 0, "checkbox state now checked");
+
+            AccessibilityNode sw = tree.Accessibility.GetNode(root.ChildIds[2])!;
+            Assert.Equal(AccessibilityRole.Switch, sw.Role, "switch role ");
+            Assert.True(tree.Accessibility.PerformAction(sw.Id, AccessibilityAction.Toggle), "a11y toggle switch");
+            Assert.False(switchSig.Peek(), "switch toggled false");
+
+            // Slider SetNumericValue & Increment via a11y
+            AccessibilityNode sl = tree.Accessibility.GetNode(root.ChildIds[3])!;
+            Assert.Equal(AccessibilityRole.Slider, sl.Role, "slider role ");
+            Assert.True(tree.Accessibility.PerformAction(sl.Id, AccessibilityAction.SetNumericValue, numericArg: 60.0), "a11y set slider");
+            Assert.Near(60f, sliderSig.Peek(), 0.01f, "slider value 60 ");
+            Assert.True(tree.Accessibility.PerformAction(sl.Id, AccessibilityAction.Increment), "a11y increment slider");
+            Assert.Near(65f, sliderSig.Peek(), 0.01f, "slider incremented to 65 ");
+
+            // TextInput Focus & SetValue via a11y
+            AccessibilityNode input = tree.Accessibility.GetNode(root.ChildIds[4])!;
+            Assert.Equal(AccessibilityRole.TextInput, input.Role, "input role ");
+            Assert.Equal("hello", input.Value, "input initial value ");
+            Assert.True(tree.Accessibility.PerformAction(input.Id, AccessibilityAction.Focus), "a11y focus input");
+            Assert.Equal(input.Id, tree.Accessibility.FocusedId, "a11y FocusedId tracks focus ");
+            Assert.True(events.Any(e => e.Kind == AccessibilityEventKind.FocusChanged && e.NodeId == input.Id), "FocusChanged event fired");
+            Assert.True(tree.Accessibility.PerformAction(input.Id, AccessibilityAction.SetValue, stringArg: "world"), "a11y set input value");
+            Assert.Equal("world", textSig.Peek(), "input signal updated ");
+
+            // Tabs exposes TabList -> Tab children with Selected state
+            AccessibilityNode tabList = tree.Accessibility.GetNode(root.ChildIds[5])!;
+            Assert.Equal(AccessibilityRole.TabList, tabList.Role, "tabList role ");
+            Assert.Equal(2, tabList.ChildIds.Length, "2 tab children ");
+            AccessibilityNode tab0 = tree.Accessibility.GetNode(tabList.ChildIds[0])!;
+            AccessibilityNode tab1 = tree.Accessibility.GetNode(tabList.ChildIds[1])!;
+            Assert.Equal(AccessibilityRole.Tab, tab0.Role, "tab0 role ");
+            Assert.True((tab0.State & AccessibilityState.Selected) != 0, "tab0 selected");
+            Assert.False((tab1.State & AccessibilityState.Selected) != 0, "tab1 unselected");
+        });
     }
 
     private static Element? FindInteractive(Element root)

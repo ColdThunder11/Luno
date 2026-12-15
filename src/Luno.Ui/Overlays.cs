@@ -144,6 +144,9 @@ public static class Overlays
                 Views.Label(message).FontSize(13.5f).FontWeight(FontWeight.Medium).NoWrap())
             .Padding(10f, 16f)
             .Radius(11f)
+            .AccessibleRole(AccessibilityRole.Text, leaf: true)
+            .AccessibleName(message)
+            .AccessibleLive(kind == ToastKind.Danger ? AccessibilityLiveRegion.Assertive : AccessibilityLiveRegion.Polite)
             .Enter(e => { e.Opacity = 0f; e.TranslateY = 12f; })
             .Exit(e => { e.Opacity = 0f; e.TranslateY = 8f; })
             .Transition(AnimationSpec.Normal)
@@ -329,12 +332,16 @@ public static class Overlays
                             Views.Spacer(),
                             Views.Button("×", () => open.Set(false))
                                 .Padding(4f, 10f)
+                                .AccessibleName("Close")
                                 .WithTag("dialog-close")
                         ).Gap(10f),
                         Views.Divider(),
                         body()
                     )
                     .Width(maxWidth)
+                    .AccessibleRole(AccessibilityRole.Dialog)
+                    .AccessibleName(title)
+                    .AccessibleModal(true)
                     .Enter(e => { e.Opacity = 0f; e.Scale = 0.94f; e.TranslateY = 8f; })
                     .Exit(e => { e.Opacity = 0f; e.Scale = 0.96f; })
                     .Transition(AnimationSpec.Snappy)
@@ -403,6 +410,12 @@ public static class Overlays
             .Radius(10f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
+            .AccessibleRole(AccessibilityRole.ComboBox, leaf: true)
+            .AccessibleValue(() =>
+            {
+                int idx = selectedIndex.Get();
+                return idx >= 0 && idx < options.Length ? options[idx] : placeholder;
+            })
             .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
             .BindStyle(el =>
             {

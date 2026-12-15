@@ -58,6 +58,7 @@ internal sealed unsafe class Surface : ISurface
     private uint _openCandidates;
     private Cursor _cursor = Cursor.Default;
     private nint _hCursor;
+    private Win32UiaBridge? _uia;
 
     private sealed class HeldFrame
     {
@@ -102,6 +103,17 @@ internal sealed unsafe class Surface : ISurface
     public void MarkPresented() => _drawn = true;
 
     public bool BeginFileDrag(IReadOnlyList<string> paths) => Win32FileDrag.BeginFileDrag(paths);
+
+    public void SetAccessibility(IAccessibilityTree? tree)
+    {
+        if (tree is null)
+        {
+            _uia?.SetTree(null);
+            return;
+        }
+        _uia ??= new Win32UiaBridge(Hwnd, () => Dpi.Of(_window.Hwnd));
+        _uia.SetTree(tree);
+    }
 
     public void SetTextInput(in TextInputState state)
     {
@@ -456,6 +468,13 @@ internal sealed unsafe class Surface : ISurface
     {
         switch (message)
         {
+            case Win32UiaBridge.WmGetObject:
+                if (_uia is not null && (int)lParam == Win32UiaBridge.UiaRootObjectId)
+                {
+                    result = _uia.HandleWmGetObject(wParam, lParam);
+                    if (result != 0) return true;
+                }
+                break;
             case Msg.Paint:
                 {
                     // A WM_PAINT within one, as of a modal loop, paints with a PAINTSTRUCT of its own.
@@ -938,6 +957,8 @@ internal sealed unsafe class Surface : ISurface
     /// itself is destroyed by Windows with its parent window.</summary>
     public void Dispose()
     {
+        _uia?.Dispose();
+        _uia = null;
         if (_bgBrush != 0)
         {
             Win32.DeleteObject(_bgBrush);
