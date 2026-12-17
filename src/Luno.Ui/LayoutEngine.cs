@@ -157,7 +157,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             }
             else
             {
-                // Measure non-growing children first to determine remaining main space for flex-grow children.
+                // Pass 1: measure non-growing children first to determine remaining main space for flex-grow children.
                 float totalGrow = 0f;
                 for (int i = 0; i < el.Children.Count; i++)
                 {
@@ -178,14 +178,16 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 {
                     Element child = el.Children[i];
                     if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                    if ((child.Style.FlexGrow ?? 0f) > 0f && !isScroll && totalGrow > 0f) continue;
+
                     Edges cm = child.Style.Margin ?? Edges.Zero;
                     float childAvailW = isScroll && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
                     float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
-                    if (!isScroll && isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                    if (!isScroll && isRow)
                     {
                         childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
                     }
-                    else if (!isScroll && !isRow && (child.Style.FlexGrow ?? 0f) <= 0f)
+                    else if (!isScroll && !isRow)
                     {
                         childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
                     }
@@ -197,13 +199,50 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     {
                         mainSum += outerW;
                         if (outerH > crossMax) crossMax = outerH;
-                        if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerW);
+                        if (!isScroll) remainingMain = MathF.Max(0f, remainingMain - outerW);
                     }
                     else
                     {
                         mainSum += outerH;
                         if (outerW > crossMax) crossMax = outerW;
-                        if (!isScroll && (child.Style.FlexGrow ?? 0f) <= 0f) remainingMain = MathF.Max(0f, remainingMain - outerH);
+                        if (!isScroll) remainingMain = MathF.Max(0f, remainingMain - outerH);
+                    }
+                }
+
+                // Pass 2: measure flex-grow children against their actual remaining main-axis share
+                // so wrapping text inside flex-grow columns/rows measures accurate multi-line heights.
+                if (totalGrow > 0f && !isScroll)
+                {
+                    float sharePool = MathF.Max(0f, remainingMain);
+                    for (int i = 0; i < el.Children.Count; i++)
+                    {
+                        Element child = el.Children[i];
+                        if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                        float grow = child.Style.FlexGrow ?? 0f;
+                        if (grow <= 0f) continue;
+
+                        Edges cm = child.Style.Margin ?? Edges.Zero;
+                        float share = sharePool * (grow / totalGrow);
+                        float childAvailW = isRow
+                            ? MathF.Max(0f, share - cm.Horizontal)
+                            : MathF.Max(0f, innerAvailW - cm.Horizontal);
+                        float childAvailH = isRow
+                            ? MathF.Max(0f, innerAvailH - cm.Vertical)
+                            : MathF.Max(0f, share - cm.Vertical);
+
+                        (float cw, float ch) = Measure(child, childAvailW, childAvailH, textProps);
+                        float outerW = cw + cm.Horizontal;
+                        float outerH = ch + cm.Vertical;
+                        if (isRow)
+                        {
+                            mainSum += outerW;
+                            if (outerH > crossMax) crossMax = outerH;
+                        }
+                        else
+                        {
+                            mainSum += outerH;
+                            if (outerW > crossMax) crossMax = outerW;
+                        }
                     }
                 }
 
@@ -212,7 +251,6 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 contentH = isRow ? crossMax : mainSum;
                 el.ScrollContentWidth = contentW;
                 el.ScrollContentHeight = contentH;
-                _ = totalGrow;
             }
         }
         else
@@ -476,7 +514,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     childCross = MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - crossMargin));
                     if (cs.Width.HasValue) childCross = child.MeasuredSize.Width;
                 }
-                if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue && MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f && child.Kind == ElementKind.Text)
+                if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue && MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f && (child.Kind == ElementKind.Text || child.Kind == ElementKind.Box))
                 {
                     (_, childMain) = Measure(child, childCross, Unbounded, textProps);
                 }

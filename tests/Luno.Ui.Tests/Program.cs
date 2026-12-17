@@ -1219,6 +1219,48 @@ internal static class Program
             Assert.Equal(0, tree.OverlayRoot.Children.Count, "drag ghost cleaned up on drop");
         });
 
+        Test.Run("CurrentTheme inside BindStyle reacts to Light/Dark theme switch", () =>
+        {
+            using var tree = new UiTree(() =>
+                Box()
+                    .Size(100, 40)
+                    .BindStyle(el => el.Background(CurrentTheme.CardBackground).Border(1f, CurrentTheme.Border))
+                    .WithTag("themed-card"),
+                initialTheme: Theme.Dark);
+
+            Element card = tree.FindByTag("themed-card")!;
+            Assert.Equal(Theme.Dark.CardBackground, card.Style.Background!.Value, "initially Dark CardBackground");
+
+            tree.Theme.Set(Theme.Light);
+            Assert.Equal(Theme.Light.CardBackground, card.Style.Background!.Value, "switches to Light CardBackground");
+            Assert.Equal(Theme.Light.Border, card.Style.BorderColor!.Value, "switches to Light Border");
+        });
+
+        Test.Run("Auto-wrap is enabled by default in FlexGrow Row children and optional WordWrap(false) disables it", () =>
+        {
+            string longText = "这是一段很长的测试文字用于验证在有限宽度容器内部默认会自动换行而不会溢出覆盖右侧按钮区域";
+            using var tree = new UiTree(() =>
+                Column(
+                    Row(
+                        Column(Label(longText).WithTag("wrap-lbl")).FlexGrow(1f).WithTag("wrap-col"),
+                        Box().Size(120, 28).FlexShrink(0f).WithTag("fixed-btn")
+                    ).Gap(8f).WithTag("wrap-row"),
+                    Label(longText).WordWrap(false).WithTag("nowrap-lbl")
+                ).Width(300f));
+
+            tree.Layout(300f, 300f);
+            Element wrapLbl = tree.FindByTag("wrap-lbl")!;
+            Element wrapRow = tree.FindByTag("wrap-row")!;
+            Element noWrapLbl = tree.FindByTag("nowrap-lbl")!;
+
+            Assert.True(wrapLbl.CachedTextLayout is not null && wrapLbl.CachedTextLayout.Lines.Length > 1,
+                $"expected wrapped label to have >1 lines, got {wrapLbl.CachedTextLayout?.Lines.Length}");
+            Assert.True(wrapLbl.LayoutRect.W <= 175f, $"wrapped label width fits remaining row width ({wrapLbl.LayoutRect.W})");
+            Assert.True(wrapRow.LayoutRect.H >= wrapLbl.LayoutRect.H - 1f, "row height expands to accommodate wrapped lines");
+            Assert.True(noWrapLbl.CachedTextLayout is not null && noWrapLbl.CachedTextLayout.Lines.Length == 1,
+                "WordWrap(false) keeps single line");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }

@@ -117,7 +117,7 @@ public sealed unsafe class DirectWriteEngine : ITextEngine
         try
         {
             ((delegate* unmanaged[Stdcall]<nint, uint, int>)DwNative.Vtbl(format, 5))(
-                format, maxWidth > 0f ? DwConst.WordWrappingWrap : DwConst.WordWrappingNoWrap);
+                format, maxWidth > 0f ? DwConst.WordWrappingEmergencyBreak : DwConst.WordWrappingNoWrap);
             ((delegate* unmanaged[Stdcall]<nint, uint, int>)DwNative.Vtbl(format, 6))(
                 format, rtl ? DwConst.ReadingDirectionRtl : DwConst.ReadingDirectionLtr);
 

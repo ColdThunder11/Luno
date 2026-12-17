@@ -569,6 +569,8 @@ public sealed partial class Element
     public Element Color(Color color) { Style.TextColor = color; MarkPaintDirty(); return this; }
     public Element TextAlign(TextAlign align) { Style.TextAlign = align; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element MaxLines(int maxLines, bool ellipsis = true) { Style.MaxLines = maxLines; Style.Ellipsis = ellipsis; InvalidateTextCache(); MarkLayoutDirty(); return this; }
+    /// <summary>Enables (default) or disables automatic text wrapping when text exceeds its container width.</summary>
+    public Element WordWrap(bool wrap = true) { Style.NoWrap = !wrap; InvalidateTextCache(); MarkLayoutDirty(); return this; }
     public Element NoWrap(bool noWrap = true) { Style.NoWrap = noWrap; InvalidateTextCache(); MarkLayoutDirty(); return this; }
 
     public Element Hover(Action<Style> configure)
@@ -724,7 +726,11 @@ public sealed partial class Element
     {
         RunInScope(_ =>
         {
-            Reactive.Reactive.NewEffect(() => TextContent = getter());
+            Reactive.Reactive.NewEffect(() =>
+            {
+                if (_tree is { } tree) UiBuildScope.Run(tree, Context, () => TextContent = getter());
+                else TextContent = getter();
+            });
         });
         return this;
     }
@@ -738,7 +744,11 @@ public sealed partial class Element
     {
         RunInScope(_ =>
         {
-            Reactive.Reactive.NewEffect(() => updater(this));
+            Reactive.Reactive.NewEffect(() =>
+            {
+                if (_tree is { } tree) UiBuildScope.Run(tree, Context, () => updater(this));
+                else updater(this);
+            });
         });
         return this;
     }
@@ -765,7 +775,11 @@ public sealed partial class Element
     {
         RunInScope(_ =>
         {
-            Reactive.Reactive.NewEffect(() => Disabled(getter()));
+            Reactive.Reactive.NewEffect(() =>
+            {
+                if (_tree is { } tree) UiBuildScope.Run(tree, Context, () => Disabled(getter()));
+                else Disabled(getter());
+            });
         });
         return this;
     }
@@ -778,7 +792,11 @@ public sealed partial class Element
     {
         RunInScope(_ =>
         {
-            Reactive.Reactive.NewEffect(() => Visible(getter()));
+            Reactive.Reactive.NewEffect(() =>
+            {
+                if (_tree is { } tree) UiBuildScope.Run(tree, Context, () => Visible(getter()));
+                else Visible(getter());
+            });
         });
         return this;
     }

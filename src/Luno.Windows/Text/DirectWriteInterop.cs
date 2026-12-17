@@ -60,6 +60,7 @@ internal static class DwConst
 
     public const uint WordWrappingWrap = 0;
     public const uint WordWrappingNoWrap = 1;
+    public const uint WordWrappingEmergencyBreak = 2;
     public const uint ReadingDirectionLtr = 0;
     public const uint ReadingDirectionRtl = 1;
 
