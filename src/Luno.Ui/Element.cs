@@ -534,7 +534,7 @@ public sealed partial class Element
         float thumbX = r.X + r.W - thumbW - 3f;
         thumbRect = new Rect(thumbX, thumbY, thumbW, thumbH);
 
-        const float hitW = 14f;
+        const float hitW = 18f;
         hitRect = new Rect(r.X + r.W - hitW, r.Y, hitW, r.H);
         return true;
     }

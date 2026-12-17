@@ -18,6 +18,7 @@ internal sealed class TextAreaController
     private readonly Signal<string> _value;
     private readonly string _placeholder;
     private readonly bool _readOnly;
+    private readonly bool _autoFollowBottom;
 
     private int _caret;
     private int _anchor;
@@ -25,6 +26,7 @@ internal sealed class TextAreaController
     private string _composition = string.Empty;
     private int _compCaret;
     private float _scrollY;
+    private bool _pinnedToBottom;
 
     private bool _caretVisible = true;
     private int _blinkTimerId;
@@ -36,12 +38,14 @@ internal sealed class TextAreaController
     private float _layoutWidth = -1f;
     private readonly TextUndoStack _undo = new();
 
-    public TextAreaController(Element el, Signal<string> value, string placeholder, bool readOnly = false)
+    public TextAreaController(Element el, Signal<string> value, string placeholder, bool readOnly = false, bool autoFollowBottom = false)
     {
         _el = el;
         _value = value;
         _placeholder = placeholder;
         _readOnly = readOnly;
+        _autoFollowBottom = autoFollowBottom;
+        _pinnedToBottom = autoFollowBottom;
         _caret = _anchor = readOnly ? 0 : (value.Peek() ?? string.Empty).Length;
 
         el.AcceptsTextInput = !readOnly;
@@ -72,6 +76,7 @@ internal sealed class TextAreaController
             (_, _, _, float innerH) = InnerBox();
             float maxScroll = MathF.Max(0f, tl.Height - innerH);
             float next = Math.Clamp(_scrollY + dy, 0f, maxScroll);
+            _pinnedToBottom = _autoFollowBottom && (maxScroll - next <= 24f);
             if (MathF.Abs(next - _scrollY) < 0.01f) return false;
             _scrollY = next;
             _el.MarkPaintDirty();
@@ -82,7 +87,10 @@ internal sealed class TextAreaController
         {
             TextLayout? tl = EnsureLayout(BuildDisplayText(out _, out _, out _));
             (_, _, _, float innerH) = InnerBox();
-            return (tl?.Height ?? 0f, innerH, _scrollY);
+            float contentH = tl?.Height ?? 0f;
+            float maxScroll = MathF.Max(0f, contentH - innerH);
+            SyncStickyScroll(maxScroll);
+            return (contentH, innerH, _scrollY);
         };
 
         el.ScrollToYHandler = nextY =>
@@ -92,6 +100,7 @@ internal sealed class TextAreaController
             (_, _, _, float innerH) = InnerBox();
             float maxScroll = MathF.Max(0f, tl.Height - innerH);
             float clamped = Math.Clamp(nextY, 0f, maxScroll);
+            _pinnedToBottom = _autoFollowBottom && (maxScroll - clamped <= 24f);
             if (MathF.Abs(clamped - _scrollY) < 0.01f) return;
             _scrollY = clamped;
             _el.MarkPaintDirty();
@@ -102,7 +111,11 @@ internal sealed class TextAreaController
             string cur = value.Get() ?? string.Empty;
             if (_caret > cur.Length) _caret = cur.Length;
             if (_anchor > cur.Length) _anchor = cur.Length;
-            if (cur.Length == 0) _scrollY = 0f;
+            if (cur.Length == 0)
+            {
+                _scrollY = 0f;
+                _pinnedToBottom = _autoFollowBottom;
+            }
             Theme t = e.Tree?.Theme.Get() ?? Theme.Dark;
             e.Background(t.Surface)
              .Border(1.5f, t.Border)
@@ -197,15 +210,28 @@ internal sealed class TextAreaController
         _scrollY = Math.Clamp(_scrollY, 0f, maxScroll);
     }
 
+    private void SyncStickyScroll(float maxScroll)
+    {
+        if (_autoFollowBottom && _pinnedToBottom && !_el.IsScrollbarDragging)
+        {
+            _scrollY = maxScroll;
+        }
+        else if (_scrollY > maxScroll)
+        {
+            _scrollY = maxScroll;
+        }
+    }
+
     private Rect GetCaretRectDip()
     {
         string display = BuildDisplayText(out _, out _, out int visualCaret);
         TextLayout? tl = EnsureLayout(display);
         (float innerX, float innerY, _, float innerH) = InnerBox();
         if (tl is null) return new Rect(innerX, innerY, 1.5f, MathF.Min(20f, innerH));
-        EnsureCaretVisible(tl, visualCaret);
+        // Pure query for IME positioning: never mutate _scrollY here or scrolling away from the caret snaps back!
         CaretInfo ci = tl.CaretAt(visualCaret);
-        return new Rect(innerX + ci.X, innerY + ci.Y - _scrollY, 1.5f, ci.Height > 0f ? ci.Height : 18f);
+        float caretY = Math.Clamp(innerY + ci.Y - _scrollY, innerY, innerY + innerH);
+        return new Rect(innerX + ci.X, caretY, 1.5f, ci.Height > 0f ? ci.Height : 18f);
     }
 
     private void HandleFocusChanged(bool focused)
@@ -576,8 +602,7 @@ internal sealed class TextAreaController
         if (tl is not null)
         {
             float maxScroll = MathF.Max(0f, tl.Height - innerH);
-            if (_scrollY > maxScroll) _scrollY = maxScroll;
-            if (!_readOnly) EnsureCaretVisible(tl, visualCaret);
+            SyncStickyScroll(maxScroll);
             float textY = innerY - _scrollY;
 
             if (el.IsFocused && HasSelection && compLen == 0)
@@ -595,7 +620,8 @@ internal sealed class TextAreaController
             if (display.Length > 0)
             {
                 Color textColor = el.Style.TextColor ?? theme.Text;
-                ts.Paint(scene, tl, innerX, textY, scale, TextSelectionPaint.ApplyOpacity(textColor, opacity));
+                ts.Paint(scene, tl, innerX, textY, scale, TextSelectionPaint.ApplyOpacity(textColor, opacity),
+                    clipTopDip: innerY - 4f, clipBottomDip: innerY + innerH + 4f);
             }
 
             if (!_readOnly && el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))

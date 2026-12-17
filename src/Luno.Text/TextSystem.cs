@@ -152,7 +152,9 @@ public sealed class TextSystem : IDisposable
         float yDip,
         float scale,
         Color color,
-        bool allowSubpixel = false)
+        bool allowSubpixel = false,
+        float clipTopDip = float.NegativeInfinity,
+        float clipBottomDip = float.PositiveInfinity)
     {
         if (layout.Lines.Length == 0 || scale <= 0f)
         {
@@ -170,6 +172,10 @@ public sealed class TextSystem : IDisposable
 
         foreach (LayoutLine line in layout.Lines)
         {
+            float lineTopDip = yDip + line.Top;
+            if (lineTopDip + line.Height < clipTopDip) continue;
+            if (lineTopDip > clipBottomDip) break;
+
             float baseX = (xDip + line.OffsetX) * scale;
             float baseY = _engine.SnapBaseline((yDip + line.Baseline) * scale);
 
