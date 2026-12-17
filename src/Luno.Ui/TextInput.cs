@@ -180,13 +180,17 @@ internal sealed class TextInputController
     private (float InnerX, float InnerY, float InnerW, float InnerH) InnerBox()
     {
         Edges pad = _el.Style.Padding ?? Edges.Zero;
-        float bw = _el.Style.BorderWidth ?? 0f;
+        float bw = (_el.IsFocused && !_el.IsDisabled ? _el.FocusedStyle?.BorderWidth : null)
+            ?? _el.Style.BorderWidth ?? 0f;
         Rect r = _el.LayoutRect;
+        // Single-line input: honor horizontal padding for scroll clipping, but use the full
+        // interior height inside the border vertically so compact heights (e.g. 32-34 DIP)
+        // center glyphs cleanly without chopping descenders or punctuation.
         return (
             r.X + pad.Left + bw,
-            r.Y + pad.Top + bw,
+            r.Y + bw,
             MathF.Max(1f, r.W - pad.Horizontal - bw * 2f),
-            MathF.Max(1f, r.H - pad.Vertical - bw * 2f));
+            MathF.Max(1f, r.H - bw * 2f));
     }
 
     private void EnsureCaretVisible(TextLayout? tl, int visualCaret)
@@ -218,7 +222,7 @@ internal sealed class TextInputController
         }
         EnsureCaretVisible(tl, visualCaret);
         CaretInfo ci = tl.CaretAt(visualCaret);
-        float textY = innerY + MathF.Max(0f, (innerH - tl.Height) * 0.5f);
+        float textY = innerY + (innerH - tl.Height) * 0.5f;
         float h = ci.Height > 0f ? ci.Height : innerH;
         return new Rect(innerX + ci.X - _scrollX, textY + ci.Y, 1.5f, h);
     }
@@ -286,7 +290,7 @@ internal sealed class TextInputController
         if (tl is null) return;
 
         (float innerX, float innerY, _, float innerH) = InnerBox();
-        float textY = innerY + MathF.Max(0f, (innerH - tl.Height) * 0.5f);
+        float textY = innerY + (innerH - tl.Height) * 0.5f;
         int idx = tl.HitTest(e.X - innerX + _scrollX, e.Y - textY);
 
         if (e.Clicks >= 3)
@@ -322,7 +326,7 @@ internal sealed class TextInputController
         if (tl is null) return;
 
         (float innerX, float innerY, _, float innerH) = InnerBox();
-        float textY = innerY + MathF.Max(0f, (innerH - tl.Height) * 0.5f);
+        float textY = innerY + (innerH - tl.Height) * 0.5f;
         _caret = tl.HitTest(e.X - innerX + _scrollX, e.Y - textY);
         EnsureCaretVisible(tl, _caret);
         _undo.BreakCoalescing();
@@ -601,7 +605,7 @@ internal sealed class TextInputController
             TextLayout? ph = EnsurePlaceholderLayout();
             if (ph is not null)
             {
-                float phY = innerY + MathF.Max(0f, (innerH - ph.Height) * 0.5f);
+                float phY = innerY + (innerH - ph.Height) * 0.5f;
                 ts.Paint(scene, ph, innerX, phY, scale, TextSelectionPaint.ApplyOpacity(theme.TextMuted, opacity));
             }
         }
@@ -610,7 +614,7 @@ internal sealed class TextInputController
         {
             EnsureCaretVisible(tl, visualCaret);
             float textX = innerX - _scrollX;
-            float textY = innerY + MathF.Max(0f, (innerH - tl.Height) * 0.5f);
+            float textY = innerY + (innerH - tl.Height) * 0.5f;
 
             // 1. Selection highlight (when focused and not composing)
             if (el.IsFocused && HasSelection && compLen == 0)

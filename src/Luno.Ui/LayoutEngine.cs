@@ -37,6 +37,7 @@ internal readonly record struct InheritedText(
 internal sealed class LayoutEngine(TextSystem textSystem)
 {
     private const float Unbounded = 1e6f;
+    internal const float VerticalScrollbarGutter = 12f;
 
     internal int MeasureCacheHits { get; private set; }
     internal int ArrangeCacheHits { get; private set; }
@@ -318,10 +319,20 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 
         if (el.Arranging is { } resize)
         {
-            resize(innerW, innerH);
+            float arrangeW = innerW;
+            if (el.ScrollbarMetricsProvider is { } provider)
+            {
+                (float ch, float vh, _) = provider();
+                if (ch > vh + 0.5f)
+                {
+                    float gutter = MathF.Max(0f, VerticalScrollbarGutter - pad.Right);
+                    if (gutter > 0f && arrangeW > gutter + 1f) arrangeW -= gutter;
+                }
+            }
+            resize(arrangeW, innerH);
             // Virtualized children can mount after measurement on the first frame or resize.
             if ((el.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) != 0)
-                foreach (var child in el.Children) Measure(child, innerW, innerH, textProps);
+                foreach (var child in el.Children) Measure(child, arrangeW, innerH, textProps);
         }
         int count = el.Children.Count;
         if (count == 0) return;
@@ -366,13 +377,25 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 
         if (el.IsStack || el.GridColumns > 0)
         {
-            ArrangeCells(el, visIdx[..visCount], innerX, innerY, innerW, innerH, gap, textProps);
+            float cellsW = innerW;
+            if (isScroll && el.ScrollContentHeight > innerH + 0.5f)
+            {
+                float gutter = MathF.Max(0f, VerticalScrollbarGutter - pad.Right);
+                if (gutter > 0f && cellsW > gutter + 1f) cellsW -= gutter;
+            }
+            ArrangeCells(el, visIdx[..visCount], innerX, innerY, cellsW, innerH, gap, textProps);
             return;
         }
 
         if (isWrap)
         {
-            ArrangeWrappedRow(el, visIdx[..visCount], innerX, innerY, innerW, gap, defaultAlign, isScroll, textProps);
+            float wrapW = innerW;
+            if (isScroll && el.ScrollContentHeight > innerH + 0.5f)
+            {
+                float gutter = MathF.Max(0f, VerticalScrollbarGutter - pad.Right);
+                if (gutter > 0f && wrapW > gutter + 1f) wrapW -= gutter;
+            }
+            ArrangeWrappedRow(el, visIdx[..visCount], innerX, innerY, wrapW, gap, defaultAlign, isScroll, textProps);
             return;
         }
 
@@ -398,6 +421,16 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         {
             if (isRow) el.ScrollContentWidth = usedMain;
             else el.ScrollContentHeight = usedMain;
+            if (!isRow && el.ScrollContentHeight > innerH + 0.5f)
+            {
+                // Reserve space on the right for the vertical scrollbar thumb so it never covers controls.
+                float gutter = MathF.Max(0f, VerticalScrollbarGutter - pad.Right);
+                if (gutter > 0f && innerW > gutter + 1f)
+                {
+                    innerW -= gutter;
+                    crossAvail = innerW;
+                }
+            }
             el.ScrollX = Math.Clamp(el.ScrollX, 0f, MathF.Max(0f, el.ScrollContentWidth - innerW));
             el.ScrollY = Math.Clamp(el.ScrollY, 0f, MathF.Max(0f, el.ScrollContentHeight - innerH));
         }

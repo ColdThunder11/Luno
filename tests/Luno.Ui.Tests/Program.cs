@@ -1341,6 +1341,53 @@ internal static class Program
             Assert.Equal("line 1\nline 2", logs.Peek(), "read-only TextArea blocks text edits ");
         });
 
+        Test.Run("Compact TextInput preserves full vertical text clip and ScrollView reserves scrollbar gutter", () =>
+        {
+            Signal<string> val = Reactive.Reactive.NewSignal("");
+            using var tree = new UiTree(() =>
+                Column(
+                    ScrollView(
+                        Column(
+                            TextInput(val, placeholder: "音频自动格挡/闪避 (Shift / 右键)").Height(34f).WithTag("compact-input"),
+                            Column(Enumerable.Range(0, 15).Select(_ => Box().Height(40f)).ToArray()).Gap(6f)
+                        ).Gap(6f).WithTag("scroll-child")
+                    ).Width(320f).Height(260f).WithTag("overflow-sv"),
+                    ScrollView(
+                        Box().Height(40f).WithTag("fit-child")
+                    ).Width(320f).Height(120f).WithTag("fit-sv")
+                ).Gap(10f)
+            );
+
+            tree.Layout(400f, 500f);
+            Element overflowSv = tree.FindByTag("overflow-sv")!;
+            Element scrollChild = tree.FindByTag("scroll-child")!;
+            Element fitSv = tree.FindByTag("fit-sv")!;
+            Element fitChild = tree.FindByTag("fit-child")!;
+            Element input = tree.FindByTag("compact-input")!;
+
+            Assert.True(overflowSv.TryGetVerticalScrollbar(out _, out Rect thumb, out _, out _, out _, out _), "overflowing ScrollView has scrollbar");
+            Assert.True(scrollChild.LayoutRect.X + scrollChild.LayoutRect.W <= thumb.X,
+                $"ScrollView content right ({scrollChild.LayoutRect.X + scrollChild.LayoutRect.W}) must clear scrollbar thumb ({thumb.X})");
+            Assert.True(input.LayoutRect.X + input.LayoutRect.W <= thumb.X,
+                $"TextInput right ({input.LayoutRect.X + input.LayoutRect.W}) must clear scrollbar thumb ({thumb.X})");
+            Assert.Near(fitSv.LayoutRect.W, fitChild.LayoutRect.W, 0.5f, "non-overflowing ScrollView gives children full width");
+
+            // Focus compact TextInput (border becomes 2f) and paint -> verify clip height >= 28f (not 14f)
+            tree.Focus(input);
+            var scene = new Luno.Scene.Scene();
+            tree.Paint(scene, 400f, 500f, 1f);
+            bool foundInputClip = false;
+            foreach (Luno.Scene.Op op in scene.Ops)
+            {
+                if (op.Kind == Luno.Scene.OpKind.PushClip && MathF.Abs(op.Rect.Y - (input.LayoutRect.Y + 2f)) < 1.5f)
+                {
+                    Assert.Greater(op.Rect.H, 28f, $"compact focused TextInput vertical clip must not chop text (H={op.Rect.H})");
+                    foundInputClip = true;
+                }
+            }
+            Assert.True(foundInputClip, "TextInput PushClip op emitted");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }
