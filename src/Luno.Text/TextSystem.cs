@@ -82,6 +82,12 @@ public sealed class TextSystem : IDisposable
                 rawLines[^1] = ApplyEllipsis(text, last, in style, maxWidth, rtl);
             }
         }
+        else if (ellipsis && maxWidth > 0f && rawLines.Count > 0 && rawLines[^1].Width > maxWidth + 0.5f)
+        {
+            truncated = true;
+            var last = rawLines[^1];
+            rawLines[^1] = ApplyEllipsis(text, last, in style, maxWidth, rtl);
+        }
 
         float layoutWidth = 0f;
         foreach (var rl in rawLines)

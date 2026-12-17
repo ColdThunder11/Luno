@@ -533,7 +533,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         int maxLines = style.MaxLines ?? 0;
         bool ellipsis = style.Ellipsis ?? false;
         bool noWrap = style.NoWrap ?? false;
-        float wrapW = noWrap || availW >= Unbounded * 0.5f ? 0f : MathF.Max(0f, availW);
+        float wrapW = (noWrap && !ellipsis) || availW >= Unbounded * 0.5f ? 0f : MathF.Max(0f, availW);
 
         if (el.CachedTextLayout is not null
             && el.CachedTextString == el.TextContent

@@ -88,10 +88,16 @@ public static class Overlays
             }
             MenuItem captured = item;
             bool isSelected = i == highlightedIndex;
-            Element row = Views.Row(
-                    Views.Label(captured.Label).FontSize(13.5f).FontWeight(isSelected ? FontWeight.SemiBold : FontWeight.Regular).NoWrap())
+            Element itemLabel = Views.Label(captured.Label)
+                .FontSize(13.5f)
+                .FontWeight(isSelected ? FontWeight.SemiBold : FontWeight.Regular)
+                .MaxLines(1, ellipsis: true)
+                .FlexGrow(1f)
+                .MinWidth(0f);
+            Element row = Views.Row(itemLabel)
                 .Padding(6f, 10f)
                 .Radius(7f)
+                .Overflow(Overflow.Hidden)
                 .Cursor(Cursor.Pointer)
                 .Disabled(captured.Disabled)
                 .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
@@ -103,6 +109,7 @@ public static class Overlays
                       .Hover(h => h.Background = t.SurfaceHover)
                       .Pressed(p => p.Background = t.SurfacePressed);
                 })
+                .WithTooltip(() => itemLabel.CachedTextLayout?.IsTruncated == true ? captured.Label.TrimStart('✓', ' ') : null, delaySeconds: 0.30)
                 .OnClick(() =>
                 {
                     DismissContextMenu(tree);
@@ -176,7 +183,11 @@ public static class Overlays
     }
 
     /// <summary>Attaches a hover tooltip to <paramref name="target"/> rendered in <see cref="UiTree.OverlayRoot"/>.</summary>
-    public static Element WithTooltip(this Element target, string text, double delaySeconds = 0.42)
+    public static Element WithTooltip(this Element target, string text, double delaySeconds = 0.42) =>
+        WithTooltip(target, () => text, delaySeconds);
+
+    /// <summary>Attaches a dynamic hover tooltip to <paramref name="target"/>; returning null/empty suppresses display.</summary>
+    public static Element WithTooltip(this Element target, Func<string?> textProvider, double delaySeconds = 0.42)
     {
         int timerId = 0;
         Element? tip = null;
@@ -214,23 +225,29 @@ public static class Overlays
             {
                 timerId = 0;
                 if (!target.IsHovered || target.Tree is null) return;
+                string? text = textProvider();
+                if (string.IsNullOrEmpty(text)) return;
+
                 Rect r = target.LayoutRect;
+                float maxTipW = tree.ViewportWidth > 0f ? MathF.Min(420f, MathF.Max(180f, tree.ViewportWidth - 16f)) : 420f;
                 float x = r.X;
                 float y = r.Y + r.H + 6f;
-                if (tree.ViewportHeight > 0f && y + 32f > tree.ViewportHeight)
+                if (tree.ViewportHeight > 0f && y + 40f > tree.ViewportHeight)
                 {
-                    y = MathF.Max(6f, r.Y - 34f);
+                    y = MathF.Max(6f, r.Y - 40f);
                 }
-                if (tree.ViewportWidth > 0f && x + 220f > tree.ViewportWidth)
+                if (tree.ViewportWidth > 0f && x + MathF.Min(maxTipW, 260f) > tree.ViewportWidth - 8f)
                 {
-                    x = MathF.Max(6f, tree.ViewportWidth - 220f);
+                    x = MathF.Max(8f, tree.ViewportWidth - MathF.Min(maxTipW, 260f) - 8f);
                 }
 
-                tip = Views.Row(Views.Label(text).FontSize(12f).NoWrap())
+                tip = Views.Row(Views.Label(text).FontSize(12f).MaxWidth(maxTipW - 20f))
                     .Absolute(left: x, top: y)
-                    .Padding(5f, 10f)
+                    .MaxWidth(maxTipW)
+                    .Padding(6f, 10f)
                     .Radius(7f)
                     .ZIndex(980)
+                    .PassThroughPointer(true)
                     .Enter(e => { e.Opacity = 0f; e.TranslateY = -3f; })
                     .Transition(AnimationSpec.Fast)
                     .BindStyle(el =>
@@ -397,16 +414,29 @@ public static class Overlays
     /// <summary>Dropdown selector widget that pops its option list onto <see cref="UiTree.OverlayRoot"/>.</summary>
     public static Element Select(Signal<int> selectedIndex, string[] options, string placeholder = "请选择...")
     {
+        string CurrentDisplay()
+        {
+            int idx = selectedIndex.Peek();
+            return idx >= 0 && idx < options.Length ? options[idx] : placeholder;
+        }
+
+        Element valueLabel = Views.Label(() =>
+            {
+                int idx = selectedIndex.Get();
+                return idx >= 0 && idx < options.Length ? options[idx] : placeholder;
+            })
+            .FontSize(13.5f)
+            .MaxLines(1, ellipsis: true)
+            .FlexGrow(1f)
+            .MinWidth(0f);
+
         Element trigger = Views.Row(
-                Views.Label(() =>
-                {
-                    int idx = selectedIndex.Get();
-                    return idx >= 0 && idx < options.Length ? options[idx] : placeholder;
-                }).FontSize(13.5f).NoWrap().FlexGrow(1f),
-                Views.Label("▾").FontSize(12f).NoWrap())
+                valueLabel,
+                Views.Label("▾").FontSize(12f).NoWrap().FlexShrink(0f))
             .Padding(8f, 12f)
             .Gap(8f)
-            .MinWidth(150f)
+            .MinWidth(120f)
+            .Overflow(Overflow.Hidden)
             .Radius(10f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
@@ -417,6 +447,7 @@ public static class Overlays
                 return idx >= 0 && idx < options.Length ? options[idx] : placeholder;
             })
             .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
+            .WithTooltip(() => valueLabel.CachedTextLayout?.IsTruncated == true ? CurrentDisplay() : null, delaySeconds: 0.30)
             .BindStyle(el =>
             {
                 Theme t = el.Tree?.Theme.Get() ?? Theme.Dark;

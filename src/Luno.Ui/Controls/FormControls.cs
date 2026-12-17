@@ -269,26 +269,50 @@ public static partial class Views
             return $"已选 {sel.Count} 项";
         }
 
+        string FormatFull(IReadOnlyList<int> sel)
+        {
+            if (sel.Count == 0) return string.Empty;
+            var names = new List<string>(sel.Count);
+            for (int i = 0; i < sel.Count; i++)
+            {
+                int idx = sel[i];
+                if (idx >= 0 && idx < options.Length) names.Add(options[idx]);
+            }
+            return string.Join("、", names);
+        }
+
+        Element summaryLabel = Label(() => FormatSummary(selectedIndices.Get()))
+            .FontSize(13.5f)
+            .MaxLines(1, ellipsis: true)
+            .FlexGrow(1f)
+            .MinWidth(0f)
+            .BindStyle(el =>
+            {
+                Theme t = ThemeOf(el);
+                el.Color(selectedIndices.Get().Count == 0 ? t.TextMuted : t.Text);
+            });
+
         Element trigger = Row(
-                Label(() => FormatSummary(selectedIndices.Get()))
-                    .FontSize(13.5f)
-                    .NoWrap()
-                    .FlexGrow(1f)
-                    .BindStyle(el =>
-                    {
-                        Theme t = ThemeOf(el);
-                        el.Color(selectedIndices.Get().Count == 0 ? t.TextMuted : t.Text);
-                    }),
-                Label("▾").FontSize(12f).NoWrap())
+                summaryLabel,
+                Label("▾").FontSize(12f).NoWrap().FlexShrink(0f))
             .Padding(8f, 12f)
             .Gap(8f)
-            .MinWidth(160f)
+            .MinWidth(120f)
+            .Overflow(Overflow.Hidden)
             .Radius(10f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
             .AccessibleRole(AccessibilityRole.ComboBox, leaf: true)
             .AccessibleValue(() => FormatSummary(selectedIndices.Get()))
             .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
+            .WithTooltip(() =>
+            {
+                IReadOnlyList<int> sel = selectedIndices.Peek();
+                if (sel.Count == 0) return null;
+                return (summaryLabel.CachedTextLayout?.IsTruncated == true || sel.Count > 3)
+                    ? FormatFull(sel)
+                    : null;
+            }, delaySeconds: 0.30)
             .BindStyle(el =>
             {
                 Theme t = ThemeOf(el);
@@ -359,13 +383,20 @@ public static partial class Views
             {
                 int idx = i;
                 string label = options[i];
+                Element optLabel = Label(label)
+                    .FontSize(13.5f)
+                    .MaxLines(1, ellipsis: true)
+                    .FlexGrow(1f)
+                    .MinWidth(0f);
                 Element row = Row(
-                        Label(() => ContainsIndex(selectedIndices.Get(), idx) ? "☑" : "☐").FontSize(13.5f).Width(18f).NoWrap(),
-                        Label(label).FontSize(13.5f).NoWrap())
+                        Label(() => ContainsIndex(selectedIndices.Get(), idx) ? "☑" : "☐").FontSize(13.5f).Width(18f).NoWrap().FlexShrink(0f),
+                        optLabel)
                     .Padding(6f, 10f)
                     .Gap(6f)
                     .Radius(7f)
+                    .Overflow(Overflow.Hidden)
                     .Cursor(Cursor.Pointer)
+                    .WithTooltip(() => optLabel.CachedTextLayout?.IsTruncated == true ? label : null, delaySeconds: 0.30)
                     .OnClick(() => ToggleIndex(idx))
                     .BindStyle(el =>
                     {

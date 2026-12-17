@@ -1261,6 +1261,37 @@ internal static class Program
                 "WordWrap(false) keeps single line");
         });
 
+        Test.Run("Select truncates overflowing text with ellipsis and shows full text tooltip on hover", () =>
+        {
+            string fullOption = "[SilverPalaceClient-Win64-Shipping.exe] 白银之城咖啡工坊超长窗口标题 (2560x1440)";
+            Signal<int> sel = State(0);
+            using var tree = new UiTree(() =>
+                Box(Select(sel, [fullOption, "短选项"]).Width(160f).WithTag("sel-ctrl")).Padding(10f));
+
+            tree.Layout(400f, 200f);
+            Element selectEl = tree.FindByTag("sel-ctrl")!;
+            Element valueLabel = selectEl.Children[0];
+            Assert.True(valueLabel.CachedTextLayout is { IsTruncated: true }, "long select text must be truncated with ellipsis");
+            Assert.True(valueLabel.CachedTextLayout!.Lines.Length == 1, "truncated select text stays single line");
+
+            // Hover over Select and advance clock past tooltip delay -> full text appears in OverlayRoot!
+            Rect r = selectEl.LayoutRect;
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = r.X + 20f, Y = r.Y + 12f });
+            tree.Clock.Advance(0.5);
+            Assert.Greater(tree.OverlayRoot.Children.Count, 0, "hover tooltip mounted when text is truncated");
+            Element tipLabel = tree.OverlayRoot.Children[0].Children[0];
+            Assert.Equal(fullOption, tipLabel.TextContent, "tooltip displays full untruncated text ");
+
+            // Switch to short option -> not truncated, no tooltip on re-hover
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = 1f, Y = 1f });
+            sel.Set(1);
+            tree.Layout(400f, 200f);
+            Assert.True(valueLabel.CachedTextLayout is { IsTruncated: false }, "short option is not truncated");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = r.X + 20f, Y = r.Y + 12f });
+            tree.Clock.Advance(0.5);
+            Assert.Equal(0, tree.OverlayRoot.Children.Count, "no tooltip shown when text fits without truncation");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }
