@@ -331,8 +331,21 @@ public sealed class AppBuilder
     public AppBuilder Theme(Theme theme) { _defaultTheme = theme; return this; }
     /// <summary>Follow the system light/dark appearance dynamically for windows without an explicit theme.</summary>
     public AppBuilder SystemTheme() { _defaultTheme = null; return this; }
-    /// <summary>Configures how the application handles shutdown when the last window closes.</summary>
+    /// <summary>
+    /// Configures how the application handles shutdown when the last window closes.
+    /// Defaults to <see cref="AppCloseMode.ExitWhenLastWindowClosed"/> (no background residency unless opted in).
+    /// </summary>
     public AppBuilder CloseMode(AppCloseMode mode) { _options.CloseMode = mode; return this; }
+
+    /// <summary>
+    /// Explicitly opts this application into background residency: registers a system tray / menu-bar icon
+    /// and sets <see cref="AppCloseMode.KeepAlive"/> so the process stays running after windows close/hide.
+    /// </summary>
+    public AppBuilder BackgroundResident(Action<TrayBuilder> configureTray)
+    {
+        _options.CloseMode = AppCloseMode.KeepAlive;
+        return Tray(configureTray);
+    }
     /// <summary>Configures the native application top menu bar (macOS <c>NSMenu</c>).</summary>
     public AppBuilder Menu(params AppMenuGroup[] menus) { _menuBar = menus; return this; }
     public AppBuilder OnThemeChanged(Action<bool> handler) { _onThemeChanged += handler; return this; }

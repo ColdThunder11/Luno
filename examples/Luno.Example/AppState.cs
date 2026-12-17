@@ -16,13 +16,15 @@ internal sealed class AppState
 {
     private int _nextTodoId = 4;
     private int _badgeNum;
+    private ITrayIcon? _tray;
 
     // Navigation & global overlays
     public Signal<int> ActiveTab { get; } = State(0);
     public Signal<string> RendererName { get; }
     public Signal<bool> DialogOpen { get; } = State(false);
     public Signal<bool> TaskbarProgressOn { get; } = State(false);
-    public Signal<bool> TrayVisible { get; } = State(true);
+    public Signal<bool> TrayVisible { get; } = State(false);
+    public LunoWindow? MainWindow { get; set; }
 
     // Tab 0: Todo list
     public Signal<List<TodoItem>> Todos { get; } = State(new List<TodoItem>
@@ -130,18 +132,42 @@ internal sealed class AppState
     {
         _badgeNum = (_badgeNum + 1) % 5;
         string label = _badgeNum == 0 ? string.Empty : _badgeNum == 4 ? "99+" : _badgeNum.ToString();
-        App.Tray?.SetBadge(label);
+        _tray?.SetBadge(label);
         App.Icon.SetBadge(label);
         ClipStatus.Value = label.Length == 0 ? "已清除托盘/状态栏角标" : $"已设置托盘/状态栏角标：{label}";
     }
 
     public void ToggleTrayVisible()
     {
-        if (App.Tray is not { } tray) return;
-        bool next = !TrayVisible.Peek();
-        tray.Visible = next;
-        TrayVisible.Value = next;
-        ClipStatus.Value = next ? "已显示 Windows 托盘 / macOS 顶部状态栏图标" : "已隐藏 Windows 托盘 / macOS 顶部状态栏图标";
+        if (_tray is { } existing)
+        {
+            existing.Dispose();
+            _tray = null;
+            TrayVisible.Value = false;
+            ClipStatus.Value = "已移除托盘/状态栏图标（关闭窗口将直接退出）";
+            return;
+        }
+
+        ITrayIcon tray = App.CreateTrayIcon(
+            "Luno Example · 托盘/状态栏图标",
+            onClick: () =>
+            {
+                MainWindow?.Native.Show();
+                MainWindow?.Toast("已通过托盘/状态栏图标唤起主窗口", Ui.ToastKind.Info);
+            });
+        if (BadgeImage.Pix is { Length: > 0 } pix)
+        {
+            tray.SetIcon(pix, BadgeImage.W, BadgeImage.H);
+        }
+        tray.SetMenu(
+            new TrayMenuItem("显示主窗口", () => MainWindow?.Native.Show()),
+            new TrayMenuItem("切换深色 / 浅色主题", () => MainWindow?.ToggleTheme()),
+            new TrayMenuItem("发送原生系统通知", () => App.Notify("Luno 托盘通知", "来自 Windows 托盘 / macOS 顶部状态栏菜单！")),
+            TrayMenuItem.Separator,
+            new TrayMenuItem("退出 Luno Example", App.Quit));
+        _tray = tray;
+        TrayVisible.Value = true;
+        ClipStatus.Value = "已手动注册 Windows 托盘 / macOS 顶部状态栏图标";
     }
 
     public void ToggleTaskbarProgress()

@@ -125,9 +125,48 @@ public static class App
             (backend as IDisposable)?.Dispose();
             throw;
         }
-        // A blocking backend disposes itself when Run finishes; a non-blocking
-        // backend (such as browser WebAssembly) returns immediately and stays alive.
-        backend.Run();
+
+        // Allow Ctrl+C (e.g. under `dotnet run`) and SIGTERM to exit the UI event loop cleanly.
+        int cancelCount = 0;
+        ConsoleCancelEventHandler onCancel = (_, e) =>
+        {
+            if (Interlocked.Exchange(ref cancelCount, 1) == 0)
+            {
+                e.Cancel = true;
+                backend.Quit();
+            }
+        };
+        Console.CancelKeyPress += onCancel;
+        IDisposable? sigTerm = null;
+        try
+        {
+            if (!OperatingSystem.IsBrowser())
+            {
+                sigTerm = System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                    System.Runtime.InteropServices.PosixSignal.SIGTERM,
+                    ctx =>
+                    {
+                        ctx.Cancel = true;
+                        backend.Quit();
+                    });
+            }
+        }
+        catch
+        {
+            // Ignore environments where POSIX signal registration is unavailable.
+        }
+
+        try
+        {
+            // A blocking backend disposes itself when Run finishes; a non-blocking
+            // backend (such as browser WebAssembly) returns immediately and stays alive.
+            backend.Run();
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
+            sigTerm?.Dispose();
+        }
     }
 
     /// <summary>Ends the event loop.</summary>

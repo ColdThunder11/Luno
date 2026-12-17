@@ -150,9 +150,18 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
         }
     }
 
-    /// <summary>Ends the event loop: Run returns afterwards.</summary>
+    /// <summary>Ends the event loop: Run returns afterwards. Safe to call from any thread (including Ctrl+C handlers).</summary>
     public void Quit()
     {
+        if (!IsMainThread)
+        {
+            Post(() => Win32.PostQuitMessage(0));
+            if (_appHwnd != 0 && _running)
+            {
+                Win32.Post(_appHwnd, Msg.AppRun, 0, 0);
+            }
+            return;
+        }
         Win32.PostQuitMessage(0);
     }
 
