@@ -569,11 +569,11 @@ public static partial class Views
         return el;
     }
 
-    /// <summary>Multiline text editor with wrapping, vertical scroll, Up/Down nav, IME, and clipboard.</summary>
-    public static Element TextArea(Signal<string> value, string placeholder = "")
+    /// <summary>Multiline text editor with wrapping, vertical scroll, Up/Down nav, IME, clipboard, and optional read-only mode.</summary>
+    public static Element TextArea(Signal<string> value, string placeholder = "", bool readOnly = false)
     {
         var el = new Element(ElementKind.Box);
-        _ = new TextAreaController(el, value, placeholder);
+        _ = new TextAreaController(el, value, placeholder, readOnly);
         return el;
     }
 

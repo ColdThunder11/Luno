@@ -17,6 +17,7 @@ internal sealed class TextAreaController
     private readonly Element _el;
     private readonly Signal<string> _value;
     private readonly string _placeholder;
+    private readonly bool _readOnly;
 
     private int _caret;
     private int _anchor;
@@ -35,16 +36,17 @@ internal sealed class TextAreaController
     private float _layoutWidth = -1f;
     private readonly TextUndoStack _undo = new();
 
-    public TextAreaController(Element el, Signal<string> value, string placeholder)
+    public TextAreaController(Element el, Signal<string> value, string placeholder, bool readOnly = false)
     {
         _el = el;
         _value = value;
         _placeholder = placeholder;
-        _caret = _anchor = (value.Peek() ?? string.Empty).Length;
+        _readOnly = readOnly;
+        _caret = _anchor = readOnly ? 0 : (value.Peek() ?? string.Empty).Length;
 
-        el.AcceptsTextInput = true;
+        el.AcceptsTextInput = !readOnly;
         el.AccessibleRole(AccessibilityRole.TextArea, leaf: true)
-          .AccessibleValue(() => value.Get() ?? string.Empty, s => value.Set(s.Replace("\r\n", "\n").Replace('\r', '\n')));
+          .AccessibleValue(() => value.Get() ?? string.Empty, readOnly ? null : s => value.Set(s.Replace("\r\n", "\n").Replace('\r', '\n')));
         if (!string.IsNullOrEmpty(placeholder)) el.AccessibleDescription(placeholder);
         el.Focusable(true)
           .Cursor(Cursor.Text)
@@ -283,6 +285,7 @@ internal sealed class TextAreaController
 
     private void HandleTextInput(string text)
     {
+        if (_readOnly) return;
         _composition = string.Empty;
         _compCaret = 0;
         _preferredX = -1f;
@@ -292,6 +295,7 @@ internal sealed class TextAreaController
 
     private void HandleTextComposition(string text, int caret)
     {
+        if (_readOnly) return;
         _composition = text;
         _compCaret = Math.Clamp(caret, 0, text.Length);
         string display = BuildDisplayText(out _, out _, out int visualCaret);
@@ -324,6 +328,7 @@ internal sealed class TextAreaController
         switch (e.Key)
         {
             case Key.Enter:
+                if (_readOnly) return;
                 _preferredX = -1f;
                 ReplaceSelection("\n");
                 e.Handled = true;
@@ -416,6 +421,7 @@ internal sealed class TextAreaController
                 return;
 
             case Key.Backspace:
+                if (_readOnly) return;
                 _preferredX = -1f;
                 if (HasSelection) ReplaceSelection(string.Empty);
                 else if (_caret > 0)
@@ -427,6 +433,7 @@ internal sealed class TextAreaController
                 return;
 
             case Key.Delete:
+                if (_readOnly) return;
                 _preferredX = -1f;
                 if (HasSelection) ReplaceSelection(string.Empty);
                 else if (_caret < raw.Length)
@@ -454,6 +461,7 @@ internal sealed class TextAreaController
                 return;
 
             case Key.X when cmd:
+                if (_readOnly) return;
                 if (HasSelection && _el.Tree is { } treeX)
                 {
                     (int s0, int s1) = Selection;
@@ -464,6 +472,7 @@ internal sealed class TextAreaController
                 return;
 
             case Key.Z when cmd && !shift:
+                if (_readOnly) return;
                 if (_undo.TryUndo(raw, _caret, _anchor, out TextSnapshot undoSnap))
                 {
                     ApplySnapshot(undoSnap);
@@ -473,6 +482,7 @@ internal sealed class TextAreaController
 
             case Key.Y when cmd:
             case Key.Z when cmd && shift:
+                if (_readOnly) return;
                 if (_undo.TryRedo(raw, _caret, _anchor, out TextSnapshot redoSnap))
                 {
                     ApplySnapshot(redoSnap);
@@ -481,6 +491,7 @@ internal sealed class TextAreaController
                 return;
 
             case Key.V when cmd:
+                if (_readOnly) return;
                 if (_el.Tree is { } treeV)
                 {
                     string pasted = treeV.Clipboard.ReadText().Replace("\r\n", "\n").Replace('\r', '\n');
@@ -564,7 +575,9 @@ internal sealed class TextAreaController
 
         if (tl is not null)
         {
-            EnsureCaretVisible(tl, visualCaret);
+            float maxScroll = MathF.Max(0f, tl.Height - innerH);
+            if (_scrollY > maxScroll) _scrollY = maxScroll;
+            if (!_readOnly) EnsureCaretVisible(tl, visualCaret);
             float textY = innerY - _scrollY;
 
             if (el.IsFocused && HasSelection && compLen == 0)
@@ -585,7 +598,7 @@ internal sealed class TextAreaController
                 ts.Paint(scene, tl, innerX, textY, scale, TextSelectionPaint.ApplyOpacity(textColor, opacity));
             }
 
-            if (el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))
+            if (!_readOnly && el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))
             {
                 CaretInfo ci = tl.CaretAt(visualCaret);
                 TextSelectionPaint.PaintCaret(scene, ci, 18f, innerX, textY, scale, theme.Accent, opacity);
