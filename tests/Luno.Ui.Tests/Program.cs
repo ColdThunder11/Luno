@@ -1292,6 +1292,55 @@ internal static class Program
             Assert.Equal(0, tree.OverlayRoot.Children.Count, "no tooltip shown when text fits without truncation");
         });
 
+        Test.Run("ScrollView inside Match tab clamps viewport height, preserves header, and scrolls cleanly", () =>
+        {
+            Signal<int> tab = Reactive.Reactive.NewSignal(0);
+            Signal<string> logs = Reactive.Reactive.NewSignal("line 1\nline 2");
+            using var tree = new UiTree(() =>
+                Column(
+                    Box().Height(90f).FlexShrink(0f).WithTag("topbar"),
+                    Match(tab, t => t == 0
+                        ? Row(
+                            Column(
+                                Label("Inspector").FlexShrink(0f).WithTag("hdr"),
+                                ScrollView(
+                                    Column(Enumerable.Range(0, 30).Select(i => Box().Height(48f)).ToArray()).Gap(6f)
+                                ).FlexGrow(1f).MinHeight(0f).WithTag("sv")
+                            ).Width(320f).MinHeight(0f)
+                        ).FlexGrow(1f).MinHeight(0f)
+                        : Column(
+                            TextArea(logs, readOnly: true).FlexGrow(1f).MinHeight(0f).WithTag("log-ta")
+                        ).FlexGrow(1f).MinHeight(0f)
+                    ).FlexGrow(1f).MinHeight(0f).Overflow(Overflow.Hidden)
+                ).FlexGrow(1f).MinHeight(0f)
+            );
+
+            tree.Layout(1000f, 600f);
+            Element topbar = tree.FindByTag("topbar")!;
+            Element sv = tree.FindByTag("sv")!;
+            Assert.Near(90f, topbar.LayoutRect.H, 0.5f, "topbar must keep full 90px height");
+            Assert.True(sv.LayoutRect.Y + sv.LayoutRect.H <= 601f, $"ScrollView bottom ({sv.LayoutRect.Y + sv.LayoutRect.H}) fits in 600px viewport");
+            Assert.Greater(sv.ScrollContentHeight, sv.LayoutRect.H + 500f, "ScrollView tracks full overflow content height");
+
+            bool scrolled = tree.DispatchEvent(new SurfaceEvent
+            {
+                Kind = SurfaceEventKind.PointerScroll,
+                X = sv.LayoutRect.X + 40f,
+                Y = sv.LayoutRect.Y + 40f,
+                DY = 120f,
+            });
+            Assert.True(scrolled && sv.ScrollY > 0f, $"ScrollView scrolls on wheel (ScrollY={sv.ScrollY})");
+
+            // Switch to read-only log TextArea tab -> fills entire viewport and ignores typing
+            tab.Set(1);
+            tree.Layout(1000f, 600f);
+            Element ta = tree.FindByTag("log-ta")!;
+            Assert.Greater(ta.LayoutRect.H, 480f, $"read-only log TextArea auto-expands (H={ta.LayoutRect.H})");
+            Click(tree, ta.LayoutRect.X + 20f, ta.LayoutRect.Y + 20f);
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.TextInput, Text = "SHOULD_NOT_INSERT" });
+            Assert.Equal("line 1\nline 2", logs.Peek(), "read-only TextArea blocks text edits ");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }

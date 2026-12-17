@@ -261,6 +261,12 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 
         float w = s.Width ?? (contentW + chromeW);
         float h = s.Height ?? (contentH + chromeH);
+        if (el.Kind == ElementKind.Box && (s.Overflow ?? Overflow.Visible) == Overflow.Scroll)
+        {
+            bool isScrollRow = (s.Direction ?? Direction.Column) == Direction.Row;
+            if (!s.Height.HasValue && !isScrollRow && maxH < Unbounded * 0.5f) h = MathF.Min(h, maxH);
+            if (!s.Width.HasValue && isScrollRow && maxW < Unbounded * 0.5f) w = MathF.Min(w, maxW);
+        }
         w = ClampBounds(w, s.MinWidth, s.MaxWidth);
         h = ClampBounds(h, s.MinHeight, s.MaxHeight);
 
@@ -522,6 +528,21 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 var rect = new Rect(innerX + crossOffset - scrollOffX, innerY + cursor + cm.Top - scrollOffY, childCross, childMain);
                 Arrange(child, rect, textProps);
                 cursor += cm.Top + childMain + cm.Bottom + gap + extraGap;
+            }
+        }
+
+        if (isScroll)
+        {
+            float finalMain = visCount > 0 ? MathF.Max(0f, cursor - gap - extraGap) : 0f;
+            if (isRow)
+            {
+                el.ScrollContentWidth = finalMain;
+                el.ScrollX = Math.Clamp(el.ScrollX, 0f, MathF.Max(0f, el.ScrollContentWidth - innerW));
+            }
+            else
+            {
+                el.ScrollContentHeight = finalMain;
+                el.ScrollY = Math.Clamp(el.ScrollY, 0f, MathF.Max(0f, el.ScrollContentHeight - innerH));
             }
         }
     }
