@@ -431,6 +431,32 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     crossAvail = innerW;
                 }
             }
+            // Re-measure wrapped vertical scroll children at the final innerW (including scrollbar gutter)
+            // BEFORE clamping ScrollY so bottom items are never cut off by an underestimated pre-wrap height.
+            if (!isRow)
+            {
+                float recomputedMain = totalGap;
+                for (int vi = 0; vi < visCount; vi++)
+                {
+                    Element child = el.Children[visIdx[vi]];
+                    Style cs = child.Style;
+                    Edges cm = cs.Margin ?? Edges.Zero;
+                    Align align = cs.AlignSelf ?? defaultAlign;
+                    bool hasExplicitCross = cs.Width.HasValue;
+                    float childCross = (align == Align.Stretch && !hasExplicitCross)
+                        ? ClampBounds(MathF.Max(0f, crossAvail - cm.Horizontal), cs.MinWidth, cs.MaxWidth)
+                        : (cs.Width.HasValue ? child.MeasuredSize.Width : MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - cm.Horizontal)));
+                    if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue
+                        && (MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f || MathF.Abs(childCross - child.CachedAvailW) > 0.5f)
+                        && (child.Kind == ElementKind.Text || child.Kind == ElementKind.Box))
+                    {
+                        (_, float newH) = Measure(child, childCross, Unbounded, textProps);
+                        mainSizes[vi] = newH;
+                    }
+                    recomputedMain += mainSizes[vi] + cm.Vertical;
+                }
+                el.ScrollContentHeight = recomputedMain;
+            }
             el.ScrollX = Math.Clamp(el.ScrollX, 0f, MathF.Max(0f, el.ScrollContentWidth - innerW));
             el.ScrollY = Math.Clamp(el.ScrollY, 0f, MathF.Max(0f, el.ScrollContentHeight - innerH));
         }
@@ -553,7 +579,9 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     childCross = MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - crossMargin));
                     if (cs.Width.HasValue) childCross = child.MeasuredSize.Width;
                 }
-                if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue && MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f && (child.Kind == ElementKind.Text || child.Kind == ElementKind.Box))
+                if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue
+                    && (MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f || MathF.Abs(childCross - child.CachedAvailW) > 0.5f)
+                    && (child.Kind == ElementKind.Text || child.Kind == ElementKind.Box))
                 {
                     (_, childMain) = Measure(child, childCross, Unbounded, textProps);
                 }
