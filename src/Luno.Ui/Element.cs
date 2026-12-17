@@ -128,6 +128,15 @@ public sealed partial class Element
     /// <summary>Whether this element can receive hover/press/click interaction.</summary>
     public bool IsInteractive { get; set; }
 
+    /// <summary>When true, pointer and drop hit-testing pass straight through this element and its subtree.</summary>
+    public bool HitTestTransparent { get; set; }
+
+    public Element PassThroughPointer(bool transparent = true)
+    {
+        HitTestTransparent = transparent;
+        return this;
+    }
+
     /// <summary>Whether this element can hold keyboard focus and participate in Tab traversal.</summary>
     public bool IsFocusable { get; set; }
 

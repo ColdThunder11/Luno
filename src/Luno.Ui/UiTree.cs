@@ -538,7 +538,7 @@ public sealed class UiTree : IDisposable
 
     internal bool HandleScroll(float x, float y, float dx, float dy)
     {
-        Element? node = (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
+        Element? node = HitTestOverlayAny(x, y) ?? HitTestAny(Root, x, y);
         while (node is not null)
         {
             if (node.ScrollWheelHandler is { } custom && custom(dx, dy))
@@ -574,7 +574,7 @@ public sealed class UiTree : IDisposable
 
     private static Element? HitTestNode(Element node, float x, float y)
     {
-        if (!node.IsVisible || node.IsExiting) return null;
+        if (!node.IsVisible || node.IsExiting || node.HitTestTransparent) return null;
         bool inside = ContainsPoint(node.LayoutRect, x, y);
         Overflow ov = node.Style.Overflow ?? Overflow.Visible;
         if (ov is Overflow.Hidden or Overflow.Scroll && !inside)
@@ -612,11 +612,21 @@ public sealed class UiTree : IDisposable
     }
 
     internal Element? DropHit(float x, float y) =>
-        (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
+        HitTestOverlayAny(x, y) ?? HitTestAny(Root, x, y);
+
+    private Element? HitTestOverlayAny(float x, float y)
+    {
+        for (int i = OverlayRoot.Children.Count - 1; i >= 0; i--)
+        {
+            Element? hit = HitTestAny(OverlayRoot.Children[i], x, y);
+            if (hit is not null) return hit;
+        }
+        return null;
+    }
 
     private static Element? HitTestAny(Element node, float x, float y)
     {
-        if (!node.IsVisible || node.IsExiting) return null;
+        if (!node.IsVisible || node.IsExiting || node.HitTestTransparent) return null;
         bool inside = ContainsPoint(node.LayoutRect, x, y);
         Overflow ov = node.Style.Overflow ?? Overflow.Visible;
         if (ov is Overflow.Hidden or Overflow.Scroll && !inside)
@@ -726,7 +736,7 @@ public sealed class UiTree : IDisposable
 
     private Element? FindScrollbarHit(float x, float y)
     {
-        Element? node = (OverlayRoot.Children.Count > 0 ? HitTestAny(OverlayRoot, x, y) : null) ?? HitTestAny(Root, x, y);
+        Element? node = HitTestOverlayAny(x, y) ?? HitTestAny(Root, x, y);
         while (node is not null)
         {
             if (!node.IsDisabled &&

@@ -53,8 +53,12 @@ public static class ImageLoader
         IImageDecoder decoder = NativeDecoder
             ?? throw new InvalidOperationException("No native IImageDecoder is registered. Start via LunoApp.Run or set ImageLoader.NativeDecoder.");
         DecodedImage decoded = decoder.Decode(bytes);
-        return new Scene.Image { W = decoded.Width, H = decoded.Height, Pix = decoded.PremulRgba };
+        return Scene.Scene.NewImageRGBA(decoded.Width, decoded.Height, decoded.PremulRgba);
     }
+
+    /// <summary>Wraps a premultiplied RGBA8888 pixel buffer with a unique GPU texture identity.</summary>
+    public static Scene.Image FromRgba(int width, int height, byte[] premulRgba) =>
+        Scene.Scene.NewImageRGBA(width, height, premulRgba);
 
     /// <summary>Decodes an image file from disk (PNG, JPEG, WebP, GIF, BMP, ICO, TIFF, etc.), caching by path and timestamp.</summary>
     public static Scene.Image FromFile(string path, bool cache = true)
@@ -75,7 +79,7 @@ public static class ImageLoader
         }
 
         DecodedImage decoded = decoder.DecodeFile(fullPath);
-        var img = new Scene.Image { W = decoded.Width, H = decoded.Height, Pix = decoded.PremulRgba };
+        Scene.Image img = Scene.Scene.NewImageRGBA(decoded.Width, decoded.Height, decoded.PremulRgba);
 
         if (cache)
         {

@@ -1,9 +1,17 @@
+using System;
+using System.Collections.Generic;
+using Luno.Core;
 using Luno.Platform;
+using Luno.Text;
 
 namespace Luno.Ui;
 
 public enum DropOperation { None, Copy, Move, Link }
-public sealed record DragData(object? Value = null, IReadOnlyList<string>? Files = null);
+public sealed record DragData(
+    object? Value = null,
+    IReadOnlyList<string>? Files = null,
+    string? Label = null,
+    Func<Element>? Preview = null);
 public readonly record struct DropEvent(DragData Data, float X, float Y, Modifiers Mods, DropOperation Operation);
 
 public sealed partial class Element
@@ -12,6 +20,7 @@ public sealed partial class Element
     internal Func<DropEvent, DropOperation>? AcceptDrop;
     internal Action<DropEvent>? DropHandler;
     internal Action<bool>? DragHover;
+    internal Action<DropEvent?>? DragOverHandler;
 
     public Element Draggable(Func<DragData?> source)
     {
@@ -21,11 +30,12 @@ public sealed partial class Element
     }
 
     public Element DropTarget(Action<DropEvent> drop, Func<DropEvent, DropOperation>? accept = null,
-        Action<bool>? hover = null)
+        Action<bool>? hover = null, Action<DropEvent?>? dragOver = null)
     {
         DropHandler = drop;
         AcceptDrop = accept;
         DragHover = hover;
+        DragOverHandler = dragOver;
         return this;
     }
 }
@@ -34,7 +44,7 @@ public sealed partial class Element
 public sealed class DragDropManager
 {
     private readonly UiTree _tree;
-    private Element? _source, _target;
+    private Element? _source, _target, _ghost;
     private float _startX, _startY;
     private DragData? _data;
     private DropEvent _current;
@@ -66,6 +76,7 @@ public sealed class DragDropManager
             _data = _source.DragSource!();
             _source = null;
             if (_data == null) return false;
+            MountGhost(_data, x, y);
         }
         if (_data.Files is { Count: > 0 } paths && (x < 0 || y < 0 || x >= _tree.ViewportWidth || y >= _tree.ViewportHeight)
             && StartNative?.Invoke(paths) == true)
@@ -74,8 +85,56 @@ public sealed class DragDropManager
             if (_tree.PointerCapture is { } captured) _tree.ReleasePointer(captured);
             return true;
         }
+        PositionGhost(x, y);
         Route(_data, x, y, mods);
         return true;
+    }
+
+    private void MountGhost(DragData data, float x, float y)
+    {
+        RemoveGhost();
+        Element? content = null;
+        if (data.Preview is not null)
+        {
+            UiBuildScope.Run(_tree, null, () => content = data.Preview());
+        }
+        else if (!string.IsNullOrEmpty(data.Label))
+        {
+            UiBuildScope.Run(_tree, null, () =>
+            {
+                Theme t = _tree.Theme.Peek();
+                content = Views.Row(Views.Label(data.Label).FontSize(13f).FontWeight(FontWeight.Medium).NoWrap())
+                    .Padding(6f, 12f)
+                    .Radius(8f)
+                    .Background(t.CardBackground)
+                    .Border(1.5f, t.Accent)
+                    .Color(t.Text)
+                    .Shadow(0f, 8f, 20f, t.Shadow);
+            });
+        }
+        if (content is null) return;
+
+        _ghost = content
+            .Absolute(left: x + 12f, top: y + 12f)
+            .ZIndex(960)
+            .Opacity(0.86f)
+            .PassThroughPointer(true);
+        _tree.OverlayRoot.Add(_ghost);
+    }
+
+    private void PositionGhost(float x, float y)
+    {
+        if (_ghost is null) return;
+        _ghost.Absolute(left: x + 12f, top: y + 12f);
+    }
+
+    private void RemoveGhost()
+    {
+        if (_ghost is not null)
+        {
+            _tree.OverlayRoot.Remove(_ghost);
+            _ghost = null;
+        }
     }
 
     private void Route(DragData data, float x, float y, Modifiers mods)
@@ -95,9 +154,11 @@ public sealed class DragDropManager
         if (_target != next)
         {
             _target?.DragHover?.Invoke(false);
+            _target?.DragOverHandler?.Invoke(null);
             _target = next;
             next?.DragHover?.Invoke(true);
         }
+        _target?.DragOverHandler?.Invoke(_current);
         if (!Active) return;
         _scrollStep = 0;
         for (var el = hit; el != null; el = el.Parent)
@@ -144,8 +205,10 @@ public sealed class DragDropManager
         _timer = null;
         _data = null;
         _source = null;
+        RemoveGhost();
         var target = _target;
         _target = null;
         target?.DragHover?.Invoke(false);
+        target?.DragOverHandler?.Invoke(null);
     }
 }

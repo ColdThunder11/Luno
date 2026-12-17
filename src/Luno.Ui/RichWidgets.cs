@@ -132,6 +132,7 @@ internal static class RichWidgets
         bool grayscale = false)
     {
         Scene.Image? current = null;
+        ulong currentVersion = 0;
         Element? phNode = null;
         Element box = new Element(ElementKind.Box)
             .Overflow(Overflow.Hidden)
@@ -141,11 +142,13 @@ internal static class RichWidgets
         box.BindStyle(el =>
         {
             Scene.Image? next = source();
-            if (ReferenceEquals(next, current) && (next is not null || phNode is not null || placeholder is null))
+            ulong nextVersion = next?.Version() ?? 0;
+            if (ReferenceEquals(next, current) && nextVersion == currentVersion && (next is not null || phNode is not null || placeholder is null))
             {
                 return;
             }
             current = next;
+            currentVersion = nextVersion;
             if (next is not null)
             {
                 if (phNode is not null)

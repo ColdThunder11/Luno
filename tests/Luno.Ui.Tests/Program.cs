@@ -1153,12 +1153,70 @@ internal static class Program
             Assert.True(tree.FindByTag("img-ph") is not null, "placeholder mounted while image is null");
             Assert.True(!scene.Ops.Any(o => o.Kind == Scene.OpKind.Image), "no image op while null");
 
-            imgSig.Value = new Scene.Image { W = 200, H = 100, Pix = new byte[200 * 100 * 4] };
+            imgSig.Value = ImageLoader.FromRgba(200, 100, new byte[200 * 100 * 4]);
+            Assert.True(imgSig.Value.ID() != 0, "FromRgba assigns non-zero GPU texture ID");
             tree.Paint(scene, 120f, 120f, 1f);
             Assert.True(tree.FindByTag("img-ph") is null, "placeholder removed once image arrives");
             Scene.Op imgOp = scene.Ops.First(o => o.Kind == Scene.OpKind.Image);
             Assert.Near(50f, imgOp.Src.X, 1e-2f, "Cover Op.Src.X ");
             Assert.Near(100f, imgOp.Src.W, 1e-2f, "Cover Op.Src.W ");
+        });
+
+        Test.Run("LiveImage repaints in-place when version increments", () =>
+        {
+            Scene.Image live = ImageLoader.FromRgba(16, 16, new byte[16 * 16 * 4]);
+            Signal<ulong> ver = State(live.Version());
+            using var tree = new UiTree(() => LiveImage(live, ver).Size(64, 64));
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 100f, 100f, 1f);
+            Assert.True(!tree.NeedsFrame, "clean after initial paint");
+
+            live.Changed();
+            ver.Set(live.Version());
+            Assert.True(tree.NeedsFrame, "in-place Changed() + version bump marks frame dirty");
+        });
+
+        Test.Run("NumberInput, Expander, MultiSelect, and DragDrop ghost preview", () =>
+        {
+            Signal<int> num = State(5);
+            Signal<bool> expanded = State(false);
+            Signal<System.Collections.Generic.IReadOnlyList<int>> multi = State<System.Collections.Generic.IReadOnlyList<int>>(new[] { 0 });
+            bool dropped = false;
+            bool dragOverSeen = false;
+
+            using var tree = new UiTree(() =>
+                Column(
+                    NumberInput(num, min: 1, max: 10, step: 2).WithTag("num"),
+                    Expander("Advanced", expanded, () => Label("Secret").WithTag("exp-body")).WithTag("exp"),
+                    MultiSelect(multi, new[] { "A", "B", "C" }).WithTag("ms"),
+                    Box().Size(80, 30)
+                        .Draggable(() => new DragData(Value: "step1", Label: "Dragging Step 1"))
+                        .WithTag("drag-src"),
+                    Box().Size(80, 30)
+                        .DropTarget(
+                            _ => dropped = true,
+                            accept: _ => DropOperation.Move,
+                            dragOver: e => { if (e is not null) dragOverSeen = true; })
+                        .WithTag("drag-dst")
+                ).Padding(10f).Gap(8f));
+
+            tree.Layout(400f, 400f);
+            Assert.True(tree.FindByTag("exp-body") is null, "expander initially collapsed");
+            expanded.Set(true);
+            tree.Layout(400f, 400f);
+            Assert.True(tree.FindByTag("exp-body") is not null, "expander mounts content when expanded");
+
+            // Drag source to drop target: ghost mounts in OverlayRoot and doesn't block DropHit!
+            Rect src = tree.FindByTag("drag-src")!.LayoutRect;
+            Rect dst = tree.FindByTag("drag-dst")!.LayoutRect;
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = src.X + 10, Y = src.Y + 10, Button = 0 });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = dst.X + 10, Y = dst.Y + 10 });
+            Assert.True(tree.DragDrop.Active, "drag active after move past threshold");
+            Assert.Greater(tree.OverlayRoot.Children.Count, 0, "drag ghost mounted in OverlayRoot");
+            Assert.True(dragOverSeen, "dragOver fired through PassThroughPointer ghost");
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = dst.X + 10, Y = dst.Y + 10, Button = 0 });
+            Assert.True(dropped, "drop delivered to target");
+            Assert.Equal(0, tree.OverlayRoot.Children.Count, "drag ghost cleaned up on drop");
         });
 
         FluentTests.Run();

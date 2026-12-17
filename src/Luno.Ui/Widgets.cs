@@ -595,6 +595,17 @@ public static partial class Views
     public static Element Image(Func<Scene.Image?> source, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
         RichWidgets.CreateReactiveImage(source, fit, placeholder, pixelated, grayscale);
 
+    /// <summary>
+    /// Renders a live streaming <see cref="Scene.Image"/> updated in-place via <see cref="Scene.Image.Changed"/>
+    /// whenever <paramref name="frameVersion"/> increments, reusing a single GPU texture with zero texture leaks.
+    /// </summary>
+    public static Element LiveImage(Scene.Image image, IReader<ulong> frameVersion, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
+        RichWidgets.CreateReactiveImage(() =>
+        {
+            _ = frameVersion.Get();
+            return image.W > 0 && image.H > 0 ? image : null;
+        }, fit, placeholder, pixelated, grayscale);
+
     /// <summary>Loads and renders an image from a local file path or HTTP(S) URL via native OS decoding (Windows WIC / macOS ImageIO).</summary>
     public static Element Image(string pathOrUrl, ImageFit fit = ImageFit.Contain, Func<Element>? placeholder = null, bool pixelated = false, bool grayscale = false) =>
         RichWidgets.CreateImageFromSource(pathOrUrl, fit, placeholder, pixelated, grayscale);
