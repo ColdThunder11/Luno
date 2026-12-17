@@ -68,8 +68,28 @@ public sealed unsafe class DirectWriteEngine : ITextEngine
             throw new InvalidOperationException($"GetSystemFontCollection failed (HRESULT 0x{hr:X8})");
         }
         _systemCollection = collection;
-        _defaultLocale = CultureInfo.CurrentUICulture.Name is { Length: > 0 } loc ? loc : "en-US";
+        _defaultLocale = ResolveDefaultLocale();
         ReadRenderingSettings();
+    }
+
+    internal string DefaultLocale => _defaultLocale;
+
+    private static string ResolveDefaultLocale()
+    {
+        // Query Windows directly so <InvariantGlobalization>true</InvariantGlobalization> (common in NativeAOT)
+        // does not collapse CurrentUICulture to "" and force DirectWrite into en-US / Yu Gothic CJK fallback.
+        const int maxLen = 85; // LOCALE_NAME_MAX_LENGTH
+        char* buf = stackalloc char[maxLen];
+        int len = DwNative.GetUserDefaultLocaleName(buf, maxLen);
+        if (len > 1)
+        {
+            string nativeLoc = new(buf, 0, len - 1);
+            if (!string.IsNullOrWhiteSpace(nativeLoc))
+            {
+                return nativeLoc;
+            }
+        }
+        return CultureInfo.CurrentUICulture.Name is { Length: > 0 } loc ? loc : "en-US";
     }
 
     public Font ResolveFont(in TextStyle style)

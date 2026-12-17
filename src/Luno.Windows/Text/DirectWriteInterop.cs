@@ -16,6 +16,9 @@ internal static unsafe partial class DwNative
     [LibraryImport("user32.dll")]
     internal static partial int SystemParametersInfoW(uint uiAction, uint uiParam, void* pvParam, uint fWinIni);
 
+    [LibraryImport("kernel32.dll")]
+    internal static partial int GetUserDefaultLocaleName(char* lpLocaleName, int cchLocaleName);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void* Vtbl(nint obj, int slot) => (*(void***)obj)[slot];
 
