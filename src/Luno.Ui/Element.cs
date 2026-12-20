@@ -159,9 +159,9 @@ public sealed partial class Element
     public Action<bool>? FocusChangedHandler { get; private set; }
     public Action<Scene.Scene, Element, float, float>? CustomPaintHandler { get; private set; }
     public Func<Rect>? GetCaretRectHandler { get; private set; }
-    internal Func<float, float, bool>? ScrollWheelHandler { get; set; }
-    internal Func<(float ContentHeight, float ViewHeight, float ScrollY)>? ScrollbarMetricsProvider { get; set; }
-    internal Action<float>? ScrollToYHandler { get; set; }
+    public Func<float, float, bool>? ScrollWheelHandler { get; set; }
+    public Func<(float ContentHeight, float ViewHeight, float ScrollY)>? ScrollbarMetricsProvider { get; set; }
+    public Action<float>? ScrollToYHandler { get; set; }
     internal Action<float, float>? Arranging;
     internal Action? CaptureEnded;
     internal Action<Element, PointerEvent>? ItemPressed;
@@ -182,7 +182,7 @@ public sealed partial class Element
         }
     }
 
-    internal UiTree? Tree => _tree;
+    public UiTree? Tree => _tree;
 
     internal bool IsVisible => Style.Visible ?? true;
 
@@ -305,7 +305,7 @@ public sealed partial class Element
         CachedMaxWidth = -1f;
     }
 
-    internal void MarkLayoutDirty()
+    public void MarkLayoutDirty()
     {
         Dirty |= DirtyFlags.Layout | DirtyFlags.Paint;
         HasMeasureCache = false;
@@ -325,7 +325,7 @@ public sealed partial class Element
         _tree?.NotifyDirty();
     }
 
-    internal void MarkPaintDirty()
+    public void MarkPaintDirty()
     {
         Dirty |= DirtyFlags.Paint;
         Element? p = Parent;
@@ -716,6 +716,24 @@ public sealed partial class Element
     public Element WithCaretRect(Func<Rect> handler)
     {
         GetCaretRectHandler = handler;
+        return this;
+    }
+
+    /// <summary>Intercepts mouse-wheel scroll deltas (in DIPs) for custom-painted scrollable widgets; return true if handled.</summary>
+    public Element OnScrollWheel(Func<float, float, bool> handler)
+    {
+        ScrollWheelHandler = handler;
+        return this;
+    }
+
+    /// <summary>Binds custom vertical scrollbar metrics and thumb-drag seek handler for custom-painted scrollable widgets.</summary>
+    public Element WithCustomVerticalScroll(
+        Func<(float ContentHeight, float ViewHeight, float ScrollY)> metricsProvider,
+        Action<float> scrollToY)
+    {
+        ScrollbarMetricsProvider = metricsProvider;
+        ScrollToYHandler = scrollToY;
+        MarkPaintDirty();
         return this;
     }
 

@@ -71,7 +71,7 @@ public sealed class UiTree : IDisposable
     /// <summary>Optional handler invoked on right-click (Button 1) when an element or app wants to show a context menu.</summary>
     public event Action<Element?, float, float>? SecondaryClick;
 
-    internal TextSystem TextSystem => _textSystem;
+    public TextSystem TextSystem => _textSystem;
     internal LayoutEngine LayoutEngine => _layout;
     internal UiPainter Painter => _painter;
 

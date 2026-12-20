@@ -577,14 +577,6 @@ public static partial class Views
         return el;
     }
 
-    /// <summary>Code editor with line-number gutter, syntax highlighting (<see cref="TextSpan"/>), smart indentation, Ctrl+S shortcut, and inline autocomplete popup.</summary>
-    public static Element CodeEditor(Signal<string> value, CodeEditorOptions? options = null)
-    {
-        var el = new Element(ElementKind.Box);
-        _ = new CodeEditorController(el, value, options ?? new CodeEditorOptions());
-        return el;
-    }
-
     /// <summary>Read-only text supporting click/drag/double-click selection and Ctrl+C copy.</summary>
     public static Element SelectableText(string content) => RichWidgets.CreateSelectableText(() => content);
 
