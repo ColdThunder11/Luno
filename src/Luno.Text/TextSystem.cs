@@ -402,16 +402,16 @@ public sealed class TextSystem : IDisposable
 
     private static Color ResolveSpanColor(TextSpan[] spans, int index, Color defaultColor)
     {
-        int prev = 0;
-        foreach (TextSpan sp in spans)
+        if (spans.Length == 0 || index < 0) return defaultColor;
+        // Spans are sorted by ascending exclusive End: binary search for the first span with End > index.
+        int lo = 0, hi = spans.Length - 1;
+        while (lo <= hi)
         {
-            if (index >= prev && index < sp.End)
-            {
-                return sp.Color ?? defaultColor;
-            }
-            prev = sp.End;
+            int mid = lo + ((hi - lo) >> 1);
+            if (index < spans[mid].End) hi = mid - 1;
+            else lo = mid + 1;
         }
-        return defaultColor;
+        return lo < spans.Length ? (spans[lo].Color ?? defaultColor) : defaultColor;
     }
 
     public void Dispose()
