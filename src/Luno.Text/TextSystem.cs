@@ -205,6 +205,10 @@ public sealed class TextSystem : IDisposable
                     }
 
                     Color glyphColor = ResolveSpanColor(layout.Spans, sg.Cluster, color);
+                    if (color.A < 255 && glyphColor != color)
+                    {
+                        glyphColor = new Color(glyphColor.R, glyphColor.G, glyphColor.B, (byte)(glyphColor.A * color.A / 255));
+                    }
                     scene.Glyphs.Add(new Glyph
                     {
                         X = floored + entry.Left,

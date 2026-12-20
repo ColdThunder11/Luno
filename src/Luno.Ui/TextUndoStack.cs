@@ -29,6 +29,16 @@ internal sealed class TextUndoStack
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
+    /// <summary>Clears all undo/redo history (e.g. when a different document is loaded).</summary>
+    public void Clear()
+    {
+        _undo.Clear();
+        _redo.Clear();
+        _lastKind = TextEditKind.Other;
+        _lastTimestamp = 0;
+        _lastEndOffset = -1;
+    }
+
     /// <summary>Ends the current typing burst so the next edit always starts a fresh undo entry.</summary>
     public void BreakCoalescing()
     {

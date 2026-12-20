@@ -42,8 +42,8 @@ public sealed class CodeEditorOptions
 
 internal sealed class CodeEditorController
 {
-    private const float GutterWidthDip = 46f;
-    private const float GutterGapDip = 8f;
+    private const float GutterWidthDip = 48f;
+    private const float GutterGapDip = 10f;
     private const float PopupRowHeightDip = 24f;
     private const int PopupMaxVisibleRows = 8;
     private const float PopupPaddingDip = 4f;
@@ -69,6 +69,7 @@ internal sealed class CodeEditorController
     private bool _layoutDark;
     private int[] _logicalLineNumbers = [];
     private readonly TextUndoStack _undo = new();
+    private string _lastInternalValue;
 
     // Autocomplete popup state
     private CodeCompletionResult? _completion;
@@ -83,6 +84,7 @@ internal sealed class CodeEditorController
         _value = value;
         _options = options;
         _caret = _anchor = 0;
+        _lastInternalValue = value.Peek() ?? string.Empty;
 
         el.AcceptsTextInput = !options.ReadOnly;
         el.AccessibleRole(AccessibilityRole.TextArea, leaf: true)
@@ -148,9 +150,25 @@ internal sealed class CodeEditorController
         el.BindStyle(e =>
         {
             string cur = value.Get() ?? string.Empty;
-            if (_caret > cur.Length) _caret = cur.Length;
-            if (_anchor > cur.Length) _anchor = cur.Length;
-            if (cur.Length == 0) _scrollY = 0f;
+            if (!ReferenceEquals(cur, _lastInternalValue) && !string.Equals(cur, _lastInternalValue, StringComparison.Ordinal))
+            {
+                _lastInternalValue = cur;
+                _caret = 0;
+                _anchor = 0;
+                _preferredX = -1f;
+                _scrollY = 0f;
+                _composition = string.Empty;
+                _compCaret = 0;
+                _undo.Clear();
+                DismissCompletion();
+                NotifyCaretPosition();
+            }
+            else
+            {
+                if (_caret > cur.Length) _caret = cur.Length;
+                if (_anchor > cur.Length) _anchor = cur.Length;
+                if (cur.Length == 0) _scrollY = 0f;
+            }
             Theme t = e.Tree?.Theme.Get() ?? Theme.Dark;
             e.Background(t.Surface)
              .Border(1.5f, t.Border)
@@ -189,23 +207,27 @@ internal sealed class CodeEditorController
         return raw;
     }
 
-    private (float X, float Y, float W, float H) InnerBox()
+    private (float X, float Y, float W, float H) BorderBox()
     {
-        Edges pad = _el.Style.Padding ?? Edges.Zero;
         float bw = _el.Style.BorderWidth ?? 0f;
         Rect r = _el.LayoutRect;
         return (
-            r.X + pad.Left + bw,
-            r.Y + pad.Top + bw,
-            MathF.Max(1f, r.W - pad.Horizontal - bw * 2f),
-            MathF.Max(1f, r.H - pad.Vertical - bw * 2f));
+            r.X + bw,
+            r.Y + bw,
+            MathF.Max(1f, r.W - bw * 2f),
+            MathF.Max(1f, r.H - bw * 2f));
     }
 
     private (float X, float Y, float W, float H) TextAreaBox()
     {
-        (float ix, float iy, float iw, float ih) = InnerBox();
-        float gw = GutterTotalW;
-        return (ix + gw, iy, MathF.Max(1f, iw - gw), ih);
+        Edges pad = _el.Style.Padding ?? Edges.Zero;
+        (float bx, float by, float bw, float bh) = BorderBox();
+        float leftOffset = _options.ShowLineNumbers ? (GutterWidthDip + GutterGapDip) : pad.Left;
+        return (
+            bx + leftOffset,
+            by + pad.Top,
+            MathF.Max(1f, bw - leftOffset - pad.Right),
+            MathF.Max(1f, bh - pad.Vertical));
     }
 
     private TextLayout? EnsureLayout(string text)
@@ -814,6 +836,7 @@ internal sealed class CodeEditorController
         _undo.RecordBeforeEdit(raw, _caret, _anchor, kind, start, replacement.Length, hasBreak);
 
         _caret = _anchor = start + replacement.Length;
+        _lastInternalValue = updated;
         _value.Set(updated);
         string display = BuildDisplayText(out _, out _, out int visualCaret);
         EnsureCaretVisible(EnsureLayout(display), visualCaret);
@@ -825,6 +848,7 @@ internal sealed class CodeEditorController
         _preferredX = -1f;
         _caret = Math.Clamp(snap.Caret, 0, snap.Text.Length);
         _anchor = Math.Clamp(snap.Anchor, 0, snap.Text.Length);
+        _lastInternalValue = snap.Text;
         _value.Set(snap.Text);
         string display = BuildDisplayText(out _, out _, out int visualCaret);
         EnsureCaretVisible(EnsureLayout(display), visualCaret);
@@ -836,33 +860,41 @@ internal sealed class CodeEditorController
         TextSystem? ts = el.Tree?.TextSystem;
         if (ts is null) return;
         Theme theme = el.Tree?.Theme.Peek() ?? Theme.Dark;
-        (float innerX, float innerY, float innerW, float innerH) = InnerBox();
-        (float textX, float textYBox, float textW, _) = TextAreaBox();
+        float bw = el.Style.BorderWidth ?? 0f;
+        CornerRadius rad = el.Style.Radius ?? CornerRadius.All(10f);
+        var innerRadii = new Vector4(
+            MathF.Max(0f, rad.TopLeft - bw) * scale,
+            MathF.Max(0f, rad.TopRight - bw) * scale,
+            MathF.Max(0f, rad.BottomRight - bw) * scale,
+            MathF.Max(0f, rad.BottomLeft - bw) * scale);
+        (float boxX, float boxY, float boxW, float boxH) = BorderBox();
+        (float textX, float textYBox, float textW, float textH) = TextAreaBox();
 
         scene.Ops.Add(new Op
         {
             Kind = OpKind.PushClip,
-            Rect = new Rect(innerX * scale, innerY * scale, innerW * scale, innerH * scale),
+            Rect = new Rect(boxX * scale, boxY * scale, boxW * scale, boxH * scale),
+            Radii = innerRadii,
         });
 
         string display = BuildDisplayText(out int compStart, out int compLen, out int visualCaret);
         TextLayout? tl = EnsureLayout(display);
 
-        // Gutter background & divider
+        // Gutter background & divider flush against the inner rounded border
         if (_options.ShowLineNumbers)
         {
-            Color gutterBg = theme.IsDark ? new Color(20, 24, 34, 150) : new Color(238, 241, 248, 200);
+            Color gutterBg = theme.IsDark ? new Color(18, 22, 32, 180) : new Color(238, 242, 248, 225);
             scene.Ops.Add(new Op
             {
                 Kind = OpKind.Fill,
-                Rect = new Rect((innerX - 4f) * scale, innerY * scale, (GutterWidthDip + 4f) * scale, innerH * scale),
+                Rect = new Rect(boxX * scale, boxY * scale, GutterWidthDip * scale, boxH * scale),
                 Color = TextSelectionPaint.ApplyOpacity(gutterBg, opacity),
                 Opacity = 1f,
             });
             scene.Ops.Add(new Op
             {
                 Kind = OpKind.Fill,
-                Rect = new Rect((innerX + GutterWidthDip) * scale, innerY * scale, MathF.Max(1f, scale), innerH * scale),
+                Rect = new Rect((boxX + GutterWidthDip) * scale, boxY * scale, MathF.Max(1f, scale), boxH * scale),
                 Color = TextSelectionPaint.ApplyOpacity(theme.BorderSubtle, opacity),
                 Opacity = 1f,
             });
@@ -870,28 +902,31 @@ internal sealed class CodeEditorController
 
         if (display.Length == 0 && !string.IsNullOrEmpty(_options.Placeholder))
         {
-            var phStyle = new TextStyle(el.Style.FontFamily ?? "Consolas", el.Style.FontSize ?? 13f);
+            var phStyle = new TextStyle(el.Style.FontFamily ?? "Consolas", el.Style.FontSize ?? 13f, LineHeight: el.Style.LineHeight ?? 20f);
             TextLayout ph = ts.Layout(_options.Placeholder, in phStyle, maxWidth: textW);
-            ts.Paint(scene, ph, textX, textYBox, scale, TextSelectionPaint.ApplyOpacity(theme.TextMuted, opacity));
+            ts.Paint(scene, ph, textX, textYBox, scale, TextSelectionPaint.ApplyOpacity(theme.TextMuted, opacity),
+                clipTopDip: boxY - 4f, clipBottomDip: boxY + boxH + 4f);
         }
 
         CaretInfo activeCaret = default;
         if (tl is not null)
         {
-            float maxScroll = MathF.Max(0f, tl.Height - innerH);
+            float maxScroll = MathF.Max(0f, tl.Height - textH);
             if (_scrollY > maxScroll) _scrollY = maxScroll;
             float textY = textYBox - _scrollY;
             activeCaret = tl.CaretAt(visualCaret);
 
-            // Subtle active-line highlight
+            // Subtle active-line highlight spanning the full code area
             if (el.IsFocused && (uint)activeCaret.LineIndex < (uint)tl.Lines.Length)
             {
                 LayoutLine curLine = tl.Lines[activeCaret.LineIndex];
-                Color hl = theme.IsDark ? new Color(255, 255, 255, 13) : new Color(59, 130, 246, 18);
+                Color hl = theme.IsDark ? new Color(255, 255, 255, 14) : new Color(59, 130, 246, 18);
+                float hlX = _options.ShowLineNumbers ? boxX + GutterWidthDip + 1f : boxX;
+                float hlW = MathF.Max(1f, boxX + boxW - hlX);
                 scene.Ops.Add(new Op
                 {
                     Kind = OpKind.Fill,
-                    Rect = new Rect(textX * scale, (textY + curLine.Top) * scale, textW * scale, curLine.Height * scale),
+                    Rect = new Rect(hlX * scale, (textY + curLine.Top) * scale, hlW * scale, curLine.Height * scale),
                     Color = TextSelectionPaint.ApplyOpacity(hl, opacity),
                     Opacity = 1f,
                 });
@@ -900,21 +935,21 @@ internal sealed class CodeEditorController
             // Paint line numbers in the gutter (only for visible lines)
             if (_options.ShowLineNumbers)
             {
-                var numStyle = new TextStyle("Consolas", MathF.Max(11f, (el.Style.FontSize ?? 13f) - 1.5f));
+                var numStyle = new TextStyle("Consolas", MathF.Max(11f, (el.Style.FontSize ?? 13f) - 1.5f), LineHeight: el.Style.LineHeight ?? 20f);
                 Color numMuted = TextSelectionPaint.ApplyOpacity(theme.TextMuted, opacity * 0.78f);
                 Color numActive = TextSelectionPaint.ApplyOpacity(theme.Text, opacity);
                 for (int i = 0; i < tl.Lines.Length; i++)
                 {
                     LayoutLine ln = tl.Lines[i];
                     float ly = textY + ln.Top;
-                    if (ly + ln.Height < innerY - 4f) continue;
-                    if (ly > innerY + innerH + 4f) break;
+                    if (ly + ln.Height < boxY - 4f) continue;
+                    if (ly > boxY + boxH + 4f) break;
                     int logNo = i < _logicalLineNumbers.Length ? _logicalLineNumbers[i] : 0;
                     if (logNo <= 0) continue;
 
-                    TextLayout numTl = ts.Layout(logNo.ToString(), in numStyle, maxWidth: GutterWidthDip - 8f, align: TextAlign.End);
+                    TextLayout numTl = ts.Layout(logNo.ToString(), in numStyle, maxWidth: GutterWidthDip - 10f, align: TextAlign.End);
                     float ny = ly + MathF.Max(0f, (ln.Height - numTl.Height) * 0.5f);
-                    ts.Paint(scene, numTl, innerX, ny, scale, i == activeCaret.LineIndex && el.IsFocused ? numActive : numMuted);
+                    ts.Paint(scene, numTl, boxX + 2f, ny, scale, i == activeCaret.LineIndex && el.IsFocused ? numActive : numMuted);
                 }
             }
 
@@ -934,7 +969,7 @@ internal sealed class CodeEditorController
             {
                 Color textColor = el.Style.TextColor ?? theme.Text;
                 ts.Paint(scene, tl, textX, textY, scale, TextSelectionPaint.ApplyOpacity(textColor, opacity),
-                    clipTopDip: innerY - 4f, clipBottomDip: innerY + innerH + 4f);
+                    clipTopDip: boxY - 4f, clipBottomDip: boxY + boxH + 4f);
             }
 
             if (!_options.ReadOnly && el.IsFocused && !el.IsDisabled && (_caretVisible || compLen > 0))
@@ -945,7 +980,7 @@ internal sealed class CodeEditorController
             // Paint inline autocomplete popup directly next to the caret
             if (_popupVisible && _completion is not null && _completion.Items.Count > 0 && el.IsFocused)
             {
-                PaintCompletionPopup(scene, ts, theme, scale, opacity, innerX, innerY, innerW, innerH, textX + activeCaret.X, textY + activeCaret.Y, activeCaret.Height);
+                PaintCompletionPopup(scene, ts, theme, scale, opacity, boxX, boxY, boxW, boxH, textX + activeCaret.X, textY + activeCaret.Y, activeCaret.Height);
             }
         }
 
