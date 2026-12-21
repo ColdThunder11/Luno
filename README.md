@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/luno-icon.png" alt="Luno" width="160" />
+</p>
+
 # Luno
 
 Luno 是使用 C# 编写的纯 .NET 响应式桌面 UI 框架，支持 Windows、macOS 和 Linux（X11，实验性），完整支持NativeAOT。界面使用 C# 声明，组件挂载时构建元素树，之后通过 `Signal<T>` 和 `Memo<T>` 更新绑定的节点。
