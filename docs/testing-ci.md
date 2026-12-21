@@ -61,11 +61,11 @@ LUNO_X11_INPUT=1 sh tools/verify/test.sh
 
 ## 持续集成（GitHub Actions）
 
-三个平台构建测试工作流都会在推送到 `master` 或 `main`、或向这两个分支提交 PR 时自动运行，也支持在 GitHub Actions 页面手动触发：
+默认仅 Windows 工作流在推送到 `master` / `main` 或提交 PR 时自动触发；Linux 和 macOS 工作流为按需手动触发（`workflow_dispatch`）：
 
-- **[Windows build and test](../.github/workflows/windows.yml)**：在 Windows Server 2022 x64 上运行测试、构建 Release 并发布 `win-x64` NativeAOT 示例。没有兼容 Vulkan 设备时跳过需要设备的测试。
-- **[Linux build and test](../.github/workflows/linux.yml)**：在 Ubuntu 22.04 x64 上使用 Xvfb 运行测试，再发布 `linux-x64` NativeAOT 示例。默认跳过会接管鼠标和键盘的真实输入测试。
-- **[macOS build and test](../.github/workflows/macos.yml)**：在 macOS 15 ARM64 上构建 Debug 和 Release，运行测试及 JIT、NativeAOT 窗口检查。没有 Metal 设备时会发出警告并跳过 GPU 检查，仍运行 CoreText 和 CPU 测试。
+- **[Windows build and test](../.github/workflows/windows.yml)**（Push / PR 自动触发 + 手动触发）：在 Windows Server 2022 x64 上运行测试、构建 Release 并发布 `win-x64` NativeAOT 示例。没有兼容 Vulkan 设备时跳过需要设备的测试。
+- **[Linux build and test](../.github/workflows/linux.yml)**（手动触发）：在 Ubuntu 22.04 x64 上使用 Xvfb 运行测试，再发布 `linux-x64` NativeAOT 示例。默认跳过会接管鼠标和键盘的真实输入测试。
+- **[macOS build and test](../.github/workflows/macos.yml)**（手动触发）：在 macOS 15 ARM64 上构建 Debug 和 Release，运行测试及 JIT、NativeAOT 窗口检查。没有 Metal 设备时会发出警告并跳过 GPU 检查，仍运行 CoreText 和 CPU 测试。
 
 macOS 工作流还会检查 ARM64 架构和 `otool -L` 列出的直接依赖，发现非系统库时构建失败。成功后可在运行页下载 `Luno.Example-osx-arm64`（包含保留执行权限的 `tar.gz` 压缩包和 `dependencies.txt`，保留 14 天）。
 
