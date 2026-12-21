@@ -8,7 +8,7 @@
   <strong>English</strong> | <a href="README_CN.md">简体中文</a>
 </p>
 
-Luno is a pure C# (.NET 10) fine-grained reactive desktop UI framework supporting Windows, macOS, and Linux (X11, experimental), with full NativeAOT support. Views are declared in C#, building a retained element tree once on mount and updating bound nodes via `Signal<T>` and `Memo<T>`.
+Luno is a pure C# (.NET 10) fine-grained reactive desktop UI framework supporting Windows, macOS, and Linux (X11, experimental), with full NativeAOT support.
 
 | Platform | Window & Input | Default GPU Backend | Text | Images |
 | --- | --- | --- | --- | --- |

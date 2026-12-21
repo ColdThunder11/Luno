@@ -8,7 +8,7 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-Luno 是使用 C# 编写的纯 .NET 响应式桌面 UI 框架，支持 Windows、macOS 和 Linux（X11，实验性），完整支持 NativeAOT。界面使用 C# 声明，组件挂载时构建元素树，之后通过 `Signal<T>` 和 `Memo<T>` 更新绑定的节点。
+Luno 是使用 C# 编写的纯 .NET 响应式桌面 UI 框架，支持 Windows、macOS 和 Linux（X11，实验性），完整支持 NativeAOT。
 
 | 平台 | 窗口与输入 | 默认 GPU 后端 | 文本 | 图片 |
 | --- | --- | --- | --- | --- |
