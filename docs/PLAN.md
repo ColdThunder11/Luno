@@ -314,3 +314,21 @@ M0 里没做、排到后面里程碑的：
 - 托盘走 XEmbed，不支持 StatusNotifierItem / D-Bus，没有原生弹出菜单与角标。
 - 文件对话框和通知靠桌面已装的 `zenity` / `kdialog` / `notify-send`。
 - 触摸板平滑滚动、触摸与笔不在支持范围。
+
+### M10（通用表单/流式图像控件、自定义控件扩展点与稳定性增强）
+
+交付：
+
+- **通用控件与交互增强（`Luno.Ui`）**：
+  - `Controls/FormControls.cs`：新增通用表单与布局控件 `NumberInput`（`int`/`double` 步进与范围夹紧）、`Expander`（可折叠面板 + 尾部附加槽）与 `MultiSelect`（弹出式多选勾选下拉框）。
+  - `Widgets.cs` / `ImageLoader.cs`：新增 `Views.LiveImage(image, frameVersion)`，通过 `Scene.Image.Changed()` 原地复用单张 GPU 纹理支持高频实时画面流；修复 Vulkan 下 `ImageLoader` 图像 ID 复用冲突。
+  - `TextArea.cs`：新增 `readOnly` 只读选区查看模式与 `autoFollowBottom` 粘性贴底跟随（适合实时日志流），加宽滚动条命中热区并接入视口行裁剪。
+  - `Overlays.cs` / `FormControls.cs`：为 `Select`、`MultiSelect` 及其下拉项补充省略号截断与完整文本悬停 Tooltip。
+  - `Input/DragDrop.cs` / `Element.cs` / `UiTree.cs`：新增拖拽浮动幽灵预览、`Element.PassThroughPointer()` 指针穿透与 `Element.WordWrap()`。
+- **自定义控件公开扩展点（`Luno.Ui` + `Luno.Text`）**：
+  - 在 `Element` 与 `UiTree` 公开通用自定义控件钩子：`Element.Tree`、`Element.MarkPaintDirty()`、`Element.MarkLayoutDirty()`、`Element.OnScrollWheel(...)`、`Element.WithCustomVerticalScroll(...)` 与 `UiTree.TextSystem`，使外部应用无需修改框架即可编写代码编辑器、标注画布等复杂自绘可滚动/可输入控件。
+  - `Luno.Text/TextSystem.cs`：`Paint` 新增 `clipTopDip`/`clipBottomDip` 视口行裁剪；`ResolveSpanColor` 升级为 O(log N) 二分查找并支持彩色 `TextSpan` 透明度乘算。
+- **排版、布局与平台健壮性修复**：
+  - `LayoutEngine.cs` & `Element.cs`：在 `UiBuildScope` 内执行 `BindStyle`/`BindText` 修复浅色主题初始取值；修复两阶段 `FlexGrow` 文本自动换行、`ScrollView` 竖向滚动条槽位预留与最终宽度重测夹紧；修复紧凑 `TextInput` 垂直裁剪。
+  - `Luno.Windows/Text/DirectWriteEngine.cs`：通过 `GetUserDefaultLocaleName` 自动解析系统默认区域语言，改善 CJK 字体匹配。
+  - `Luno/App.cs` & `LunoApp.cs` & `Luno.Windows/Backend.cs`：Windows `Quit` 改为线程安全，支持 `Ctrl+C`/`SIGTERM` 优雅退出，托盘后台常驻改为显式 `AppBuilder.BackgroundResident(...)`。
