@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.Core</PackageId>
     <RootNamespace>Luno.Core</RootNamespace>
     <AssemblyName>Luno.Core</AssemblyName>
     <Description>Core geometry, color, Oklab color space, and native library helpers for the Luno desktop UI framework.</Description>

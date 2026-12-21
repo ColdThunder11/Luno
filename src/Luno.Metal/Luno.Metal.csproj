@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.Metal</PackageId>
     <RootNamespace>Luno.Metal</RootNamespace>
     <AssemblyName>Luno.Metal</AssemblyName>
     <Description>Pure C# macOS Metal GPU renderer with embedded MSL shaders, backdrop blur, dirty rects, and dual-source text for Luno.</Description>

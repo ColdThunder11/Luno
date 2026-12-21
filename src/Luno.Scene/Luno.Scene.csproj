@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.Scene</PackageId>
     <RootNamespace>Luno.Scene</RootNamespace>
     <AssemblyName>Luno.Scene</AssemblyName>
     <Description>Renderer-agnostic retained display list, texture atlas, incremental dirty-rect differ, shadow, and backdrop blur primitives for Luno.</Description>

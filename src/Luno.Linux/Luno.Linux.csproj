@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.Linux</PackageId>
     <RootNamespace>Luno.Linux</RootNamespace>
     <AssemblyName>Luno.Linux</AssemblyName>
     <Description>Native Linux X11 platform backend (X11/MIT-SHM, XKB/XIM IME, FreeType/Fontconfig/HarfBuzz/FriBidi, PNG/gdk-pixbuf, tray) for Luno.</Description>

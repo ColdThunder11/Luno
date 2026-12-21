@@ -73,12 +73,12 @@ jobs:
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $ver = '${{ steps.resolve-version.outputs.version }}'
-          $lunoPkg = Join-Path (Resolve-Path artifacts/nupkg) "Luno.$ver.nupkg"
+          $lunoPkg = Join-Path (Resolve-Path artifacts/nupkg) "LunoUI.$ver.nupkg"
           $zip = [System.IO.Compression.ZipFile]::OpenRead($lunoPkg)
           try {
             $entries = $zip.Entries | Select-Object -ExpandProperty FullName
             if ($entries -notcontains 'analyzers/dotnet/cs/Luno.Analyzers.dll') {
-              throw "Luno.$ver.nupkg is missing analyzers/dotnet/cs/Luno.Analyzers.dll"
+              throw "LunoUI.$ver.nupkg is missing analyzers/dotnet/cs/Luno.Analyzers.dll"
             }
           } finally {
             $zip.Dispose()
@@ -107,7 +107,7 @@ jobs:
               <ImplicitUsings>enable</ImplicitUsings>
             </PropertyGroup>
             <ItemGroup>
-              <PackageReference Include="Luno" Version="$ver" />
+              <PackageReference Include="LunoUI" Version="$ver" />
             </ItemGroup>
           </Project>
           "@ | Set-Content (Join-Path $tmp 'Smoke.csproj') -Encoding utf8

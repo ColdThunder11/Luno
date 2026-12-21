@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI</PackageId>
     <RootNamespace>Luno</RootNamespace>
     <AssemblyName>Luno</AssemblyName>
     <Description>Pure C# (.NET 10, NativeAOT) cross-platform desktop UI framework for Windows, macOS, and Linux with Vulkan/Metal/CPU rendering, fine-grained reactivity, native text/IME, and Roslyn view analyzers.</Description>

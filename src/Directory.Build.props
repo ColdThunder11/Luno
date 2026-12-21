@@ -12,7 +12,7 @@
     <PackageProjectUrl>https://github.com/ColdThunder11/Luno</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ColdThunder11/Luno.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>luno;ui;gui;desktop;cross-platform;nativeaot;vulkan;metal;x11;win32;cocoa;reactive;csharp</PackageTags>
+    <PackageTags>lunoui;luno;ui;gui;desktop;cross-platform;nativeaot;vulkan;metal;x11;win32;cocoa;reactive;csharp</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
 

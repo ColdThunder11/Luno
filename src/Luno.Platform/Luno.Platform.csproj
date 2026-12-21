@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.Platform</PackageId>
     <RootNamespace>Luno.Platform</RootNamespace>
     <AssemblyName>Luno.Platform</AssemblyName>
     <Description>Cross-platform windowing, surface, input, clipboard, file dialog, notification, tray icon, and image decoder abstractions for Luno.</Description>

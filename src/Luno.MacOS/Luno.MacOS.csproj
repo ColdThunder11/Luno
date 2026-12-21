@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.MacOS</PackageId>
     <RootNamespace>Luno.MacOS</RootNamespace>
     <AssemblyName>Luno.MacOS</AssemblyName>
     <Description>Native macOS platform backend (AppKit/Cocoa, CoreText, NSTextInputClient IME, ImageIO decoding, menu bar tray, Dock icon) for Luno.</Description>

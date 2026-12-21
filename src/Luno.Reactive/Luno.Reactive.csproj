@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>LunoUI.Reactive</PackageId>
     <RootNamespace>Luno.Reactive</RootNamespace>
     <AssemblyName>Luno.Reactive</AssemblyName>
     <Description>Fine-grained, glitch-free reactive graph (Signal, Memo, Effect, Owner, Selector, Store) for Luno and standalone .NET apps.</Description>
