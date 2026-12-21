@@ -7,7 +7,7 @@
     <VersionPrefix>0.1.0</VersionPrefix>
     <VersionSuffix>preview.1</VersionSuffix>
     <Authors>Luno Contributors</Authors>
-    <Copyright>Copyright (c) 2026 Luno Contributors; portions derived from MyGo (MIT)</Copyright>
+    <Copyright>Copyright (c) 2026 Luno Contributors</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/ColdThunder11/Luno</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ColdThunder11/Luno.git</RepositoryUrl>
