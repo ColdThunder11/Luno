@@ -1,6 +1,7 @@
 // Windowed Vulkan surface renderer: pairs VulkanSwapchain (with a single
 // persistent offscreen backing image) with VulkanScenePass and a 2-slot frame ring.
 
+using System.Runtime.InteropServices;
 using Luno.Core;
 using Luno.Platform;
 using Luno.Scene;
@@ -97,9 +98,28 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
 
     private bool RenderCore(Scene.Scene scene)
     {
-
         int width = scene.Width;
         int height = scene.Height;
+        if (width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        // Fast zero-damage exit BEFORE waiting on fences or acquiring a swapchain image:
+        // when the backing image is still valid and Differ reports 0 changed rects, do 0 GPU work and 0 Present!
+        bool diffComputed = false;
+        List<IntRect>? diffRects = null;
+        bool diffOk = false;
+        if (_swapchain.BackingValid && !_swapchain.NeedsRecreate && _swapchain.Width == width && _swapchain.Height == height)
+        {
+            (diffRects, diffOk) = _differ.Diff(scene);
+            diffComputed = true;
+            if (diffOk && diffRects.Count == 0)
+            {
+                return true;
+            }
+        }
+
         if (!_swapchain.EnsureReady(width, height))
         {
             return false;
@@ -133,8 +153,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         };
         Loader.Check("vkBeginCommandBuffer", _device.Functions.BeginCommandBuffer(slot.CommandBuffer, &beginInfo));
 
-        IntRect? damage = null;
-        bool skipRecord = false;
+        ReadOnlySpan<IntRect> damageSpan = default;
         if (!_swapchain.BackingValid)
         {
             _differ.Invalidate();
@@ -142,30 +161,23 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         }
         else
         {
-            (List<IntRect> rects, bool ok) = _differ.Diff(scene);
-            if (ok)
+            if (!diffComputed)
             {
-                if (rects.Count == 0)
-                {
-                    skipRecord = true;
-                }
-                else if (scene.Effects.Count == 0)
-                {
-                    IntRect merged = rects[0];
-                    for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
-                    if (merged.Empty()) skipRecord = true;
-                    else damage = merged;
-                }
-                // When backdrop effects (e.g. BackdropBlur) are active and anything changed,
-                // redraw the full frame so blur kernels never sample stale post-blur/post-tint pixels
-                // across a partial damage boundary.
+                (diffRects, diffOk) = _differ.Diff(scene);
             }
+            if (diffOk && diffRects is { Count: > 0 } && scene.Effects.Count == 0)
+            {
+                ReadOnlySpan<IntRect> candidate = CollectionsMarshal.AsSpan(diffRects);
+                if (!DamageRects.ExceedsAreaThreshold(candidate, width, height))
+                {
+                    damageSpan = candidate;
+                }
+            }
+            // When backdrop effects (e.g. BackdropBlur) are active and anything changed,
+            // redraw the full frame so blur kernels never sample stale pixels across a partial boundary.
         }
 
-        if (!skipRecord)
-        {
-            _pass.RecordScene(slot, _swapchain.Backing, scene, damage);
-        }
+        _pass.RecordScene(slot, _swapchain.Backing, scene, damageSpan);
         _differ.Remember(scene);
         _swapchain.BackingValid = true;
         _swapchain.RecordCopyBackingToSwapchain(slot.CommandBuffer, imageIndex);

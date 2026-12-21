@@ -15,6 +15,9 @@ public sealed class SceneBuilder
 
     private readonly TranslationFolder _folder = new();
     private readonly List<ClipEntry> _clipStack = [];
+    private readonly List<Scissor> _damageScissors = [];
+    private Scissor _damageUnion;
+    private bool _hasDamageFilter;
 
     public List<GpuInstance> Instances { get; } = [];
     public List<Batch> Batches { get; } = [];
@@ -27,7 +30,14 @@ public sealed class SceneBuilder
 
     /// <summary>Builds instances and batches from <paramref name="scene"/>.
     /// <paramref name="resolveImage"/> maps a <see cref="Image"/> to a backend texture handle (0 to skip).</summary>
-    public Scene.Scene Build(Scene.Scene scene, Func<Image, nint>? resolveImage = null)
+    public Scene.Scene Build(Scene.Scene scene, Func<Image, nint>? resolveImage = null) =>
+        Build(scene, resolveImage, ReadOnlySpan<IntRect>.Empty);
+
+    /// <summary>
+    /// Builds instances and batches from <paramref name="scene"/>, culling primitives and glyphs that do not
+    /// intersect <paramref name="damageRects"/> when non-empty (reducing instance packing, GPU upload, and vertex shading).
+    /// </summary>
+    public Scene.Scene Build(Scene.Scene scene, Func<Image, nint>? resolveImage, ReadOnlySpan<IntRect> damageRects)
     {
         Scene.Scene active = DisableTranslationFolding ? scene : _folder.Fold(scene);
 
@@ -35,10 +45,38 @@ public sealed class SceneBuilder
         Batches.Clear();
         Stops.Clear();
         _clipStack.Clear();
+        _damageScissors.Clear();
+        _hasDamageFilter = false;
+        _damageUnion = default;
 
         var frameBounds = new Rect(0, 0, active.Width, active.Height);
         var frameScissor = new Scissor(0, 0, active.Width, active.Height);
         _clipStack.Add(new ClipEntry(UnboundedClip, Vector4.Zero, frameBounds, frameScissor));
+
+        if (!damageRects.IsEmpty && active.Width > 0 && active.Height > 0)
+        {
+            Span<IntRect> norm = stackalloc IntRect[DamageRects.MaxNormalized];
+            int count = DamageRects.NormalizeDisjoint(damageRects, active.Width, active.Height, norm, out bool coversFull);
+            if (!coversFull)
+            {
+                if (count == 0)
+                {
+                    return active; // All damage outside viewport: emit 0 instances and 0 batches
+                }
+                int uMinX = int.MaxValue, uMinY = int.MaxValue, uMaxX = int.MinValue, uMaxY = int.MinValue;
+                for (int i = 0; i < count; i++)
+                {
+                    IntRect r = norm[i];
+                    _damageScissors.Add(new Scissor(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y));
+                    if (r.Min.X < uMinX) uMinX = r.Min.X;
+                    if (r.Min.Y < uMinY) uMinY = r.Min.Y;
+                    if (r.Max.X > uMaxX) uMaxX = r.Max.X;
+                    if (r.Max.Y > uMaxY) uMaxY = r.Max.Y;
+                }
+                _damageUnion = new Scissor(uMinX, uMinY, uMaxX, uMaxY);
+                _hasDamageFilter = true;
+            }
+        }
 
         ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(active.Ops);
         for (int i = 0; i < ops.Length; i++)
@@ -102,6 +140,14 @@ public sealed class SceneBuilder
         {
             return;
         }
+        if (_hasDamageFilter && !IntersectsDamage(_clipStack[^1].Scissor))
+        {
+            return;
+        }
+        if (_hasDamageFilter && !IntersectsInstanceDamage(op.Rect, pad: 2f, in op.Transform, _clipStack[^1].Scissor))
+        {
+            return;
+        }
         Vector4 borderWidths = op.BorderColor.A == 0 ? Vector4.Zero : op.Border;
         Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
         Vector4 innerRadii = Vector4.Zero;
@@ -137,10 +183,23 @@ public sealed class SceneBuilder
 
     private void AddShadow(Scene.Scene scene, in Op op)
     {
+        if (_hasDamageFilter && !IntersectsDamage(_clipStack[^1].Scissor))
+        {
+            return;
+        }
         float sigma = op.Blur * 0.5f;
         if (sigma < 0.5f)
         {
             sigma = 0f;
+        }
+        if (_hasDamageFilter)
+        {
+            Rect shadowRect = op.Inset ? op.Cast : op.Rect;
+            float shadowPad = op.Inset ? 2f : (3f * sigma + 3f);
+            if (!shadowRect.Empty() && !IntersectsInstanceDamage(shadowRect, shadowPad, in op.Transform, _clipStack[^1].Scissor))
+            {
+                return;
+            }
         }
         Vector4 color = ResolveColor(scene, op.Wide, WideSet.Color, op.Color);
         float alpha = EffectiveOpacity(op.Opacity);
@@ -188,6 +247,10 @@ public sealed class SceneBuilder
 
     private void AddGlyphs(Scene.Scene scene, in Op op)
     {
+        if (_hasDamageFilter && !IntersectsDamage(_clipStack[^1].Scissor))
+        {
+            return;
+        }
         bool hasGrad = op.Paint == Paint.Linear || op.Paint == Paint.Oklab || op.Paint.HasStops();
         Vector4 c1 = default, c2 = default;
         if (hasGrad)
@@ -201,12 +264,23 @@ public sealed class SceneBuilder
         ReadOnlySpan<Glyph> glyphs = CollectionsMarshal.AsSpan(scene.Glyphs);
         int start = Math.Max(0, op.Start);
         int end = Math.Min(glyphs.Length, op.End);
+        Scissor clipSc = _clipStack[^1].Scissor;
         for (int gi = start; gi < end; gi++)
         {
             ref readonly Glyph g = ref glyphs[gi];
             if (g.UW == 0 || g.VH == 0)
             {
                 continue;
+            }
+            if (_hasDamageFilter && !op.Transform.Set && !g.Transform.Set)
+            {
+                float gx = MathF.Round(g.X);
+                float gy = MathF.Round(g.Y);
+                var gSc = new Scissor((int)gx - 2, (int)gy - 2, (int)(gx + g.UW) + 2, (int)(gy + g.VH) + 2).Intersect(clipSc);
+                if (!IntersectsDamage(gSc))
+                {
+                    continue;
+                }
             }
             Atlas? atlas = scene.MaskAtlas;
             float kind = 2f;
@@ -261,6 +335,10 @@ public sealed class SceneBuilder
         {
             return;
         }
+        if (_hasDamageFilter && !IntersectsInstanceDamage(op.Rect, pad: 2f, in op.Transform, _clipStack[^1].Scissor))
+        {
+            return;
+        }
         nint tex = resolveImage(img);
         if (tex == 0)
         {
@@ -288,6 +366,10 @@ public sealed class SceneBuilder
     private void AddHole(in Op op)
     {
         if (op.Rect.Empty())
+        {
+            return;
+        }
+        if (_hasDamageFilter && !IntersectsInstanceDamage(op.Rect, pad: 2f, in op.Transform, _clipStack[^1].Scissor))
         {
             return;
         }
@@ -377,6 +459,15 @@ public sealed class SceneBuilder
         if (clip.Scissor.IsEmpty || inst.Rect.Z <= 0 || inst.Rect.W <= 0)
         {
             return;
+        }
+        if (_hasDamageFilter)
+        {
+            float pad = inst.Params.X == 1f && inst.Params.Y == 0f ? (3f * inst.Params.Z + 3f) : 2f;
+            var rawRect = new Rect(inst.Rect.X, inst.Rect.Y, inst.Rect.Z, inst.Rect.W);
+            if (!IntersectsInstanceDamage(rawRect, pad, in transform, clip.Scissor))
+            {
+                return;
+            }
         }
         if (transform.Set)
         {
@@ -473,6 +564,36 @@ public sealed class SceneBuilder
             5 => (BatchClass.Subpixel, continuous),
             _ => (BatchClass.General, false),
         };
+    }
+
+    private bool IntersectsDamage(Scissor s)
+    {
+        if (s.IsEmpty) return false;
+        if (_damageUnion.Intersect(s).IsEmpty) return false;
+        for (int i = 0; i < _damageScissors.Count; i++)
+        {
+            if (!_damageScissors[i].Intersect(s).IsEmpty)
+                return true;
+        }
+        return false;
+    }
+
+    private bool IntersectsInstanceDamage(Rect rect, float pad, in Affine transform, Scissor clipScissor)
+    {
+        if (!IntersectsDamage(clipScissor)) return false;
+        Rect bounds = rect;
+        if (transform.Set)
+        {
+            // Keep perspective-transformed primitives conservative (bounded by clipScissor)
+            if (transform.G != 0f || transform.H != 0f) return true;
+            bounds = transform.Bounds(rect);
+            pad += 3f;
+        }
+        int x0 = (int)MathF.Floor(bounds.X - pad);
+        int y0 = (int)MathF.Floor(bounds.Y - pad);
+        int x1 = (int)MathF.Ceiling(bounds.X + bounds.W + pad);
+        int y1 = (int)MathF.Ceiling(bounds.Y + bounds.H + pad);
+        return IntersectsDamage(new Scissor(x0, y0, x1, y1).Intersect(clipScissor));
     }
 
     private static bool HasNegative(Vector4 v) => v.X < 0 || v.Y < 0 || v.Z < 0 || v.W < 0;

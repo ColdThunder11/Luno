@@ -53,10 +53,46 @@ internal sealed unsafe class MetalScenePass : IDisposable
         Scene.Scene scene,
         IntRect? damage = null)
     {
+        if (damage is { } d)
+        {
+            ReadOnlySpan<IntRect> single = [d];
+            Encode(cmdBuffer, targetTexture, targetFormat, scene, single);
+        }
+        else
+        {
+            Encode(cmdBuffer, targetTexture, targetFormat, scene, ReadOnlySpan<IntRect>.Empty);
+        }
+    }
+
+    public void Encode(
+        nint cmdBuffer,
+        nint targetTexture,
+        nuint targetFormat,
+        Scene.Scene scene,
+        ReadOnlySpan<IntRect> damageRects)
+    {
         int width = Math.Max(1, scene.Width);
         int height = Math.Max(1, scene.Height);
 
-        Scene.Scene active = _builder.Build(scene, ResolveImage);
+        var fullScissor = new Scissor(0, 0, width, height);
+        Span<IntRect> normRects = stackalloc IntRect[DamageRects.MaxNormalized];
+        int effectiveCount = 0;
+        bool partialDamage = false;
+
+        if (!damageRects.IsEmpty)
+        {
+            int normCount = DamageRects.NormalizeDisjoint(damageRects, width, height, normRects, out bool coversFull);
+            if (!coversFull)
+            {
+                if (normCount == 0) return;
+                effectiveCount = normCount;
+                partialDamage = true;
+            }
+        }
+
+        ReadOnlySpan<IntRect> effectiveDamage = partialDamage ? normRects[..effectiveCount] : default;
+
+        Scene.Scene active = _builder.Build(scene, ResolveImage, effectiveDamage);
 
         // Upload instances, gradient stops, and atlases before opening render passes.
         EnsureInstanceBuffer(_builder.Instances);
@@ -64,34 +100,24 @@ internal sealed unsafe class MetalScenePass : IDisposable
         nint maskTex = UploadAtlas(active.MaskAtlas, bpp: 1, ref _maskTex, ref _maskW, ref _maskH, ref _maskGen, ref _maskVer, MtlConst.PixelFormatR8Unorm, _device.DummyR8);
         nint colorTex = UploadAtlas(active.ColorAtlas, bpp: 4, ref _colorTex, ref _colorW, ref _colorH, ref _colorGen, ref _colorVer, MtlConst.PixelFormatRGBA8Unorm, _device.DummyRgba8);
 
-        var fullScissor = new Scissor(0, 0, width, height);
-        Scissor clipScissor = fullScissor;
-        bool partialDamage = false;
-        if (damage is { } d)
-        {
-            Scissor sc = new Scissor(d.Min.X, d.Min.Y, d.Max.X, d.Max.Y).Intersect(fullScissor);
-            if (sc.IsEmpty) return;
-            if (sc != fullScissor)
-            {
-                clipScissor = sc;
-                partialDamage = true;
-            }
-        }
-
         Vector4 globals = new(width, height, 0f, 0f);
         Vector4 clearPremul = active.Clear.Premul(1f);
 
         nint enc = BeginMainPass(cmdBuffer, targetTexture, width, height, clearPremul, partialDamage, isResume: false);
         BindCommonState(enc, ref globals, maskTex, colorTex, stopsTex);
 
-        // If partial damage, clear ONLY the dirty rectangle via scissor-clipped clearPS!
+        // If partial damage, clear ONLY the disjoint dirty rectangles via scissor-clipped clearPS!
         if (partialDamage)
         {
             MetalObjC.SendVoid(enc, MetalObjC.Sel("setRenderPipelineState:"), _device.GetPassPipeline(targetFormat, "clearPS"));
-            MetalObjC.SendVoid(enc, MetalObjC.Sel("setScissorRect:"), new MTLScissorRect(clipScissor.Left, clipScissor.Top, clipScissor.Width, clipScissor.Height));
             Vector4 cc = clearPremul;
             MetalObjC.SendVoid(enc, MetalObjC.Sel("setFragmentBytes:length:atIndex:"), &cc, (nuint)sizeof(Vector4), 0);
-            MetalObjC.SendVoid(enc, MetalObjC.Sel("drawPrimitives:vertexStart:vertexCount:"), MtlConst.PrimitiveTypeTriangleStrip, (nuint)0, (nuint)4);
+            for (int d = 0; d < effectiveDamage.Length; d++)
+            {
+                IntRect dr = effectiveDamage[d];
+                MetalObjC.SendVoid(enc, MetalObjC.Sel("setScissorRect:"), new MTLScissorRect(dr.Min.X, dr.Min.Y, dr.Max.X - dr.Min.X, dr.Max.Y - dr.Min.Y));
+                MetalObjC.SendVoid(enc, MetalObjC.Sel("drawPrimitives:vertexStart:vertexCount:"), MtlConst.PrimitiveTypeTriangleStrip, (nuint)0, (nuint)4);
+            }
             BindCommonState(enc, ref globals, maskTex, colorTex, stopsTex);
         }
 
@@ -101,8 +127,23 @@ internal sealed unsafe class MetalScenePass : IDisposable
             Batch b = batches[bi];
             if (b.Count <= 0 || b.Scissor.IsEmpty) continue;
 
-            Scissor sc = b.Scissor.Intersect(clipScissor);
-            if (sc.IsEmpty) continue;
+            Scissor batchClipped = b.Scissor.Intersect(fullScissor);
+            if (batchClipped.IsEmpty) continue;
+
+            if (partialDamage)
+            {
+                bool anyHit = false;
+                for (int d = 0; d < effectiveDamage.Length; d++)
+                {
+                    IntRect dr = effectiveDamage[d];
+                    if (!batchClipped.Intersect(new Scissor(dr.Min.X, dr.Min.Y, dr.Max.X, dr.Max.Y)).IsEmpty)
+                    {
+                        anyHit = true;
+                        break;
+                    }
+                }
+                if (!anyHit) continue;
+            }
 
             nint imageTex = b.Image != 0 ? b.Image : _device.DummyRgba8;
             if (b.Class == BatchClass.BackdropBlur)
@@ -122,15 +163,37 @@ internal sealed unsafe class MetalScenePass : IDisposable
 
             MetalObjC.SendVoid(enc, MetalObjC.Sel("setRenderPipelineState:"), _device.GetScenePipeline(targetFormat, blend));
             MetalObjC.SendVoid(enc, MetalObjC.Sel("setFragmentTexture:atIndex:"), imageTex, 2);
-            MetalObjC.SendVoid(enc, MetalObjC.Sel("setScissorRect:"), new MTLScissorRect(sc.Left, sc.Top, sc.Width, sc.Height));
-            MetalObjC.SendVoid(
-                enc,
-                MetalObjC.Sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
-                MtlConst.PrimitiveTypeTriangleStrip,
-                0,
-                4,
-                (nuint)b.Count,
-                (nuint)b.Start);
+
+            if (!partialDamage)
+            {
+                MetalObjC.SendVoid(enc, MetalObjC.Sel("setScissorRect:"), new MTLScissorRect(batchClipped.Left, batchClipped.Top, batchClipped.Width, batchClipped.Height));
+                MetalObjC.SendVoid(
+                    enc,
+                    MetalObjC.Sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
+                    MtlConst.PrimitiveTypeTriangleStrip,
+                    0,
+                    4,
+                    (nuint)b.Count,
+                    (nuint)b.Start);
+            }
+            else
+            {
+                for (int d = 0; d < effectiveDamage.Length; d++)
+                {
+                    IntRect dr = effectiveDamage[d];
+                    Scissor sc = batchClipped.Intersect(new Scissor(dr.Min.X, dr.Min.Y, dr.Max.X, dr.Max.Y));
+                    if (sc.IsEmpty) continue;
+                    MetalObjC.SendVoid(enc, MetalObjC.Sel("setScissorRect:"), new MTLScissorRect(sc.Left, sc.Top, sc.Width, sc.Height));
+                    MetalObjC.SendVoid(
+                        enc,
+                        MetalObjC.Sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
+                        MtlConst.PrimitiveTypeTriangleStrip,
+                        0,
+                        4,
+                        (nuint)b.Count,
+                        (nuint)b.Start);
+                }
+            }
         }
 
         MetalObjC.SendVoid(enc, MetalObjC.Sel("endEncoding"));

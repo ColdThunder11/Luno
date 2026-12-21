@@ -4,6 +4,7 @@
 //   - no pixel may differ by > 24/255 in any channel
 
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Luno.Core;
 using Luno.Raster;
 using Luno.Scene;
@@ -407,6 +408,42 @@ internal static class PixelParityTests
         Console.WriteLine($"  parity [incremental dirty-rect {merged}]: gpuMaxDiff={gpuMax}/255, cpuMaxDiff={cpuMax}/255");
         Assert.Equal(0, gpuMax, "Vulkan incremental == full frame ");
         Assert.Equal(0, cpuMax, "CPU incremental == full frame ");
+
+        // Multi-rect disjoint damage (two opposite corners + translucent center card) + overlapping damage normalization
+        Scene.Scene MakeMultiFrame(Color topLeft, Color bottomRight)
+        {
+            var s = new Scene.Scene { Width = 400, Height = 300, Clear = new Color(18, 22, 32, 255) };
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(12, 12, 376, 276), Radii = new Vector4(16), Color = new Color(34, 42, 60, 255) });
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(24, 24, 36, 24), Radii = new Vector4(6), Color = topLeft });
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(140, 100, 120, 100), Radii = new Vector4(12), Color = new Color(110, 170, 255, 110) });
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(336, 250, 36, 24), Radii = new Vector4(6), Color = bottomRight });
+            return s;
+        }
+
+        Scene.Scene mf1 = MakeMultiFrame(new Color(230, 70, 80, 255), new Color(80, 160, 250, 255));
+        Scene.Scene mf2 = MakeMultiFrame(new Color(70, 220, 130, 255), new Color(250, 180, 60, 255));
+        var d2 = new Differ();
+        _ = d2.Diff(mf1);
+        d2.Remember(mf1);
+        (var multiRects, bool multiOk) = d2.Diff(mf2);
+        Assert.True(multiOk && multiRects.Count == 2, $"expected 2 disjoint damage rects, got {multiRects.Count}");
+
+        _ = gpu.RenderToPremulRgba(mf1);
+        byte[] gpuMultiInc = gpu.RenderToPremulRgba(mf2, CollectionsMarshal.AsSpan(multiRects));
+        byte[] gpuMultiFull = gpu.RenderToPremulRgba(mf2);
+        int gpuMultiMax = MaxDiff(gpuMultiInc, gpuMultiFull);
+
+        var cpuMultiImg = new RasterImage(400, 300);
+        cpu.Render(cpuMultiImg, mf1);
+        cpu.Render(cpuMultiImg, mf2, CollectionsMarshal.AsSpan(multiRects));
+        byte[] cpuMultiInc = cpuMultiImg.ToPremulRgba();
+        var cpuMultiFresh = new RasterImage(400, 300);
+        cpu.Render(cpuMultiFresh, mf2);
+        int cpuMultiMax = MaxDiff(cpuMultiInc, cpuMultiFresh.ToPremulRgba());
+
+        Console.WriteLine($"  parity [multi-rect damage x{multiRects.Count}]: gpuMaxDiff={gpuMultiMax}/255, cpuMaxDiff={cpuMultiMax}/255");
+        Assert.Equal(0, gpuMultiMax, "Vulkan multi-rect incremental == full frame ");
+        Assert.Equal(0, cpuMultiMax, "CPU multi-rect incremental == full frame ");
     }
 
     private static int MaxDiff(byte[] a, byte[] b)

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Luno.Core;
 using Luno.Metal.Interop;
 using Luno.Platform;
@@ -83,12 +84,14 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
                 return true; // Static frame: 0 GPU draw!
             }
 
-            IntRect? mergedDamage = null;
+            ReadOnlySpan<IntRect> damageSpan = default;
             if (!resized && ok && damageRects.Count > 0 && scene.Effects.Count == 0)
             {
-                IntRect union = damageRects[0];
-                for (int i = 1; i < damageRects.Count; i++) union = union.Union(damageRects[i]);
-                mergedDamage = union;
+                ReadOnlySpan<IntRect> candidate = CollectionsMarshal.AsSpan(damageRects);
+                if (!DamageRects.ExceedsAreaThreshold(candidate, scene.Width, scene.Height))
+                {
+                    damageSpan = candidate;
+                }
             }
 
             nint drawable = MetalObjC.SendNint(_metalLayer, MetalObjC.Sel("nextDrawable"));
@@ -99,8 +102,8 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
             nint cmdBuf = MetalObjC.SendNint(_device.Queue, MetalObjC.Sel("commandBuffer"));
             if (cmdBuf == 0) return false;
 
-            // Render into persistent _backingTex (supports BackdropBlur + dirty-rect LoadActionLoad)
-            _pass.Encode(cmdBuf, _backingTex, MtlConst.PixelFormatBGRA8Unorm, scene, mergedDamage);
+            // Render into persistent _backingTex (supports BackdropBlur + multi-rect LoadActionLoad)
+            _pass.Encode(cmdBuf, _backingTex, MtlConst.PixelFormatBGRA8Unorm, scene, damageSpan);
 
             // Blit _backingTex -> CAMetalLayer drawable texture
             nint blit = MetalObjC.SendNint(cmdBuf, MetalObjC.Sel("blitCommandEncoder"));

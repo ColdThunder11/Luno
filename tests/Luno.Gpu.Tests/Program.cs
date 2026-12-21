@@ -174,6 +174,43 @@ internal static class Program
             Assert.True(builder.Batches[1].Hole, "batch 1 is hole ");
         });
 
+        Test.Run("Damage-rect culling skips untouched fills/glyphs/images and keeps intersecting shadow halos", () =>
+        {
+            var scene = new Scene.Scene
+            {
+                Width = 400,
+                Height = 300,
+                MaskAtlas = new Atlas(1, 128, 128),
+            };
+            // 0: Top-left fill (inside damage 1)
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 40, 20), Color = new Color(255, 0, 0, 255) });
+            // 1: Center fill (completely outside both damage rects -> must be culled!)
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(160, 120, 60, 40), Color = new Color(0, 255, 0, 255) });
+            // 2: Outer shadow whose rect is near bottom-right and blur halo reaches into damage 2 -> must be KEPT!
+            scene.Ops.Add(new Op { Kind = OpKind.Shadow, Rect = new Rect(300, 240, 30, 20), Blur = 24f, Color = new Color(0, 0, 0, 180) });
+            // 3: Glyphs: 1 inside damage 1, 1 in center (culled), 1 inside damage 2
+            scene.Glyphs.Add(new Glyph { X = 15, Y = 12, U = 0, V = 0, UW = 10, VH = 12, Color = Color.White });
+            scene.Glyphs.Add(new Glyph { X = 190, Y = 140, U = 10, V = 0, UW = 10, VH = 12, Color = Color.White });
+            scene.Glyphs.Add(new Glyph { X = 355, Y = 260, U = 20, V = 0, UW = 10, VH = 12, Color = Color.White });
+            scene.Ops.Add(new Op { Kind = OpKind.Glyphs, Start = 0, End = 3, Color = Color.White });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+            Assert.Equal(6, builder.Instances.Count, "unfiltered builds all 6 instances ");
+
+            IntRect[] damage = [new IntRect(new IntPoint(8, 8), new IntPoint(56, 36)), new IntRect(new IntPoint(340, 248), new IntPoint(390, 290))];
+            builder.Build(scene, resolveImage: null, damage);
+            // Kept: fill 0, shadow 2 (blur sigma=12 -> 3*12+3=39px reaches x=369 into damage[1]), glyph 0, glyph 2 => 4 instances (center fill + center glyph culled!)
+            Assert.Equal(4, builder.Instances.Count, "damage filter keeps 4 intersecting instances and culls 2 ");
+
+            // Overlapping damage rects normalize cleanly into disjoint rects
+            Span<IntRect> norm = stackalloc IntRect[DamageRects.MaxNormalized];
+            int count = DamageRects.NormalizeDisjoint([new IntRect(new IntPoint(10, 10), new IntPoint(60, 60)), new IntRect(new IntPoint(40, 40), new IntPoint(90, 90))], 400, 300, norm, out bool full);
+            Assert.Equal(1, count, "overlapping rects merge to 1 disjoint rect ");
+            Assert.False(full, "not full frame ");
+            Assert.Equal(new IntRect(new IntPoint(10, 10), new IntPoint(90, 90)), norm[0], "merged bounds ");
+        });
+
         return Test.Exit();
     }
 }

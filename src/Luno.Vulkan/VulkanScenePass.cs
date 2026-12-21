@@ -184,13 +184,51 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
     /// <summary>Records drawing <paramref name="scene"/> into <paramref name="target"/> onto <paramref name="slot"/>'s command buffer.
     /// When <paramref name="damage"/> is a strict non-empty sub-rect of <paramref name="target"/>, preserves the target outside
-    /// <paramref name="damage"/> and only clears &amp; draws batches intersecting <paramref name="damage"/>.</summary>
+    /// <paramref name="damage"/> and only clears &amp; draws primitives intersecting <paramref name="damage"/>.</summary>
     public void RecordScene(FrameSlot slot, GpuImage target, Scene.Scene scene, IntRect? damage = null)
+    {
+        if (damage is { } dmg)
+        {
+            ReadOnlySpan<IntRect> single = [dmg];
+            RecordScene(slot, target, scene, single);
+        }
+        else
+        {
+            RecordScene(slot, target, scene, ReadOnlySpan<IntRect>.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Records drawing <paramref name="scene"/> into <paramref name="target"/> with multi-rectangle incremental damage.
+    /// Only primitives intersecting <paramref name="damageRects"/> are packed/uploaded, and only those disjoint regions are cleared &amp; redrawn.
+    /// </summary>
+    public void RecordScene(FrameSlot slot, GpuImage target, Scene.Scene scene, ReadOnlySpan<IntRect> damageRects)
     {
         EnsureEmptyImageInitialized(slot.CommandBuffer);
 
+        var fullScissor = new Scissor(0, 0, target.Width, target.Height);
+        Span<IntRect> normRects = stackalloc IntRect[DamageRects.MaxNormalized];
+        int effectiveCount = 0;
+        bool partialDamage = false;
+
+        if (!damageRects.IsEmpty)
+        {
+            int normCount = DamageRects.NormalizeDisjoint(damageRects, target.Width, target.Height, normRects, out bool coversFull);
+            if (!coversFull)
+            {
+                if (normCount == 0)
+                {
+                    return; // All damage outside target
+                }
+                effectiveCount = normCount;
+                partialDamage = true;
+            }
+        }
+
+        ReadOnlySpan<IntRect> effectiveDamage = partialDamage ? normRects[..effectiveCount] : default;
+
         _pendingUploads.Clear();
-        Scene.Scene active = _builder.Build(scene, ResolveImage);
+        Scene.Scene active = _builder.Build(scene, ResolveImage, effectiveDamage);
 
         // Upload dirty atlases and image textures before entering the render pass.
         UploadAtlasIfNeeded(slot, active.MaskAtlas, Vk.Format.R8Unorm, bpp: 1, ref _maskAtlas);
@@ -230,23 +268,6 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             _emptyImage!.View,
             stopsBuf, stopsOff, stopsRange);
 
-        var fullScissor = new Scissor(0, 0, target.Width, target.Height);
-        Scissor clipScissor = fullScissor;
-        bool partialDamage = false;
-        if (damage is { } dmg)
-        {
-            Scissor d = new Scissor(dmg.Min.X, dmg.Min.Y, dmg.Max.X, dmg.Max.Y).Intersect(fullScissor);
-            if (d.IsEmpty)
-            {
-                return;
-            }
-            if (d != fullScissor)
-            {
-                clipScissor = d;
-                partialDamage = true;
-            }
-        }
-
         Vector4 clearPremul = active.Clear.Premul(1f);
         var clearVal = new ClearColorValue { R = clearPremul.X, G = clearPremul.Y, B = clearPremul.Z, A = clearPremul.W };
 
@@ -254,13 +275,18 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         if (partialDamage)
         {
             var clearAtt = new ClearAttachment { Aspect = Vk.ImageAspectColor, Attachment = 0, Color = clearVal };
-            var clearRect = new ClearRect
+            ClearRect* clearRects = stackalloc ClearRect[effectiveDamage.Length];
+            for (int d = 0; d < effectiveDamage.Length; d++)
             {
-                Rect = new Rect2D { X = clipScissor.Left, Y = clipScissor.Top, Width = (uint)clipScissor.Width, Height = (uint)clipScissor.Height },
-                BaseLayer = 0,
-                Layers = 1,
-            };
-            _device.Functions.CmdClearAttachments(slot.CommandBuffer, 1, &clearAtt, 1, &clearRect);
+                IntRect dr = effectiveDamage[d];
+                clearRects[d] = new ClearRect
+                {
+                    Rect = new Rect2D { X = dr.Min.X, Y = dr.Min.Y, Width = (uint)(dr.Max.X - dr.Min.X), Height = (uint)(dr.Max.Y - dr.Min.Y) },
+                    BaseLayer = 0,
+                    Layers = 1,
+                };
+            }
+            _device.Functions.CmdClearAttachments(slot.CommandBuffer, 1, &clearAtt, (uint)effectiveDamage.Length, clearRects);
         }
 
         if (!batches.IsEmpty)
@@ -275,10 +301,25 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                     continue;
                 }
 
-                Scissor sc = batch.Scissor.Intersect(clipScissor);
-                if (sc.IsEmpty)
+                Scissor batchClipped = batch.Scissor.Intersect(fullScissor);
+                if (batchClipped.IsEmpty)
                 {
                     continue;
+                }
+
+                if (partialDamage)
+                {
+                    bool anyHit = false;
+                    for (int d = 0; d < effectiveDamage.Length; d++)
+                    {
+                        IntRect dr = effectiveDamage[d];
+                        if (!batchClipped.Intersect(new Scissor(dr.Min.X, dr.Min.Y, dr.Max.X, dr.Max.Y)).IsEmpty)
+                        {
+                            anyHit = true;
+                            break;
+                        }
+                    }
+                    if (!anyHit) continue;
                 }
 
                 nint imageView = batch.Image;
@@ -298,9 +339,6 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                     boundPipeline = pipe;
                 }
 
-                var vkScissor = new Rect2D { X = sc.Left, Y = sc.Top, Width = (uint)sc.Width, Height = (uint)sc.Height };
-                _device.Functions.CmdSetScissor(slot.CommandBuffer, 0, 1, &vkScissor);
-
                 nint set2;
                 if (imageView == 0)
                 {
@@ -318,7 +356,25 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                 }
 
                 _device.Functions.CmdBindDescriptorSets(slot.CommandBuffer, Vk.PipelineBindPointGraphics, _pipelineLayout, 2, 1, &set2, 0, null);
-                _device.Functions.CmdDraw(slot.CommandBuffer, 4, (uint)batch.Count, 0, (uint)batch.Start);
+
+                if (!partialDamage)
+                {
+                    var vkScissor = new Rect2D { X = batchClipped.Left, Y = batchClipped.Top, Width = (uint)batchClipped.Width, Height = (uint)batchClipped.Height };
+                    _device.Functions.CmdSetScissor(slot.CommandBuffer, 0, 1, &vkScissor);
+                    _device.Functions.CmdDraw(slot.CommandBuffer, 4, (uint)batch.Count, 0, (uint)batch.Start);
+                }
+                else
+                {
+                    for (int d = 0; d < effectiveDamage.Length; d++)
+                    {
+                        IntRect dr = effectiveDamage[d];
+                        Scissor sc = batchClipped.Intersect(new Scissor(dr.Min.X, dr.Min.Y, dr.Max.X, dr.Max.Y));
+                        if (sc.IsEmpty) continue;
+                        var vkScissor = new Rect2D { X = sc.Left, Y = sc.Top, Width = (uint)sc.Width, Height = (uint)sc.Height };
+                        _device.Functions.CmdSetScissor(slot.CommandBuffer, 0, 1, &vkScissor);
+                        _device.Functions.CmdDraw(slot.CommandBuffer, 4, (uint)batch.Count, 0, (uint)batch.Start);
+                    }
+                }
             }
         }
         _device.Functions.CmdEndRendering(slot.CommandBuffer);

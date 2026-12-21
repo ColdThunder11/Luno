@@ -23,6 +23,23 @@ public sealed class RasterRenderer
     /// only pixels inside <paramref name="damage"/> are cleared and redrawn.</summary>
     public void Render(RasterImage target, Scene.Scene scene, IntRect? damage = null)
     {
+        if (damage is { } dmg)
+        {
+            ReadOnlySpan<IntRect> single = [dmg];
+            Render(target, scene, single);
+        }
+        else
+        {
+            Render(target, scene, ReadOnlySpan<IntRect>.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Renders <paramref name="scene"/> into <paramref name="target"/> with multi-rectangle incremental damage.
+    /// Each disjoint dirty rectangle is cleared and rasterized independently without touching unchanged pixels.
+    /// </summary>
+    public void Render(RasterImage target, Scene.Scene scene, ReadOnlySpan<IntRect> damageRects)
+    {
         bool resized = target.Width != scene.Width || target.Height != scene.Height;
         if (resized)
         {
@@ -31,6 +48,24 @@ public sealed class RasterRenderer
         if (target.Width <= 0 || target.Height <= 0)
         {
             return;
+        }
+
+        int width = target.Width;
+        int height = target.Height;
+        Span<IntRect> regions = stackalloc IntRect[DamageRects.MaxNormalized];
+        int regionCount;
+        if (resized || damageRects.IsEmpty)
+        {
+            regions[0] = new IntRect(new IntPoint(0, 0), new IntPoint(width, height));
+            regionCount = 1;
+        }
+        else
+        {
+            regionCount = DamageRects.NormalizeDisjoint(damageRects, width, height, regions, out _);
+            if (regionCount == 0)
+            {
+                return;
+            }
         }
 
         // Render nested canvases first so they have up-to-date RGBA pixels.
@@ -52,20 +87,16 @@ public sealed class RasterRenderer
             }
         }
 
-        int width = target.Width;
-        int height = target.Height;
-        int rx0 = 0, ry0 = 0, rx1 = width, ry1 = height;
-        if (!resized && damage is { } dmg)
+        for (int r = 0; r < regionCount; r++)
         {
-            rx0 = Math.Clamp(dmg.Min.X, 0, width);
-            ry0 = Math.Clamp(dmg.Min.Y, 0, height);
-            rx1 = Math.Clamp(dmg.Max.X, rx0, width);
-            ry1 = Math.Clamp(dmg.Max.Y, ry0, height);
-            if (rx0 >= rx1 || ry0 >= ry1)
-            {
-                return;
-            }
+            IntRect reg = regions[r];
+            RenderRegion(target, active, hasBackdropEffect, reg.Min.X, reg.Min.Y, reg.Max.X, reg.Max.Y);
         }
+    }
+
+    private void RenderRegion(RasterImage target, Scene.Scene active, bool hasBackdropEffect, int rx0, int ry0, int rx1, int ry1)
+    {
+        if (rx0 >= rx1 || ry0 >= ry1) return;
 
         if (!hasBackdropEffect)
         {

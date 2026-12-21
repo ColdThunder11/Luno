@@ -328,6 +328,10 @@ M0 里没做、排到后面里程碑的：
 - **自定义控件公开扩展点（`Luno.Ui` + `Luno.Text`）**：
   - 在 `Element` 与 `UiTree` 公开通用自定义控件钩子：`Element.Tree`、`Element.MarkPaintDirty()`、`Element.MarkLayoutDirty()`、`Element.OnScrollWheel(...)`、`Element.WithCustomVerticalScroll(...)` 与 `UiTree.TextSystem`，使外部应用无需修改框架即可编写代码编辑器、标注画布等复杂自绘可滚动/可输入控件。
   - `Luno.Text/TextSystem.cs`：`Paint` 新增 `clipTopDip`/`clipBottomDip` 视口行裁剪；`ResolveSpanColor` 升级为 O(log N) 二分查找并支持彩色 `TextSpan` 透明度乘算。
+- **增量刷新管线深化（`Luno.Scene` + `Luno.Gpu` + `Luno.Vulkan` + `Luno.Metal` + `Luno.Raster`）**：
+  - **零脏区跳过上屏**：`VulkanSurfaceRenderer` 在 `vkWaitForFences` / `TryAcquireNextImage` 之前先执行 `Scene.Differ`，无变化帧零 GPU 提交、零拷贝、零 Present；`RasterSurfaceRenderer` 无变化帧跳过 `PresentPixels`。
+  - **真正多矩形互不相交脏区重绘**：新增 `DamageRects.NormalizeDisjoint` 与 65% 面积整帧回退阈值，Vulkan（单次多矩形 `vkCmdClearAttachments` + 分矩形 `CmdSetScissor`）、Metal 与 CPU 渲染器不再把对角分离脏区合并成整屏包围盒，且互不相交规范化避免半透明图元重复混合。
+  - **`SceneBuilder` 脏区图元裁剪**：`SceneBuilder.Build(..., ReadOnlySpan<IntRect> damageRects)` 跳过完全落在脏区外的裁剪组、填充、字形、图像与阴影，并保守保留外阴影模糊光晕（`3σ + 3`）及透视变换。
 - **排版、布局与平台健壮性修复**：
   - `LayoutEngine.cs` & `Element.cs`：在 `UiBuildScope` 内执行 `BindStyle`/`BindText` 修复浅色主题初始取值；修复两阶段 `FlexGrow` 文本自动换行、`ScrollView` 竖向滚动条槽位预留与最终宽度重测夹紧；修复紧凑 `TextInput` 垂直裁剪。
   - `Luno.Windows/Text/DirectWriteEngine.cs`：通过 `GetUserDefaultLocaleName` 自动解析系统默认区域语言，改善 CJK 字体匹配。

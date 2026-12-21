@@ -201,6 +201,10 @@ internal static class Program
             Assert.Equal(64, mockSurface.LastWidth, "presented width ");
             Assert.Equal(48, mockSurface.LastHeight, "presented height ");
 
+            // Identical static frame skips rasterization and PresentPixels completely!
+            Assert.True(renderer.Render(scene), "static frame returns true ");
+            Assert.Equal(1, mockSurface.PresentCount, "static frame must not call PresentPixels ");
+
             // Second frame with small change uses incremental dirty-rect path
             scene.Ops[0] = new Op { Kind = OpKind.Fill, Rect = new Rect(8, 8, 24, 16), Color = new Color(60, 200, 120, 255) };
             Assert.True(renderer.Render(scene), "second frame presented ");
@@ -265,6 +269,29 @@ internal static class Program
             rr.Render(full, s2);
 
             Assert.EqualBytes(full.Pixels, inc.Pixels, "incremental vs full ");
+        });
+
+        Test.Run("Multi-rect disjoint damage updates opposite corners byte-for-byte without touching center", () =>
+        {
+            var s1 = new Scene.Scene { Width = 120, Height = 80, Clear = new Color(20, 24, 34, 255) };
+            s1.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(4, 4, 20, 16), Color = new Color(220, 60, 60, 255) });
+            s1.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(45, 25, 30, 30), Color = new Color(180, 180, 40, 140) });
+            s1.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(94, 58, 20, 16), Color = new Color(60, 120, 240, 255) });
+
+            var s2 = new Scene.Scene { Width = 120, Height = 80, Clear = new Color(20, 24, 34, 255) };
+            s2.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(4, 4, 20, 16), Color = new Color(60, 220, 120, 255) });
+            s2.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(45, 25, 30, 30), Color = new Color(180, 180, 40, 140) });
+            s2.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(94, 58, 20, 16), Color = new Color(240, 150, 40, 255) });
+
+            var rr = new RasterRenderer();
+            var inc = new RasterImage(120, 80);
+            var full = new RasterImage(120, 80);
+            rr.Render(inc, s1);
+            IntRect[] multi = [new IntRect(new IntPoint(2, 2), new IntPoint(26, 22)), new IntRect(new IntPoint(92, 56), new IntPoint(116, 76))];
+            rr.Render(inc, s2, multi);
+            rr.Render(full, s2);
+
+            Assert.EqualBytes(full.Pixels, inc.Pixels, "multi-rect incremental vs full ");
         });
 
         return Test.Exit();

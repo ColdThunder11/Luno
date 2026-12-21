@@ -2,13 +2,14 @@
 // Uses RasterRenderer + Scene.Differ incremental dirty-rect updates, matching the exact
 // surface renderer lifecycle of VulkanSurfaceRenderer and MetalSurfaceRenderer.
 
+using System.Runtime.InteropServices;
 using Luno.Core;
 using Luno.Platform;
 using Luno.Scene;
 
 namespace Luno.Raster;
 
-/// <summary>CPU software rendering backend backed by <see cref="RasterRenderer"/> with incremental dirty-rect repaint.</summary>
+/// <summary>CPU software rendering backend backed by <see cref="RasterRenderer"/> with incremental multi-rect dirty repaint.</summary>
 public sealed class RasterSurfaceRenderer(ISurface surface) : ISurfaceRenderer
 {
     private readonly RasterRenderer _raster = new();
@@ -35,16 +36,22 @@ public sealed class RasterSurfaceRenderer(ISurface surface) : ISurfaceRenderer
         }
         else
         {
-            (var rects, bool ok) = _differ.Diff(scene);
-            if (!ok || (rects.Count > 0 && scene.Effects.Count > 0))
+            (List<IntRect> rects, bool ok) = _differ.Diff(scene);
+            if (ok && rects.Count == 0)
+            {
+                return true; // Static frame: 0 rasterization and 0 PresentPixels upload!
+            }
+            if (!ok || scene.Effects.Count > 0)
             {
                 _raster.Render(_image!, scene);
             }
-            else if (rects.Count > 0)
+            else
             {
-                IntRect merged = rects[0];
-                for (int i = 1; i < rects.Count; i++) merged = merged.Union(rects[i]);
-                if (!merged.Empty()) _raster.Render(_image!, scene, merged);
+                ReadOnlySpan<IntRect> span = CollectionsMarshal.AsSpan(rects);
+                if (DamageRects.ExceedsAreaThreshold(span, scene.Width, scene.Height))
+                    _raster.Render(_image!, scene);
+                else
+                    _raster.Render(_image!, scene, span);
             }
         }
         _differ.Remember(scene);

@@ -56,6 +56,17 @@ public sealed unsafe class VulkanOffscreenRenderer : IDisposable
     /// Pass <paramref name="damage"/> to perform an incremental dirty-rect update on top of the previous offscreen frame.</summary>
     public byte[] RenderToPremulRgba(Scene.Scene scene, IntRect? damage = null)
     {
+        if (damage is { } dmg)
+        {
+            ReadOnlySpan<IntRect> single = [dmg];
+            return RenderToPremulRgba(scene, single);
+        }
+        return RenderToPremulRgba(scene, ReadOnlySpan<IntRect>.Empty);
+    }
+
+    /// <summary>Renders <paramref name="scene"/> offscreen with multi-rectangle incremental dirty-rect updates.</summary>
+    public byte[] RenderToPremulRgba(Scene.Scene scene, ReadOnlySpan<IntRect> damageRects)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int width = scene.Width;
         int height = scene.Height;
@@ -80,7 +91,7 @@ public sealed unsafe class VulkanOffscreenRenderer : IDisposable
         };
         Loader.Check("vkBeginCommandBuffer", _device.Functions.BeginCommandBuffer(_slot.CommandBuffer, &beginInfo));
 
-        _pass.RecordScene(_slot, _target!, scene, damage);
+        _pass.RecordScene(_slot, _target!, scene, damageRects);
 
         // Copy rendered offscreen image to cached host-visible readback buffer.
         _target!.Transition(_device.Functions, _slot.CommandBuffer, Vk.ImageLayout.TransferSrc);
