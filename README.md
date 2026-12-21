@@ -79,7 +79,7 @@ var list = ForEachLive(users, key: user => user.Id,
 
 ### 桌面控件
 
-运行示例后打开[桌面控件](examples/Luno.Example/Views/DesktopPage.cs)页，可以在表格和网格之间切换，尝试多选、框选、调整列宽和编辑名称。示例使用一万条内存记录，拖放只更新状态提示。
+运行示例后打开[桌面控件](examples/Luno.Example/Views/DesktopPage.cs)页，可以在表格和网格之间切换，尝试多选、框选、调整列宽和编辑名称。完整内置控件列表、表单与实时画面控件、以及外部自定义控件编写方法见 [控件使用指南](docs/controls.md)。
 
 ```csharp
 var rows = State<IReadOnlyList<string>>(["文档", "下载", "音乐"]);
@@ -89,40 +89,10 @@ var columns = new DataGridState<string>(
 return DataGrid(rows.Get, s => s, selected, columns).Grow();
 ```
 
-- `DataGrid` 支持拖动列边界调整宽度、拖动表头重排、Shift 点击追加排序。用 `DataColumn.Visible` 控制列的显隐。可与 `VirtualGrid` 共用 `SelectionModel<TKey>`。实际应用应选用重命名后仍保持唯一的键。
-- `VirtualizingPanel` 只挂载可见行和缓冲行，要求固定行高及受限的视口高度。`ScrollController.ScrollIntoView(index)` 可在布局后定位。用 `CollectionView<T>` 对响应式数据快照过滤、排序或分组。
-- `TreeView` 按展开状态读取子节点。异步场景可为每个分支持有一个 `AsyncChildren<T>`，将 `expansionChanged` 接到 `SetExpanded`，通过 UI 线程调度器回传结果，并在分支移除时释放。折叠后迟到的结果会被丢弃。
-- `SplitView`、`TabView`、`Breadcrumb` 和 `Expander`（可折叠内容面板）可组合导航与参数配置布局。`EditableLabel` 支持双击或 F2 编辑、Enter 提交、Escape 取消，设置 `selectStem: true` 可只选中扩展名前的文本。
-- 表单与实时查看控件：
-  - `NumberInput` 支持 `Signal<int>` 与 `Signal<double>` 的 `−`/`+` 步进、键盘上下键微调、`[min, max]` 夹紧和单位后缀。
-  - `MultiSelect` 提供弹出式多选勾选下拉框；`Select`、`MultiSelect` 及其下拉项均内置单行省略号截断与完整文本悬停提示。
-  - `TextArea` 支持 `readOnly` 只读选区查看、`autoFollowBottom` 粘性贴底跟随（适合实时日志，手动上滚自动解除，滚回底部自动恢复）以及视口行裁剪。
-  - `LiveImage(image, frameVersion)` 面向高频实时画面/预览流，配合 `Scene.Image.Changed()` 原地复用单张 GPU 纹理，避免反复分配纹理导致泄漏。
-- `Command` 可复用于按钮、菜单项和快捷键。`BindCommand` 优先匹配焦点所在的局部范围。`UiTree.FocusManager.Save()` 返回恢复焦点的操作。为让 `Handled` 在事件传递中生效，`KeyEvent` 和 `PointerEvent` 已改为引用类型，依赖值复制的调用方需调整。
-- 使用 `Draggable` 和 `DropTarget` 传递应用数据或文件路径，拖动时自动在浮层绘制跟随指针的预览幽灵。文件操作、图像内容与缓存由应用负责，框架只分发拖放事件。
-- 交互与生命周期辅助：`.PassThroughPointer()` 可让装饰性覆层穿透指针与拖放命中测试；`.WordWrap()` 控制文本自动换行；应用默认在最后一个窗口关闭时直接退出（且支持 `Ctrl+C`/`SIGTERM` 优雅退出），如需托盘后台常驻请显式调用 `LunoApp.Create().BackgroundResident(...)`。
-
-### 编写自定义控件
-
-应用专属控件（如代码编辑器、ROI 标注画布、波形图等）无需修改 `Luno.Ui`，可直接组合 `new Element(ElementKind.Box)` 与框架公开的自定义控件扩展点实现：
-
-- **自绘与文本排版**：通过 `.OnCustomPaint((scene, el, scale, opacity) => ...)` 直接向 `Luno.Scene.Scene` 写入图元；借助 `el.Tree?.TextSystem` 调用平台原生文本引擎完成排版、`TextSpan` 多色分段着色（`ResolveSpanColor` 二分查找）与按视口范围 `clipTopDip`/`clipBottomDip` 裁剪绘制。
-- **按需脏标记**：状态变化后调用 `el.MarkPaintDirty()` 触发单节点重绘，或调用 `el.MarkLayoutDirty()` 触发重新布局。
-- **自定义滚动条与滚轮**：使用 `.OnScrollWheel((dx, dy) => ...)` 拦截滚轮增量，并用 `.WithCustomVerticalScroll(metricsProvider, scrollToY)` 接入框架统一的竖向滚动条绘制与拖拽定位。
-- **文本输入与 IME**：设置 `el.AcceptsTextInput = true` 并绑定 `.OnKeyDown(...)`、`.OnTextInput(...)`、`.OnTextComposition(...)`、`.OnFocusChanged(...)` 和 `.WithCaretRect(...)`，即可完整支持中文输入法候选窗跟随与剪贴板（`el.Tree.Clipboard`）、定时器（`el.Tree.Clock`）。
-
-```csharp
-var canvas = new Element(ElementKind.Box)
-    .Focusable(true)
-    .Overflow(Overflow.Hidden)
-    .OnScrollWheel((dx, dy) => { scrollY = Math.Clamp(scrollY + dy, 0f, maxScroll); el.MarkPaintDirty(); return true; })
-    .WithCustomVerticalScroll(() => (contentH, viewH, scrollY), y => { scrollY = y; el.MarkPaintDirty(); })
-    .OnCustomPaint((scene, el, scale, opacity) =>
-    {
-        var ts = el.Tree?.TextSystem;
-        // 结合 ts.Layout(..., spans) / ts.Paint(...) 与 scene.Ops 绘制自定义内容
-    });
-```
+- **数据与导航**：内置 `DataGrid`、`VirtualGrid`、`VirtualList`、`VirtualizingPanel`、`CollectionView<T>`、`TreeView`、`SplitView`、`TabView`、`Breadcrumb`、`Expander` 和 `EditableLabel`。
+- **表单与实时视图**：内置 `TextInput`、`TextArea`（支持只读与粘性贴底）、`NumberInput`、`Select`、`MultiSelect`、`Switch`、`Checkbox`、`Slider`、`LiveImage`（单纹理复用实时画面）和 `Canvas`。
+- **交互与扩展**：提供 `Command`/`BindCommand`、`Draggable`/`DropTarget`（含浮动幽灵预览）、浮层 `Dialog`/`Tooltip`/`Toast`/`ContextMenu`，并公开 `OnCustomPaint`、`Element.Tree`、`UiTree.TextSystem`、`OnScrollWheel`、`WithCustomVerticalScroll` 等自定义控件扩展点。
+- **生命周期**：默认最后窗口关闭即退出（支持 `Ctrl+C`/`SIGTERM`），需要托盘后台常驻时可显式调用 `LunoApp.Create().BackgroundResident(...)`。
 
 ### 查询平台能力
 
@@ -309,6 +279,7 @@ bash tools/verify/wsl.sh test
 
 ## 设计与许可
 
+- [控件使用指南](docs/controls.md)
 - [架构与实现记录](docs/PLAN.md)
 - [MyGo 算法移植说明](docs/PORTING.md)
 
