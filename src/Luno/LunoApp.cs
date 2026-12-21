@@ -127,10 +127,13 @@ public sealed class WindowBuilder
     private Func<LunoWindow, bool>? _onClosing;
     private bool _hideOnClose;
     private bool _explicitRenderer;
+    private bool? _autoMinSize;
 
     public WindowBuilder Title(string title) { _options.Title = title; return this; }
     public WindowBuilder Size(int width, int height) { _options.Width = width; _options.Height = height; return this; }
     public WindowBuilder MinSize(int width, int height) { _options.MinSize = new DipSize(width, height); return this; }
+    /// <summary>Automatically enforces the native window minimum size from layout content (default: active whenever any control uses <see cref="Element.NoEllipsis"/>).</summary>
+    public WindowBuilder AutoMinSize(bool enabled = true) { _autoMinSize = enabled; return this; }
     public WindowBuilder Center(bool center = true) { _options.Center = center; return this; }
     public WindowBuilder Resizable(bool resizable = true) { _options.Resizable = resizable; return this; }
     public WindowBuilder Frameless(bool frameless = true) { _options.Frameless = frameless; return this; }
@@ -222,7 +225,10 @@ public sealed class WindowBuilder
             themeSignal: theme,
             clipboard: App.Clipboard,
             postToMain: App.Post,
-            fallbackRendererFactory: fallbackFactory);
+            fallbackRendererFactory: fallbackFactory)
+        {
+            AutoMinSize = _autoMinSize,
+        };
 
         if (_hideOnClose || _onClosing is not null)
         {

@@ -384,7 +384,7 @@ internal static class Program
 
             // Click second tab
             Element tabs = tree.FindByTag("tabs")!;
-            Element tab2 = tabs.Children[1];
+            Element tab2 = tabs.Children[1].Children[1];
             Click(tree, tab2.LayoutRect.X + tab2.LayoutRect.W * 0.5f, tab2.LayoutRect.Y + tab2.LayoutRect.H * 0.5f);
             Assert.Equal(1, tab.Peek(), "second tab selected ");
         });
@@ -953,10 +953,10 @@ internal static class Program
             {
                 tree.Layout(400f, 80f);
                 Element tabs = tree.FindByTag("tabs")!;
-                float betaX0 = tabs.Children[1].LayoutRect.X;
+                float betaX0 = tabs.Children[1].Children[1].LayoutRect.X;
                 tab.Set(1);
                 tree.Layout(400f, 80f);
-                float betaX1 = tabs.Children[1].LayoutRect.X;
+                float betaX1 = tabs.Children[1].Children[1].LayoutRect.X;
                 Assert.Near(betaX0, betaX1, 0.01f, "tab switch must not shift adjacent tabs ");
             }
 
@@ -1480,6 +1480,102 @@ internal static class Program
             Assert.Equal(0, tree.Painter.KeptSubtrees, "no subtrees reused across theme switch");
         });
 
+        Test.Run("Tabs switches to ellipsis left/right scroll on narrow width without overlapping siblings", () =>
+        {
+            Signal<int> active = Reactive.Reactive.NewSignal(0);
+            using var tree = new UiTree(() =>
+                Row(
+                    Tabs(active, "任务清单 (IME)", "控件与桌面集成", "多行编辑与万行列表", "图形与弹簧动画", "桌面控件").WithTag("nav-tabs"),
+                    Spacer(),
+                    Label("右键弹出菜单").NoWrap().NoShrink().WithTag("nav-hint")
+                ).Padding(12f).Gap(12f));
+
+            Element tabs = tree.FindByTag("nav-tabs")!;
+            Element hint = tree.FindByTag("nav-hint")!;
+            Element leftCtrl = tabs.Children[0];
+            Element viewport = tabs.Children[1];
+            Element rightCtrl = tabs.Children[2];
+
+            // Wide layout: all tabs fit -> overflow controls stay hidden
+            tree.Layout(920f, 80f);
+            Assert.False(leftCtrl.IsVisible, "wide tabs hides left scroll control");
+            Assert.False(rightCtrl.IsVisible, "wide tabs hides right scroll control");
+            Assert.True(tabs.LayoutRect.X + tabs.LayoutRect.W <= hint.LayoutRect.X + 0.5f, "wide tabs does not overlap sibling");
+
+            // Narrow layout: Tabs shrinks cleanly without colliding with right sibling and activates ‹ … › controls immediately
+            tree.Layout(420f, 80f);
+            Assert.True(tabs.LayoutRect.X + tabs.LayoutRect.W <= hint.LayoutRect.X + 0.5f,
+                $"narrow tabs right ({tabs.LayoutRect.X + tabs.LayoutRect.W}) must not overlap hint ({hint.LayoutRect.X})");
+            Assert.True(leftCtrl.IsVisible && rightCtrl.IsVisible, "narrow tabs shows left/right scroll controls");
+            Assert.Near(0f, viewport.ScrollX, 0.5f, "initial scrollX is 0");
+
+            // Click right arrow button -> scrolls right
+            Element rightArrow = rightCtrl.Children[1];
+            Click(tree, rightArrow.LayoutRect.X + rightArrow.LayoutRect.W * 0.5f, rightArrow.LayoutRect.Y + rightArrow.LayoutRect.H * 0.5f);
+            tree.Layout(420f, 80f);
+            Assert.Greater(viewport.ScrollX, 20f, "clicking › scrolls tabs right");
+
+            // Click left arrow button -> scrolls back to 0
+            Element leftArrow = leftCtrl.Children[0];
+            Click(tree, leftArrow.LayoutRect.X + leftArrow.LayoutRect.W * 0.5f, leftArrow.LayoutRect.Y + leftArrow.LayoutRect.H * 0.5f);
+            tree.Layout(420f, 80f);
+            Assert.Near(0f, viewport.ScrollX, 0.5f, "clicking ‹ scrolls tabs back to left edge");
+
+            // Selecting last tab programmatically auto-scrolls it into view
+            active.Set(4);
+            tree.Layout(420f, 80f);
+            Assert.Greater(viewport.ScrollX, 20f, "selecting offscreen last tab auto-scrolls it into view");
+        });
+
+        Test.Run("NoEllipsis forbids button/tab truncation and enforces window minimum size automatically", () =>
+        {
+            Signal<int> active = Reactive.Reactive.NewSignal(0);
+            using var tree = new UiTree(() =>
+                Column(
+                    Row(
+                        Label("Long Subtitle That Can Truncate").MaxLines(1).FlexShrink(1f).MinWidth(80f),
+                        Spacer(),
+                        Button("毛玻璃弹窗", () => { }).NoEllipsis().WithTag("btn-glass"),
+                        Button("☀ 浅色", () => { }).NoEllipsis().WithTag("btn-theme")
+                    ).Gap(10f),
+                    Tabs(active, "Tab One", "Tab Two", "Tab Three", "Tab Four").NoEllipsis().WithTag("locked-tabs")
+                ).Padding(20f).Gap(12f));
+
+            // Even at a tight width, NoEllipsis buttons never get truncated to "毛..."
+            tree.Layout(320f, 200f);
+            Element btnGlass = tree.FindByTag("btn-glass")!;
+            Element lockedTabs = tree.FindByTag("locked-tabs")!;
+            Assert.Greater(btnGlass.LayoutRect.W, 60f, "NoEllipsis button keeps full intrinsic width");
+            Assert.False(lockedTabs.Children[^1].IsVisible, "NoEllipsis Tabs does not enter overflow scroll mode");
+
+            (float minW, float minH) = tree.ComputeMinContentSize(out bool hasNoEllipsis);
+            Assert.True(hasNoEllipsis, "hasNoEllipsis detected");
+            Assert.Greater(minW, lockedTabs.LayoutRect.W + 30f, $"ComputeMinContentSize ({minW}) covers locked Tabs + root padding");
+            Assert.Greater(minH, 40f, "ComputeMinContentSize computes positive min height");
+
+            // Verify UiWindowHost automatically pushes computed MinSize to IWindow
+            var fakeWin = new MinSizeProbeWindow { MinSize = new DipSize(200, 150) };
+            var host = new UiWindowHost(
+                () => Column(
+                    Row(
+                        Button("毛玻璃弹窗", () => { }).NoEllipsis(),
+                        Button("完整操作按钮不允许省略", () => { }).NoEllipsis()
+                    ).Gap(10f)
+                ).Padding(20f),
+                _ => new RasterSurfaceRenderer(fakeWin.Surface!));
+            host.Attach(fakeWin);
+            Assert.Greater(fakeWin.MinSize.Width, 240.0, $"UiWindowHost enforced window MinSize.Width={fakeWin.MinSize.Width}");
+
+            // Explicit AutoMinSize = false keeps user's base MinSize untouched
+            var fakeWin2 = new MinSizeProbeWindow { MinSize = new DipSize(200, 150) };
+            var host2 = new UiWindowHost(
+                () => Column(Button("完整操作按钮不允许省略", () => { }).NoEllipsis()).Padding(20f),
+                _ => new RasterSurfaceRenderer(fakeWin2.Surface!))
+            { AutoMinSize = false };
+            host2.Attach(fakeWin2);
+            Assert.Near(200f, (float)fakeWin2.MinSize.Width, 0.5f, "AutoMinSize=false preserves explicit MinSize");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }
@@ -1502,5 +1598,41 @@ internal static class Program
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerMove, X = x, Y = y });
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = x, Y = y, Button = 0 });
         tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerUp, X = x, Y = y, Button = 0 });
+    }
+
+    private sealed class MinSizeProbeSurface : ISurface
+    {
+        public SurfaceNative Native => default;
+        public SurfaceSize Size() => new(300, 200, 1);
+        public double RefreshRate() => 60;
+        public void RequestFrame() { }
+        public void PresentPixels(ReadOnlySpan<byte> bgra, int stride, int width, int height) { }
+        public void MarkPresented() { }
+        public void SetTextInput(in TextInputState state) { }
+        public void SetCursor(Cursor cursor) { }
+        public void Dispose() { }
+    }
+
+    private sealed class MinSizeProbeWindow : IWindow
+    {
+        public nint Handle => 0;
+        public ISurface? Surface { get; } = new MinSizeProbeSurface();
+        public string Title { get; set; } = "";
+        public bool IsVisible => true;
+        public void Show() { }
+        public void ShowInactive() { }
+        public void Hide() { }
+        public void Close() { }
+        public void Activate() { }
+        public DipRect Bounds { get; set; }
+        public DipSize ContentSize { get; set; } = new(300, 200);
+        public DipSize MinSize { get; set; }
+        public bool IsResizable => true;
+        public bool IsMinimized => false;
+        public bool IsMaximized => false;
+        public void BeginDragMove() { }
+        public void Minimize() { }
+        public void ToggleMaximize() { }
+        public void Dispose() { }
     }
 }

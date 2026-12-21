@@ -182,13 +182,14 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     if ((child.Style.FlexGrow ?? 0f) > 0f && !isScroll && totalGrow > 0f) continue;
 
                     Edges cm = child.Style.Margin ?? Edges.Zero;
-                    float childAvailW = isScroll && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
+                    bool childNoShrink = (child.Style.FlexShrink ?? 1f) == 0f || (child.Style.NoEllipsis ?? false);
+                    float childAvailW = (isScroll || childNoShrink) && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
                     float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
-                    if (!isScroll && isRow)
+                    if (!isScroll && isRow && !childNoShrink)
                     {
                         childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
                     }
-                    else if (!isScroll && !isRow)
+                    else if (!isScroll && !isRow && !childNoShrink)
                     {
                         childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
                     }
@@ -421,7 +422,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             mainSizes[vi] = baseMain;
             usedMain += baseMain + (isRow ? cm.Horizontal : cm.Vertical);
             totalGrow += child.Style.FlexGrow ?? 0f;
-            float shrink = child.Style.FlexShrink ?? 1f;
+            float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
             totalShrinkWeight += shrink * MathF.Max(baseMain, 1f);
         }
 
@@ -498,7 +499,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             for (int vi = 0; vi < visCount; vi++)
             {
                 Element child = el.Children[visIdx[vi]];
-                float shrink = child.Style.FlexShrink ?? 1f;
+                float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
                 if (shrink > 0f)
                 {
                     float w = shrink * MathF.Max(mainSizes[vi], 1f);
@@ -621,8 +622,9 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         TextStyle ts = textProps.ToTextStyle();
         TextAlign align = style.TextAlign ?? TextAlign.Start;
         int maxLines = style.MaxLines ?? 0;
-        bool ellipsis = style.Ellipsis ?? false;
-        bool noWrap = style.NoWrap ?? false;
+        bool noEllipsis = style.NoEllipsis ?? false;
+        bool ellipsis = !noEllipsis && (style.Ellipsis ?? false);
+        bool noWrap = noEllipsis || (style.NoWrap ?? false);
         float wrapW = (noWrap && !ellipsis) || availW >= Unbounded * 0.5f ? 0f : MathF.Max(0f, availW);
 
         if (el.CachedTextLayout is not null
@@ -800,6 +802,156 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         {
             el.ScrollContentHeight = MathF.Max(0f, lineY - gap);
         }
+    }
+
+    /// <summary>
+    /// Computes the minimum intrinsic content size (in DIPs) required to display all non-ellipsizable,
+    /// fixed, and non-shrinking flow controls without truncation or overlap. Sets
+    /// <paramref name="hasNoEllipsis"/> when any visible node in the tree opts into <see cref="Style.NoEllipsis"/>.
+    /// </summary>
+    public (float Width, float Height) ComputeMinContentSize(Element root, InheritedText rootText, out bool hasNoEllipsis)
+    {
+        hasNoEllipsis = false;
+        return ComputeNodeMinSize(root, rootText, forceFullContent: false, ref hasNoEllipsis);
+    }
+
+    private (float Width, float Height) ComputeNodeMinSize(
+        Element el,
+        InheritedText inherited,
+        bool forceFullContent,
+        ref bool hasNoEllipsis)
+    {
+        if (!el.IsVisible || el.IsExiting) return (0f, 0f);
+
+        Style s = el.Style;
+        bool selfNoEllipsis = s.NoEllipsis ?? false;
+        if (selfNoEllipsis) hasNoEllipsis = true;
+        bool lockContent = forceFullContent || selfNoEllipsis;
+        InheritedText textProps = inherited.Resolve(s);
+
+        Edges pad = s.Padding ?? Edges.Zero;
+        float border = (s.BorderWidth ?? 0f) * 2f;
+        float chromeW = pad.Horizontal + border;
+        float chromeH = pad.Vertical + border;
+
+        float contentW = 0f;
+        float contentH = 0f;
+
+        if (el.Kind == ElementKind.Text)
+        {
+            if (lockContent || (s.FlexShrink ?? 1f) == 0f)
+            {
+                // Measure intrinsic single-line/natural text size without ellipsis truncation.
+                TextStyle ts = textProps.ToTextStyle();
+                TextLayout tl = textSystem.Layout(el.TextContent, in ts, 0f, s.TextAlign ?? TextAlign.Start, maxLines: 0, ellipsis: false);
+                contentW = tl.Width;
+                contentH = tl.Height;
+            }
+        }
+        else if (el.Kind == ElementKind.Box && el.Children.Count > 0)
+        {
+            bool isRow = (s.Direction ?? Direction.Column) == Direction.Row;
+            bool isWrap = isRow && (s.FlexWrap ?? false);
+            bool isScroll = (s.Overflow ?? Overflow.Visible) == Overflow.Scroll;
+            float gap = s.Gap ?? 0f;
+
+            if (el.IsStack)
+            {
+                for (int i = 0; i < el.Children.Count; i++)
+                {
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                    Edges cm = child.Style.Margin ?? Edges.Zero;
+                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref hasNoEllipsis);
+                    contentW = MathF.Max(contentW, cw + cm.Horizontal);
+                    contentH = MathF.Max(contentH, ch + cm.Vertical);
+                }
+            }
+            else if (el.GridColumns > 0)
+            {
+                float maxCellW = 0f;
+                float rowH = 0f;
+                int col = 0;
+                int rows = 0;
+                for (int i = 0; i < el.Children.Count; i++)
+                {
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                    Edges cm = child.Style.Margin ?? Edges.Zero;
+                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref hasNoEllipsis);
+                    maxCellW = MathF.Max(maxCellW, cw + cm.Horizontal);
+                    rowH = MathF.Max(rowH, ch + cm.Vertical);
+                    col++;
+                    if (col == el.GridColumns)
+                    {
+                        contentH += rowH;
+                        rows++;
+                        col = 0;
+                        rowH = 0f;
+                    }
+                }
+                if (col > 0) { contentH += rowH; rows++; }
+                if (rows > 1) contentH += gap * (rows - 1);
+                contentW = maxCellW * el.GridColumns + gap * Math.Max(0, el.GridColumns - 1);
+            }
+            else
+            {
+                int visCount = 0;
+                float mainSum = 0f;
+                float crossMax = 0f;
+                for (int i = 0; i < el.Children.Count; i++)
+                {
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                    Edges cm = child.Style.Margin ?? Edges.Zero;
+                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref hasNoEllipsis);
+                    float ow = cw + cm.Horizontal;
+                    float oh = ch + cm.Vertical;
+                    visCount++;
+                    if (isWrap)
+                    {
+                        contentW = MathF.Max(contentW, ow);
+                        contentH = MathF.Max(contentH, oh);
+                    }
+                    else if (isRow)
+                    {
+                        mainSum += ow;
+                        crossMax = MathF.Max(crossMax, oh);
+                    }
+                    else
+                    {
+                        mainSum += oh;
+                        crossMax = MathF.Max(crossMax, ow);
+                    }
+                }
+                if (!isWrap)
+                {
+                    float totalGap = visCount > 1 ? gap * (visCount - 1) : 0f;
+                    mainSum += totalGap;
+                    contentW = isRow ? mainSum : crossMax;
+                    contentH = isRow ? crossMax : mainSum;
+                }
+            }
+
+            // Scrollable containers can shrink along their scroll axis unless explicitly marked NoEllipsis.
+            if (isScroll && !lockContent)
+            {
+                if (isRow) contentW = 0f;
+                else contentH = 0f;
+            }
+        }
+
+        float minW = contentW + chromeW;
+        float minH = contentH + chromeH;
+
+        if (s.Width is { } fixW) minW = MathF.Max(minW, fixW);
+        if (s.Height is { } fixH) minH = MathF.Max(minH, fixH);
+        if (s.MinWidth is { } mw) minW = MathF.Max(minW, mw);
+        if (s.MinHeight is { } mh) minH = MathF.Max(minH, mh);
+        if (!lockContent && s.MaxWidth is { } maxW) minW = MathF.Min(minW, maxW);
+        if (!lockContent && s.MaxHeight is { } maxH) minH = MathF.Min(minH, maxH);
+
+        return (minW, minH);
     }
 
     private static float ClampUpper(float value, float? max) =>

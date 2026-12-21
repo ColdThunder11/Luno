@@ -398,6 +398,18 @@ public sealed partial class Element
     public Element Grow(float grow = 1f) => FlexGrow(grow);
     public Element Shrink(float shrink = 1f) => FlexShrink(shrink);
     public Element NoShrink() => FlexShrink(0f);
+    /// <summary>Forbids ellipsis truncation / shrinking on this control and automatically enforces window minimum size so its full content stays visible.</summary>
+    public Element NoEllipsis(bool prevent = true)
+    {
+        Style.NoEllipsis = prevent;
+        if (prevent)
+        {
+            Style.FlexShrink = 0f;
+            Style.Ellipsis = false;
+        }
+        MarkLayoutDirty();
+        return this;
+    }
     public Element Wrap(bool wrap = true) { Style.FlexWrap = wrap; MarkLayoutDirty(); return this; }
     public Element Absolute(float? left = null, float? top = null, float? right = null, float? bottom = null)
     {

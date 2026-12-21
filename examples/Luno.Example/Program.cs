@@ -132,7 +132,7 @@ internal static class Program
             state.ActiveTab.Set(4);
             SettleAndSnapshot(win.Tree, win.Native.Surface!, Path.Combine(demoDir, "example-tab4-table.png"));
             if (win.Tree.FindByTag("desktop-modes") is { } modes)
-                ClickElement(win.Tree, modes.Children[1]);
+                ClickElement(win.Tree, modes.Children[1].Children[1]);
             SettleAndSnapshot(win.Tree, win.Native.Surface!, Path.Combine(demoDir, "example-tab4-grid.png"));
             win.Theme.Set(Theme.Dark);
             state.ActiveTab.Set(0);

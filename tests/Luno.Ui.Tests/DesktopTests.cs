@@ -619,6 +619,7 @@ internal static class DesktopTests
         public void Activate() { }
         public DipRect Bounds { get; set; }
         public DipSize ContentSize { get; set; }
+        public DipSize MinSize { get; set; }
         public bool IsResizable => true;
         public bool IsMinimized => false;
         public bool IsMaximized => false;

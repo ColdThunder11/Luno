@@ -137,11 +137,12 @@ public static partial class Views
 
     private static Element CreateBadge(Element label)
     {
-        label.FontSize(12f).FontWeight(FontWeight.SemiBold).NoWrap();
+        label.FontSize(12f).FontWeight(FontWeight.SemiBold).NoWrap().MaxLines(1);
         return Row(label)
             .Padding(4f, 10f)
             .Radius(999f)
             .Justify(Justify.Center)
+            .Overflow(Overflow.Hidden)
             .FlexShrink(0f)
             .BindStyle(el =>
             {
@@ -652,9 +653,21 @@ public static partial class Views
     public static Element Select(Signal<int> selectedIndex, string[] options, string placeholder = "请选择...") =>
         Overlays.Select(selectedIndex, options, placeholder);
 
-    /// <summary>Segmented tab strip bound to an active tab index signal.</summary>
+    /// <summary>
+    /// Segmented tab strip bound to an active tab index signal.
+    /// Automatically switches to an interactive left/right scroll strip with ellipsis indicators
+    /// (<c>‹ …</c> / <c>… ›</c>) when the available width is narrower than the tabs, unless the
+    /// developer opts out via <see cref="Element.NoEllipsis"/> to enforce window minimum width instead.
+    /// </summary>
     public static Element Tabs(Signal<int> activeIndex, params string[] labels)
     {
+        const float tabGap = 4f;
+        const float basePad = 4f;
+
+        Signal<bool> isOverflow = State(false);
+        Signal<bool> canLeft = State(false);
+        Signal<bool> canRight = State(false);
+
         var items = new Element[labels.Length];
         for (int i = 0; i < labels.Length; i++)
         {
@@ -694,10 +707,153 @@ public static partial class Views
                 });
         }
 
-        return Row(items)
+        Element outer = null!;
+        Element viewport = null!;
+
+        float TotalTabsWidth()
+        {
+            float sum = 0f;
+            for (int i = 0; i < items.Length; i++)
+            {
+                sum += items[i].MeasuredSize.Width;
+            }
+            if (items.Length > 1) sum += tabGap * (items.Length - 1);
+            return sum;
+        }
+
+        void SyncScrollButtons(float viewW)
+        {
+            float totalW = TotalTabsWidth();
+            float maxScroll = MathF.Max(0f, totalW - viewW);
+            float clamped = Math.Clamp(viewport.ScrollX, 0f, maxScroll);
+            if (MathF.Abs(clamped - viewport.ScrollX) > 0.25f)
+            {
+                viewport.ScrollX = clamped;
+                viewport.MarkLayoutDirty();
+            }
+            bool left = isOverflow.Peek() && clamped > 0.5f;
+            bool right = isOverflow.Peek() && clamped < maxScroll - 0.5f;
+            if (canLeft.Peek() != left) canLeft.Set(left);
+            if (canRight.Peek() != right) canRight.Set(right);
+        }
+
+        void ScrollByStep(float delta)
+        {
+            if (!isOverflow.Peek()) return;
+            float viewW = viewport.LayoutRect.W;
+            float maxScroll = MathF.Max(0f, TotalTabsWidth() - viewW);
+            if (maxScroll <= 0.5f) return;
+            float next = Math.Clamp(viewport.ScrollX + delta, 0f, maxScroll);
+            if (MathF.Abs(next - viewport.ScrollX) > 0.25f)
+            {
+                viewport.ScrollX = next;
+                viewport.MarkLayoutDirty();
+            }
+            SyncScrollButtons(viewW);
+        }
+
+        void EnsureActiveVisible(int idx)
+        {
+            if (!isOverflow.Peek() || idx < 0 || idx >= items.Length) return;
+            float viewW = viewport.LayoutRect.W;
+            if (viewW <= 1f) return;
+            float tabLeft = 0f;
+            for (int i = 0; i < idx; i++)
+            {
+                tabLeft += items[i].MeasuredSize.Width + tabGap;
+            }
+            float tabRight = tabLeft + items[idx].MeasuredSize.Width;
+            float maxScroll = MathF.Max(0f, TotalTabsWidth() - viewW);
+            float next = viewport.ScrollX;
+            if (tabLeft < next) next = tabLeft;
+            else if (tabRight > next + viewW) next = tabRight - viewW;
+            next = Math.Clamp(next, 0f, maxScroll);
+            if (MathF.Abs(next - viewport.ScrollX) > 0.25f)
+            {
+                viewport.ScrollX = next;
+                viewport.MarkLayoutDirty();
+            }
+            SyncScrollButtons(viewW);
+        }
+
+        Element MakeArrowButton(string glyph, string tooltip, Func<bool> enabled, Action onStep)
+        {
+            Element lbl = Text(glyph).FontSize(14f).FontWeight(FontWeight.SemiBold).NoWrap();
+            return Row(lbl)
+                .Width(22f)
+                .Height(26f)
+                .Radius(7f)
+                .Justify(Justify.Center)
+                .AlignItems(Align.Center)
+                .FlexShrink(0f)
+                .Cursor(Cursor.Pointer)
+                .AccessibleHidden()
+                .WithTooltip(tooltip)
+                .OnClick(() => { if (enabled()) onStep(); })
+                .BindStyle(el =>
+                {
+                    Theme t = ThemeOf(el);
+                    bool on = enabled();
+                    el.Background(on ? t.CardBackground : t.Surface)
+                      .Border(1f, on ? t.Border : t.BorderSubtle)
+                      .Color(on ? t.Text : t.TextMuted)
+                      .Opacity(on ? 1f : 0.45f)
+                      .Hover(h => h.Background = on ? t.SurfaceHover : t.Surface);
+                });
+        }
+
+        Element MakeEllipsisIndicator(Func<bool> show, Action onStep) =>
+            Text("…")
+                .FontSize(12f)
+                .Width(12f)
+                .TextAlign(TextAlign.Center)
+                .NoWrap()
+                .FlexShrink(0f)
+                .Cursor(Cursor.Pointer)
+                .AccessibleHidden()
+                .OnClick(() => { if (show()) onStep(); })
+                .BindStyle(el =>
+                {
+                    bool visible = show();
+                    el.Color(ThemeOf(el).TextMuted)
+                      .Opacity(visible ? 1f : 0f)
+                      .Cursor(visible ? Cursor.Pointer : Cursor.Default);
+                });
+
+        Element leftCtrl = Row(
+            MakeArrowButton("‹", "向左移动标签", canLeft.Get, () => ScrollByStep(-MathF.Max(90f, viewport.LayoutRect.W * 0.65f))),
+            MakeEllipsisIndicator(canLeft.Get, () => ScrollByStep(-MathF.Max(90f, viewport.LayoutRect.W * 0.65f)))
+        )
+            .Gap(2f)
+            .AlignItems(Align.Center)
+            .FlexShrink(0f)
+            .AccessibleHidden()
+            .BindVisible(isOverflow.Get);
+
+        Element rightCtrl = Row(
+            MakeEllipsisIndicator(canRight.Get, () => ScrollByStep(MathF.Max(90f, viewport.LayoutRect.W * 0.65f))),
+            MakeArrowButton("›", "向右移动标签", canRight.Get, () => ScrollByStep(MathF.Max(90f, viewport.LayoutRect.W * 0.65f)))
+        )
+            .Gap(2f)
+            .AlignItems(Align.Center)
+            .FlexShrink(0f)
+            .AccessibleHidden()
+            .BindVisible(isOverflow.Get);
+
+        viewport = Row(items)
+            .Gap(tabGap)
+            .Overflow(Overflow.Scroll)
+            .FlexGrow(1f)
+            .FlexShrink(1f)
+            .MinWidth(0f);
+
+        outer = Row(leftCtrl, viewport, rightCtrl)
             .Gap(4f)
-            .Padding(4f)
+            .Padding(basePad)
             .Radius(11f)
+            .AlignItems(Align.Center)
+            .Overflow(Overflow.Hidden)
+            .MinWidth(MathF.Min(150f, MathF.Max(96f, labels.Length * 48f)))
             .AccessibleRole(AccessibilityRole.TabList)
             .BindStyle(el =>
             {
@@ -705,6 +861,55 @@ public static partial class Views
                 el.Background(t.Surface)
                   .Border(1f, t.BorderSubtle);
             });
+
+        outer.Arranging = (innerW, _) =>
+        {
+            bool allowOverflow = !(outer.Style.NoEllipsis ?? false);
+            float totalW = TotalTabsWidth();
+            bool nextOv = allowOverflow && innerW > 1f && totalW > innerW + 0.5f;
+            if (isOverflow.Peek() != nextOv)
+            {
+                isOverflow.Set(nextOv);
+                if (!nextOv)
+                {
+                    viewport.ScrollX = 0f;
+                    if (canLeft.Peek()) canLeft.Set(false);
+                    if (canRight.Peek()) canRight.Set(false);
+                }
+            }
+        };
+
+        viewport.Arranging = (viewW, _) =>
+        {
+            if (isOverflow.Peek())
+            {
+                SyncScrollButtons(viewW);
+            }
+            else if (viewport.ScrollX != 0f)
+            {
+                viewport.ScrollX = 0f;
+            }
+        };
+
+        outer.OnScrollWheel((dx, dy) =>
+        {
+            if (!isOverflow.Peek()) return false;
+            float delta = MathF.Abs(dx) > 0.01f ? dx : dy;
+            if (MathF.Abs(delta) < 0.01f) return false;
+            ScrollByStep(delta);
+            return true;
+        });
+
+        outer.RunInScope(_ =>
+        {
+            Reactive.Reactive.NewEffect(() =>
+            {
+                int idx = activeIndex.Get();
+                EnsureActiveVisible(idx);
+            });
+        });
+
+        return outer;
     }
 
     /// <summary>Conditionally mounts <paramref name="whenTrue"/> or <paramref name="whenFalse"/> bound directly to a boolean signal/memo.</summary>

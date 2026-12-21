@@ -129,6 +129,9 @@ public interface IWindow : IDisposable
     /// <summary>The size of the window's content area, in DIPs.</summary>
     DipSize ContentSize { get; set; }
 
+    /// <summary>The smallest content size the user can resize the window to, in DIPs; zero means no limit.</summary>
+    DipSize MinSize { get; set; }
+
     /// <summary>Whether the user can resize the window.</summary>
     bool IsResizable { get; }
 

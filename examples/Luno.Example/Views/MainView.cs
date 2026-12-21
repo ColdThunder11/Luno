@@ -26,20 +26,22 @@ internal sealed class MainView(AppState state) : Component
             .Gradient(Color.Hex(0x4084FF), Color.Hex(0xA84CE0), 135),
 
         Column(
-            Label("Luno Example").FontSize(18).Bold(),
+            Label("Luno Example").FontSize(18).Bold().MaxLines(1),
             Label(OperatingSystem.IsMacOS()
                 ? "纯 C# .NET 10 · CoreText · Metal / CPU"
-                : "纯 C# .NET 10 NativeAOT · DirectWrite · Vulkan 1.3 / CPU").Caption().NoWrap()
-        ).Gap(1),
+                : "纯 C# .NET 10 NativeAOT · DirectWrite · Vulkan 1.3 / CPU").Caption().MaxLines(1)
+        ).Gap(1).FlexShrink(1f).MinWidth(130f).Overflow(Overflow.Hidden),
 
         Spacer(),
 
-        Badge(state.RendererName),
+        Badge(state.RendererName).FlexShrink(1f).MinWidth(90f).MaxWidth(260f),
 
         Button("毛玻璃弹窗", () => state.DialogOpen.Value = true)
+            .NoEllipsis()
             .WithTooltip("打开带有实时 BackdropBlur 的模态弹窗"),
 
         Button(() => window.Theme.Value.IsDark ? "☀ 浅色" : "☾ 深色", window.ToggleTheme)
+            .NoEllipsis()
             .WithTooltip("一键切换深色 / 浅色主题")
             .WithTag("theme-toggle")
     ).Gap(10);
@@ -47,7 +49,7 @@ internal sealed class MainView(AppState state) : Component
     private Element Navigation() => Row(
         Tabs(state.ActiveTab, "任务清单 (IME)", "控件与桌面集成", "多行编辑与万行列表", "图形与弹簧动画", "桌面控件").WithTag("main-tabs"),
         Spacer(),
-        Label("右键弹出菜单").Caption().NoWrap()
+        Label("右键弹出菜单").Caption().NoWrap().NoShrink()
     ).Gap(12);
 
     private Element CurrentPage() => Match(state.ActiveTab, tab => tab switch

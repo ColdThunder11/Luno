@@ -139,6 +139,8 @@ public sealed class Style
     public TextAlign? TextAlign { get; set; }
     public int? MaxLines { get; set; }
     public bool? Ellipsis { get; set; }
+    /// <summary>Forbids ellipsis truncation / flex shrinking on this control and contributes its full intrinsic size to window minimum size enforcement.</summary>
+    public bool? NoEllipsis { get; set; }
     public bool? Strikethrough { get; set; }
     public bool? NoWrap { get; set; }
 
@@ -191,6 +193,7 @@ public sealed class Style
         TextAlign = TextAlign,
         MaxLines = MaxLines,
         Ellipsis = Ellipsis,
+        NoEllipsis = NoEllipsis,
         Strikethrough = Strikethrough,
         NoWrap = NoWrap,
     };
@@ -246,6 +249,7 @@ public sealed class Style
         if (overlay.TextAlign is { } ta) TextAlign = ta;
         if (overlay.MaxLines is { } ml) MaxLines = ml;
         if (overlay.Ellipsis is { } el) Ellipsis = el;
+        if (overlay.NoEllipsis is { } ne) NoEllipsis = ne;
         if (overlay.Strikethrough is { } strike) Strikethrough = strike;
         if (overlay.NoWrap is { } nw) NoWrap = nw;
     }

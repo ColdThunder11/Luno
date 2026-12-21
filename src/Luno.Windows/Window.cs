@@ -383,6 +383,33 @@ internal sealed unsafe class Window : IWindow
         }
     }
 
+    public DipSize MinSize
+    {
+        get => new(_minW, _minH);
+        set
+        {
+            double w = Math.Max(0, value.Width);
+            double h = Math.Max(0, value.Height);
+            if (Math.Abs(w - _minW) < 0.5 && Math.Abs(h - _minH) < 0.5)
+            {
+                return;
+            }
+            _minW = w;
+            _minH = h;
+            if (_closed || IsMinimized || IsMaximized)
+            {
+                return;
+            }
+            DipSize cur = ContentSize;
+            double nextW = w > 0 ? Math.Max(cur.Width, w) : cur.Width;
+            double nextH = h > 0 ? Math.Max(cur.Height, h) : cur.Height;
+            if (nextW > cur.Width + 0.5 || nextH > cur.Height + 0.5)
+            {
+                ContentSize = new DipSize(nextW, nextH);
+            }
+        }
+    }
+
     /// <summary>Destroys the window, as its close box does; Closed runs, and
     /// DestroyWindow sends its messages before it returns.</summary>
     private void Destroy()

@@ -27,6 +27,8 @@ public sealed class UiWindowHost : WindowHandler
     private IWindow? _window;
     private ISurfaceRenderer? _renderer;
     private Timer? _wakeTimer;
+    private DipSize _baseMinSize;
+    private DipSize _lastAppliedMinSize;
     private string _rendererName = "uninitialized";
     private bool _rendererInitTried;
     private bool _closed;
@@ -34,6 +36,13 @@ public sealed class UiWindowHost : WindowHandler
     public UiTree Tree { get; }
     public int FramesDrawn { get; private set; }
     public string RendererName => _renderer?.Name ?? _rendererName;
+
+    /// <summary>
+    /// Controls automatic window minimum-size enforcement derived from content layout:
+    /// <see langword="null"/> (default) enforces automatically when any visible control uses <see cref="Element.NoEllipsis"/>;
+    /// <see langword="true"/> always enforces content minimum size; <see langword="false"/> disables automatic enforcement.
+    /// </summary>
+    public bool? AutoMinSize { get; set; }
 
     /// <summary>Optional handler invoked before closing the window; returning false vetoes destruction (e.g. hide to tray).</summary>
     public Func<bool>? ShouldCloseHandler { get; set; }
@@ -65,12 +74,30 @@ public sealed class UiWindowHost : WindowHandler
     public void Attach(IWindow window)
     {
         _window = window;
+        _baseMinSize = window.MinSize;
+        _lastAppliedMinSize = _baseMinSize;
         Tree.AccessibilityInternal.WindowTitle = window.Title;
         window.Surface?.SetAccessibility(Tree.Accessibility);
         Tree.DragDrop.StartNative = paths => window.Surface?.BeginFileDrag(paths) == true;
+        SyncAutoMinSize();
         Ready?.Invoke(window);
         window.Show();
         window.Surface?.RequestFrame();
+    }
+
+    private void SyncAutoMinSize()
+    {
+        if (_window is not { } win || AutoMinSize == false) return;
+        (float minW, float minH) = Tree.ComputeMinContentSize(out bool hasNoEllipsis);
+        if (AutoMinSize != true && !hasNoEllipsis) return;
+
+        double targetW = Math.Max(_baseMinSize.Width, Math.Ceiling(minW));
+        double targetH = Math.Max(_baseMinSize.Height, Math.Ceiling(minH));
+        if (Math.Abs(targetW - _lastAppliedMinSize.Width) >= 1.0 || Math.Abs(targetH - _lastAppliedMinSize.Height) >= 1.0)
+        {
+            _lastAppliedMinSize = new DipSize(targetW, targetH);
+            win.MinSize = _lastAppliedMinSize;
+        }
     }
 
     private void OnTreeDirty() => _window?.Surface?.RequestFrame();
@@ -148,6 +175,7 @@ public sealed class UiWindowHost : WindowHandler
         Scene.Scene scene = _scenes[_sceneIndex];
         _sceneIndex ^= 1;
         Tree.Paint(scene, widthDip, heightDip, scale);
+        SyncAutoMinSize();
 
         if (RenderWithRecovery(surface, scene))
         {

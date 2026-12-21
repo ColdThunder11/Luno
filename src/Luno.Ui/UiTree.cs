@@ -291,6 +291,17 @@ public sealed class UiTree : IDisposable
         SyncTextInputState();
     }
 
+    /// <summary>Computes the minimum content size (in DIPs) required to display all non-ellipsizable and fixed flow controls without truncation or overlap.</summary>
+    public (float Width, float Height) ComputeMinContentSize(out bool hasNoEllipsis)
+    {
+        Theme t = Theme.Peek();
+        InheritedText rootText = InheritedText.Default with { Color = t.Text };
+        return _layout.ComputeMinContentSize(Root, rootText, out hasNoEllipsis);
+    }
+
+    /// <summary>Computes the minimum content size (in DIPs) required by the current tree.</summary>
+    public (float Width, float Height) ComputeMinContentSize() => ComputeMinContentSize(out _);
+
     /// <summary>Advances active animations and due timers to current clock time.</summary>
     public bool Tick() => Clock.Tick();
 

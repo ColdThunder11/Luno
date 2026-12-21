@@ -125,7 +125,7 @@ frameVer.Set(liveImg.Version());
   - `DataGrid<T, TKey>`：固定表头、拖拽列宽、拖动表头重排、点击/Shift 多列排序与 `SelectionModel<TKey>` 多选。
   - `TreeView<T, TKey>`：按展开状态懒加载子节点，异步场景可配合 `AsyncChildren<T>`。
 - **导航**：
-  - `Tabs(Signal<int> activeIndex, params string[] labels)`：轻量胶囊分段标签栏。
+  - `Tabs(Signal<int> activeIndex, params string[] labels)`：分段标签栏；宽度不足时自动切换为带省略号与左右按钮（`‹ …` / `… ›`）的横向滚动交互（支持滚轮与激活项自动滚入视野），标注 `.NoEllipsis()` 时改为保持全宽并约束窗口最小宽度。
   - `TabView<T, TKey>`：可关闭、可重排的完整标签页控件。
   - `Breadcrumb<T, TKey>`：层级面包屑路径导航。
 
@@ -142,6 +142,7 @@ frameVer.Set(liveImg.Version());
 - **常用样式与交互修饰**：
   - `.PassThroughPointer()`：让装饰性覆层穿透指针与拖放命中测试。
   - `.WordWrap(bool)` / `.NoWrap(bool)` / `.MaxLines(int, ellipsis)`：精细控制换行与省略。
+  - `.NoEllipsis()` / `WindowBuilder.AutoMinSize(bool)`：禁止指定控件（如按钮、标签栏）被压缩省略，并自动计算最小内容尺寸同步到原生窗口 `IWindow.MinSize`，防止用户把窗体拖得过小导致控件重叠。
   - `LunoApp.Create().BackgroundResident(tray => ...)`：显式启用托盘后台常驻（默认最后窗口关闭即退出）。
 
 ---

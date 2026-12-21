@@ -148,6 +148,28 @@ internal sealed unsafe class MacOSWindow : IWindow
         }
     }
 
+    public DipSize MinSize
+    {
+        get => _options.MinSize;
+        set
+        {
+            double w = Math.Max(0, value.Width);
+            double h = Math.Max(0, value.Height);
+            if (Math.Abs(w - _options.MinSize.Width) < 0.5 && Math.Abs(h - _options.MinSize.Height) < 0.5) return;
+            _options.MinSize = new DipSize(w, h);
+            if (_closed) return;
+            ObjC.SendVoid(_nsWindow, ObjC.Sel("setContentMinSize:"), new CGSize(w, h));
+            if (IsMinimized || IsMaximized) return;
+            DipSize cur = ContentSize;
+            double nextW = w > 0 ? Math.Max(cur.Width, w) : cur.Width;
+            double nextH = h > 0 ? Math.Max(cur.Height, h) : cur.Height;
+            if (nextW > cur.Width + 0.5 || nextH > cur.Height + 0.5)
+            {
+                ContentSize = new DipSize(nextW, nextH);
+            }
+        }
+    }
+
     public void Show()
     {
         if (_closed) return;

@@ -115,6 +115,8 @@ public static class ElementExtensions
     public static Element Strikethrough(this Element el, IReader<bool> value) => el.Strikethrough(value.Get);
     public static Element NoWrap(this Element el, Func<bool> value) => el.BindStyle(e => e.NoWrap(value()));
     public static Element NoWrap(this Element el, IReader<bool> value) => el.NoWrap(value.Get);
+    public static Element NoEllipsis(this Element el, Func<bool> value) => el.BindStyle(e => e.NoEllipsis(value()));
+    public static Element NoEllipsis(this Element el, IReader<bool> value) => el.NoEllipsis(value.Get);
     public static Element Italic(this Element el, Func<bool> value) => el.BindStyle(e => e.Italic(value()));
     public static Element Italic(this Element el, IReader<bool> value) => el.Italic(value.Get);
     public static Element Wrap(this Element el, Func<bool> value) => el.BindStyle(e => e.Wrap(value()));
