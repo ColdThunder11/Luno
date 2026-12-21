@@ -480,14 +480,21 @@ internal sealed unsafe class Surface : ISurface
                     // A WM_PAINT within one, as of a modal loop, paints with a PAINTSTRUCT of its own.
                     PAINTSTRUCT paint = default;
                     bool nested = _painting;
+                    nint prevPaintDC = _paintDC;
                     _painting = true;
                     _paintDC = Win32.BeginPaint(Hwnd, &paint);
-                    // Frames that follow each other as the content asks for
-                    // them may wait until the display's next refresh (Paced).
-                    Send(SurfaceEventKind.Frame, paced: !_now);
-                    _paintDC = 0;
-                    Win32.EndPaint(Hwnd, &paint);
-                    _painting = nested;
+                    try
+                    {
+                        // Frames that follow each other as the content asks for
+                        // them may wait until the display's next refresh (Paced).
+                        Send(SurfaceEventKind.Frame, paced: !_now);
+                    }
+                    finally
+                    {
+                        _paintDC = prevPaintDC;
+                        Win32.EndPaint(Hwnd, &paint);
+                        _painting = nested;
+                    }
                     if (_cloaked && _drawn)
                     {
                         Reveal();

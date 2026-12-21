@@ -17,9 +17,9 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
     private const int RingSize = 2;
 
     private readonly SharedDevice _device;
-    private readonly DeviceAllocator _allocator;
-    private readonly VulkanSwapchain _swapchain;
-    private readonly VulkanScenePass _pass;
+    private readonly DeviceAllocator? _allocator;
+    private readonly VulkanSwapchain? _swapchain;
+    private readonly VulkanScenePass? _pass;
     private readonly Differ _differ = new();
     private readonly FrameSlot[] _slots = new FrameSlot[RingSize];
     private int _slotIndex;
@@ -28,15 +28,15 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
 
     public string Name => $"Vulkan ({_device.Name})";
     public string DeviceName => _device.Name;
-    public int Width => _swapchain.Width;
-    public int Height => _swapchain.Height;
+    public int Width => _swapchain?.Width ?? 0;
+    public int Height => _swapchain?.Height ?? 0;
 
     private VulkanSurfaceRenderer(SharedDevice device, SurfaceNative native)
     {
         _device = device;
-        _allocator = new DeviceAllocator(device);
         try
         {
+            _allocator = new DeviceAllocator(device);
             _swapchain = new VulkanSwapchain(device, _allocator, native);
             _pass = new VulkanScenePass(device, _allocator);
             for (int i = 0; i < RingSize; i++)
@@ -62,21 +62,13 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
             throw new VkException("vulkan: surface has no window Vulkan presents to");
         }
         SharedDevice device = Devices.Acquire(allowSoftware);
-        try
-        {
-            return new VulkanSurfaceRenderer(device, native);
-        }
-        catch
-        {
-            Devices.Release(device);
-            throw;
-        }
+        return new VulkanSurfaceRenderer(device, native);
     }
 
     /// <summary>Marks the swapchain as needing resize/recreation on the next frame.</summary>
     public void InvalidateSize()
     {
-        _swapchain.NeedsRecreate = true;
+        if (_swapchain is not null) _swapchain.NeedsRecreate = true;
         _differ.Invalidate();
     }
 
@@ -110,7 +102,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         bool diffComputed = false;
         List<IntRect>? diffRects = null;
         bool diffOk = false;
-        if (_swapchain.BackingValid && !_swapchain.NeedsRecreate && _swapchain.Width == width && _swapchain.Height == height)
+        if (_swapchain!.BackingValid && !_swapchain.NeedsRecreate && _swapchain.Width == width && _swapchain.Height == height)
         {
             (diffRects, diffOk) = _differ.Diff(scene);
             diffComputed = true;
@@ -145,10 +137,9 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
             }
         }
 
-        Loader.Check("vkResetFences", _device.Functions.ResetFences(_device.Handle, 1, &fence));
         Loader.Check("vkResetCommandPool", _device.Functions.ResetCommandPool(_device.Handle, slot.CommandPool, 0));
         Loader.Check("vkResetDescriptorPool", _device.Functions.ResetDescriptorPool(_device.Handle, slot.DescriptorPool, 0));
-        slot.ResetForFrame(_allocator);
+        slot.ResetForFrame(_allocator!);
 
         var beginInfo = new CommandBufferBeginInfo
         {
@@ -183,13 +174,15 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
             }
         }
 
-        _pass.RecordScene(slot, _swapchain.Backing, scene, damageSpan);
+        _pass!.RecordScene(slot, _swapchain.Backing, scene, damageSpan);
         _differ.Remember(scene);
         _swapchain.BackingValid = true;
         _swapchain.RecordCopyBackingToSwapchain(slot.CommandBuffer, imageIndex);
 
         Loader.Check("vkEndCommandBuffer", _device.Functions.EndCommandBuffer(slot.CommandBuffer));
 
+        // Reset fence immediately before Submit so any exception during recording cannot leave the fence permanently unsignaled.
+        Loader.Check("vkResetFences", _device.Functions.ResetFences(_device.Handle, 1, &fence));
         _device.Submit(slot.CommandBuffer, slot.Fence, slot.ImageAvailable, renderFinished);
         _swapchain.Present(imageIndex, renderFinished);
 
@@ -211,13 +204,13 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         {
             if (_slots[i] is { } slot)
             {
-                slot.Dispose(_device, _allocator);
+                slot.Dispose(_device, _allocator!);
                 _slots[i] = null!;
             }
         }
         _pass?.Dispose();
         _swapchain?.Dispose();
-        _allocator.Dispose();
+        _allocator?.Dispose();
         if (_deviceLost) Devices.DiscardLost(_device);
         else Devices.Keep(_device);
     }

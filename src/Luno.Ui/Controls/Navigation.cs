@@ -90,6 +90,8 @@ public static partial class Views
 
         float origin = 0f, start = 0f;
         var paneA = Box(first).Overflow(Overflow.Hidden).NoShrink();
+        if (row) paneA.MinContentWidthOverride = minFirst;
+        else paneA.MinContentHeightOverride = minFirst;
         var paneB = Box(second).Overflow(Overflow.Hidden).Grow().MinWidth(0f).MinHeight(0f);
         paneA.BindStyle(el =>
         {

@@ -41,12 +41,14 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 
     internal int MeasureCacheHits { get; private set; }
     internal int ArrangeCacheHits { get; private set; }
+    internal ulong LayoutVersion { get; private set; }
     internal void ResetStats() { MeasureCacheHits = 0; ArrangeCacheHits = 0; }
 
     public void Layout(Element root, float viewportWidth, float viewportHeight, InheritedText rootText)
     {
         Measure(root, viewportWidth, viewportHeight, rootText);
         Arrange(root, new Rect(0f, 0f, viewportWidth, viewportHeight), rootText);
+        LayoutVersion++;
     }
 
     public (float Width, float Height) Measure(Element el, float availW, float availH, InheritedText inherited)
@@ -294,7 +296,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 
         if (!SameRect(el.LayoutRect, bounds))
         {
-            el.Dirty |= DirtyFlags.Paint;
+            el.MarkPaintDirtyFromLayout();
         }
         el.LayoutRect = bounds;
         el.Dirty &= ~(DirtyFlags.Layout | DirtyFlags.SubtreeLayout);
@@ -337,7 +339,10 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             resize(arrangeW, innerH);
             // Virtualized children can mount after measurement on the first frame or resize.
             if ((el.Dirty & (DirtyFlags.Layout | DirtyFlags.SubtreeLayout)) != 0)
+            {
                 foreach (var child in el.Children) Measure(child, arrangeW, innerH, textProps);
+                el.Dirty &= ~(DirtyFlags.Layout | DirtyFlags.SubtreeLayout);
+            }
         }
         int count = el.Children.Count;
         if (count == 0) return;
@@ -361,7 +366,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             {
                 if (!SameRect(ch.LayoutRect, default))
                 {
-                    ch.Dirty |= DirtyFlags.Paint;
+                    ch.MarkPaintDirtyFromLayout();
                 }
                 ch.LayoutRect = default;
             }
@@ -473,17 +478,42 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         float freeSpace = isScroll ? 0f : mainAvail - usedMain;
         if (freeSpace > 0f && totalGrow > 0f)
         {
-            for (int vi = 0; vi < visCount; vi++)
+            Span<bool> frozen = visCount <= 64 ? stackalloc bool[visCount] : new bool[visCount];
+            float remaining = freeSpace;
+            for (int pass = 0; pass < visCount && remaining > 0.01f; pass++)
             {
-                Element child = el.Children[visIdx[vi]];
-                float grow = child.Style.FlexGrow ?? 0f;
-                if (grow > 0f)
+                float activeGrow = 0f;
+                for (int vi = 0; vi < visCount; vi++)
                 {
-                    float next = mainSizes[vi] + freeSpace * (grow / totalGrow);
-                    mainSizes[vi] = isRow
-                        ? ClampBounds(next, child.Style.MinWidth, child.Style.MaxWidth)
-                        : ClampBounds(next, child.Style.MinHeight, child.Style.MaxHeight);
+                    if (frozen[vi]) continue;
+                    float g = el.Children[visIdx[vi]].Style.FlexGrow ?? 0f;
+                    if (g > 0f) activeGrow += g;
+                    else frozen[vi] = true;
                 }
+                if (activeGrow <= 0f) break;
+
+                bool anyClamped = false;
+                float distributed = 0f;
+                for (int vi = 0; vi < visCount; vi++)
+                {
+                    if (frozen[vi]) continue;
+                    Element child = el.Children[visIdx[vi]];
+                    float grow = child.Style.FlexGrow ?? 0f;
+                    float share = remaining * (grow / activeGrow);
+                    float unclamped = mainSizes[vi] + share;
+                    float clamped = isRow
+                        ? ClampBounds(unclamped, child.Style.MinWidth, child.Style.MaxWidth)
+                        : ClampBounds(unclamped, child.Style.MinHeight, child.Style.MaxHeight);
+                    distributed += clamped - mainSizes[vi];
+                    mainSizes[vi] = clamped;
+                    if (MathF.Abs(clamped - unclamped) > 0.01f)
+                    {
+                        frozen[vi] = true;
+                        anyClamped = true;
+                    }
+                }
+                remaining = MathF.Max(0f, remaining - distributed);
+                if (!anyClamped) break;
             }
             usedMain = totalGap;
             for (int vi = 0; vi < visCount; vi++)
@@ -495,19 +525,45 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         }
         else if (freeSpace < 0f && totalShrinkWeight > 0f)
         {
+            Span<bool> frozen = visCount <= 64 ? stackalloc bool[visCount] : new bool[visCount];
             float deficit = -freeSpace;
-            for (int vi = 0; vi < visCount; vi++)
+            for (int pass = 0; pass < visCount && deficit > 0.01f; pass++)
             {
-                Element child = el.Children[visIdx[vi]];
-                float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
-                if (shrink > 0f)
+                float activeWeight = 0f;
+                for (int vi = 0; vi < visCount; vi++)
                 {
-                    float w = shrink * MathF.Max(mainSizes[vi], 1f);
-                    float next = MathF.Max(0f, mainSizes[vi] - deficit * (w / totalShrinkWeight));
-                    mainSizes[vi] = isRow
-                        ? ClampBounds(next, child.Style.MinWidth, child.Style.MaxWidth)
-                        : ClampBounds(next, child.Style.MinHeight, child.Style.MaxHeight);
+                    if (frozen[vi]) continue;
+                    Element child = el.Children[visIdx[vi]];
+                    float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
+                    if (shrink > 0f && mainSizes[vi] > 0f) activeWeight += shrink * MathF.Max(mainSizes[vi], 1f);
+                    else frozen[vi] = true;
                 }
+                if (activeWeight <= 0f) break;
+
+                bool anyClamped = false;
+                float reclaimed = 0f;
+                for (int vi = 0; vi < visCount; vi++)
+                {
+                    if (frozen[vi]) continue;
+                    Element child = el.Children[visIdx[vi]];
+                    float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
+                    float w = shrink * MathF.Max(mainSizes[vi], 1f);
+                    float unclamped = mainSizes[vi] - deficit * (w / activeWeight);
+                    float nonNeg = MathF.Max(0f, unclamped);
+                    float clamped = isRow
+                        ? ClampBounds(nonNeg, child.Style.MinWidth, child.Style.MaxWidth)
+                        : ClampBounds(nonNeg, child.Style.MinHeight, child.Style.MaxHeight);
+                    float delta = mainSizes[vi] - clamped;
+                    if (delta > 0f) reclaimed += delta;
+                    mainSizes[vi] = clamped;
+                    if (MathF.Abs(clamped - unclamped) > 0.01f || clamped <= 0f)
+                    {
+                        frozen[vi] = true;
+                        anyClamped = true;
+                    }
+                }
+                deficit = MathF.Max(0f, deficit - reclaimed);
+                if (!anyClamped || reclaimed <= 0.01f) break;
             }
             freeSpace = 0f;
         }
@@ -625,7 +681,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         bool noEllipsis = style.NoEllipsis ?? false;
         bool ellipsis = !noEllipsis && (style.Ellipsis ?? false);
         bool noWrap = noEllipsis || (style.NoWrap ?? false);
-        float wrapW = (noWrap && !ellipsis) || availW >= Unbounded * 0.5f ? 0f : MathF.Max(0f, availW);
+        float wrapW = (noWrap && !ellipsis) || availW >= Unbounded * 0.5f ? 0f : MathF.Max(1f, availW);
 
         if (el.CachedTextLayout is not null
             && el.CachedTextString == el.TextContent
@@ -841,11 +897,21 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         {
             if (lockContent || (s.FlexShrink ?? 1f) == 0f)
             {
-                // Measure intrinsic single-line/natural text size without ellipsis truncation.
+                // Measure intrinsic single-line/natural text size without ellipsis truncation (cached per text/style).
                 TextStyle ts = textProps.ToTextStyle();
-                TextLayout tl = textSystem.Layout(el.TextContent, in ts, 0f, s.TextAlign ?? TextAlign.Start, maxLines: 0, ellipsis: false);
-                contentW = tl.Width;
-                contentH = tl.Height;
+                if (el.CachedIntrinsicTextString == el.TextContent && el.CachedIntrinsicTextStyle == ts)
+                {
+                    (contentW, contentH) = el.CachedIntrinsicTextSize;
+                }
+                else
+                {
+                    TextLayout tl = textSystem.Layout(el.TextContent, in ts, 0f, s.TextAlign ?? TextAlign.Start, maxLines: 0, ellipsis: false);
+                    contentW = SafeNonNeg(tl.Width);
+                    contentH = SafeNonNeg(tl.Height);
+                    el.CachedIntrinsicTextString = el.TextContent;
+                    el.CachedIntrinsicTextStyle = ts;
+                    el.CachedIntrinsicTextSize = (contentW, contentH);
+                }
             }
         }
         else if (el.Kind == ElementKind.Box && el.Children.Count > 0)
@@ -892,7 +958,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 }
                 if (col > 0) { contentH += rowH; rows++; }
                 if (rows > 1) contentH += gap * (rows - 1);
-                contentW = maxCellW * el.GridColumns + gap * Math.Max(0, el.GridColumns - 1);
+                contentW = rows > 0 ? maxCellW * el.GridColumns + gap * Math.Max(0, el.GridColumns - 1) : 0f;
             }
             else
             {
@@ -941,18 +1007,24 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             }
         }
 
-        float minW = contentW + chromeW;
-        float minH = contentH + chromeH;
+        float minW = SafeNonNeg(contentW + chromeW);
+        float minH = SafeNonNeg(contentH + chromeH);
 
-        if (s.Width is { } fixW) minW = MathF.Max(minW, fixW);
-        if (s.Height is { } fixH) minH = MathF.Max(minH, fixH);
-        if (s.MinWidth is { } mw) minW = MathF.Max(minW, mw);
-        if (s.MinHeight is { } mh) minH = MathF.Max(minH, mh);
-        if (!lockContent && s.MaxWidth is { } maxW) minW = MathF.Min(minW, maxW);
-        if (!lockContent && s.MaxHeight is { } maxH) minH = MathF.Min(minH, maxH);
+        if (el.MinContentWidthOverride is { } ovW && float.IsFinite(ovW)) minW = MathF.Max(minW, MathF.Max(0f, ovW));
+        else if (s.Width is { } fixW && float.IsFinite(fixW)) minW = MathF.Max(minW, MathF.Max(0f, fixW));
+
+        if (el.MinContentHeightOverride is { } ovH && float.IsFinite(ovH)) minH = MathF.Max(minH, MathF.Max(0f, ovH));
+        else if (s.Height is { } fixH && float.IsFinite(fixH)) minH = MathF.Max(minH, MathF.Max(0f, fixH));
+
+        if (s.MinWidth is { } mw && float.IsFinite(mw)) minW = MathF.Max(minW, MathF.Max(0f, mw));
+        if (s.MinHeight is { } mh && float.IsFinite(mh)) minH = MathF.Max(minH, MathF.Max(0f, mh));
+        if (!lockContent && s.MaxWidth is { } maxW && float.IsFinite(maxW)) minW = MathF.Min(minW, MathF.Max(0f, maxW));
+        if (!lockContent && s.MaxHeight is { } maxH && float.IsFinite(maxH)) minH = MathF.Min(minH, MathF.Max(0f, maxH));
 
         return (minW, minH);
     }
+
+    private static float SafeNonNeg(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
 
     private static float ClampUpper(float value, float? max) =>
         max.HasValue ? MathF.Min(value, max.Value) : value;

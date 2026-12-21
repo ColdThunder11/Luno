@@ -37,6 +37,7 @@ internal static class PixelParityTests
         VerifyParity(gpu, cpu, "images & mask/color glyphs", BuildImagesAndGlyphsScene());
         VerifyParity(gpu, cpu, "nested clips, transforms & hole", BuildClipsAndTransformsScene());
         VerifyParity(gpu, cpu, "frosted glass backdrop blur", BuildBackdropBlurScene());
+        VerifyImageResizeParity(gpu, cpu);
         VerifyIncrementalDirtyRectParity(gpu, cpu);
         if (OperatingSystem.IsWindows())
         {
@@ -514,6 +515,42 @@ internal static class PixelParityTests
         Console.WriteLine($"  parity [backdrop-blur behind+far multi-rect x{bdDmgC.Count}]: gpuMaxDiff={gpuBdCMax}/255, cpuMaxDiff={cpuBdCMax}/255");
         Assert.Equal(0, gpuBdCMax, "Vulkan backdrop behind+far partial == full ");
         Assert.Equal(0, cpuBdCMax, "CPU backdrop behind+far partial == full ");
+    }
+
+    private static void VerifyImageResizeParity(VulkanOffscreenRenderer gpu, RasterRenderer cpu)
+    {
+        byte[] px1 = new byte[32 * 32 * 4];
+        for (int i = 0; i < px1.Length; i += 4)
+        {
+            px1[i] = 220; px1[i + 1] = 60; px1[i + 2] = 80; px1[i + 3] = 255;
+        }
+        Image img = Scene.Scene.NewImageRGBA(32, 32, px1);
+
+        Scene.Scene MakeScene()
+        {
+            var s = new Scene.Scene { Width = 160, Height = 120, Clear = new Color(20, 24, 34, 255) };
+            s.Ops.Add(new Op { Kind = OpKind.Image, Rect = new Rect(16, 16, 128, 88), Image = img, Opacity = 1f });
+            return s;
+        }
+
+        VerifyParity(gpu, cpu, "image before Resize", MakeScene());
+
+        // Resize the SAME Image identity in-place: Vulkan must recreate & bind the NEW VkImageView in the same frame.
+        img.Resize(64, 48);
+        byte[] px2 = img.Pixels()!;
+        for (int y = 0; y < 48; y++)
+        {
+            for (int x = 0; x < 64; x++)
+            {
+                int o = (y * 64 + x) * 4;
+                px2[o] = (byte)(40 + x * 3);
+                px2[o + 1] = (byte)(180 - y * 2);
+                px2[o + 2] = 220;
+                px2[o + 3] = 255;
+            }
+        }
+        img.Changed();
+        VerifyParity(gpu, cpu, "image after in-place Resize", MakeScene());
     }
 
     private static int MaxDiff(byte[] a, byte[] b)

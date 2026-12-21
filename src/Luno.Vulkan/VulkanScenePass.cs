@@ -85,8 +85,14 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
     private readonly Dictionary<ulong, CachedTexture> _textures = [];
     private readonly List<Image> _pendingUploads = [];
+    private readonly HashSet<ulong> _pendingUploadIds = [];
+    private readonly Dictionary<nint, nint> _frameSet2Cache = [];
+    private readonly List<ulong> _evictScratch = [];
     private readonly Dictionary<(uint Format, bool Hole, bool Dual), nint> _pipelines = [];
     private readonly Dictionary<(uint Format, bool IsBlur), nint> _passPipelines = [];
+
+    private ulong _frameCounter;
+    private FrameSlot? _activeSlot;
 
     private CachedAtlas _maskAtlas;
     private CachedAtlas _colorAtlas;
@@ -168,11 +174,11 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
         sizes[0] = new DescriptorPoolSize { DescriptorType = Vk.DescriptorType.StorageBuffer, Count = 64 };
-        sizes[1] = new DescriptorPoolSize { DescriptorType = Vk.DescriptorType.CombinedImageSampler, Count = 512 };
+        sizes[1] = new DescriptorPoolSize { DescriptorType = Vk.DescriptorType.CombinedImageSampler, Count = 2048 };
         var dpInfo = new DescriptorPoolCreateInfo
         {
             SType = Vk.StructureType.DescriptorPoolCreateInfo,
-            MaxSets = 256,
+            MaxSets = 1024,
             SizeCount = 2,
             Sizes = sizes,
         };
@@ -227,8 +233,20 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
         ReadOnlySpan<IntRect> effectiveDamage = partialDamage ? normRects[..effectiveCount] : default;
 
+        _frameCounter++;
+        _activeSlot = slot;
         _pendingUploads.Clear();
-        Scene.Scene active = _builder.Build(scene, ResolveImage, effectiveDamage);
+        _pendingUploadIds.Clear();
+        _frameSet2Cache.Clear();
+        Scene.Scene active;
+        try
+        {
+            active = _builder.Build(scene, ResolveImage, effectiveDamage);
+        }
+        finally
+        {
+            _activeSlot = null;
+        }
 
         // Upload dirty atlases and image textures before entering the render pass.
         UploadAtlasIfNeeded(slot, active.MaskAtlas, Vk.Format.R8Unorm, bpp: 1, ref _maskAtlas);
@@ -238,6 +256,8 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             UploadImageTexture(slot, img);
         }
         _pendingUploads.Clear();
+        _pendingUploadIds.Clear();
+        EvictStaleTextures(slot, partialDamage);
 
         ReadOnlySpan<GpuInstance> instances = CollectionsMarshal.AsSpan(_builder.Instances);
         ReadOnlySpan<Vector4> stops = CollectionsMarshal.AsSpan(_builder.Stops);
@@ -349,10 +369,11 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                     }
                     set2 = defaultSet2;
                 }
-                else
+                else if (!_frameSet2Cache.TryGetValue(imageView, out set2))
                 {
                     set2 = AllocateDescriptorSet(slot.DescriptorPool, _set2Layout);
                     WriteSet2(set2, imageView);
+                    _frameSet2Cache[imageView] = set2;
                 }
 
                 _device.Functions.CmdBindDescriptorSets(slot.CommandBuffer, Vk.PipelineBindPointGraphics, _pipelineLayout, 2, 1, &set2, 0, null);
@@ -529,9 +550,32 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         }
         if (_textures.TryGetValue(id, out CachedTexture? cached))
         {
-            if (cached.Version != img.Version() || cached.Image.Width != img.W || cached.Image.Height != img.H)
+            cached.LastUsedFrame = _frameCounter;
+            cached.Transient = img.Transient;
+            if (cached.Image.Width != img.W || cached.Image.Height != img.H)
             {
-                _pendingUploads.Add(img);
+                byte[]? resizedPix = img.Pixels();
+                if (resizedPix is null || resizedPix.Length < img.W * img.H * 4)
+                {
+                    return 0;
+                }
+                // Recreate GPU image immediately so batches built in this frame bind the NEW VkImageView
+                // rather than the old one queued for deferred destruction.
+                if (_activeSlot is not null) _activeSlot.DeferDestroy(cached.Image);
+                else _allocator.DestroyImage(cached.Image);
+                cached.Image = _allocator.CreateImage(img.W, img.H, Vk.Format.R8G8B8A8Unorm, Vk.ImageUsage.Sampled | Vk.ImageUsage.TransferDst);
+                cached.Version = ulong.MaxValue;
+                if (_pendingUploadIds.Add(id))
+                {
+                    _pendingUploads.Add(img);
+                }
+            }
+            else if (cached.Version != img.Version())
+            {
+                if (_pendingUploadIds.Add(id))
+                {
+                    _pendingUploads.Add(img);
+                }
             }
             return cached.Image.View;
         }
@@ -541,10 +585,37 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             return 0;
         }
         GpuImage gpuImg = _allocator.CreateImage(img.W, img.H, Vk.Format.R8G8B8A8Unorm, Vk.ImageUsage.Sampled | Vk.ImageUsage.TransferDst);
-        var entry = new CachedTexture(gpuImg, ulong.MaxValue);
+        var entry = new CachedTexture(gpuImg, ulong.MaxValue, _frameCounter, img.Transient);
         _textures[id] = entry;
-        _pendingUploads.Add(img);
+        if (_pendingUploadIds.Add(id))
+        {
+            _pendingUploads.Add(img);
+        }
         return gpuImg.View;
+    }
+
+    private void EvictStaleTextures(FrameSlot slot, bool partialDamage)
+    {
+        if (_textures.Count == 0) return;
+        _evictScratch.Clear();
+        foreach (KeyValuePair<ulong, CachedTexture> kv in _textures)
+        {
+            CachedTexture tex = kv.Value;
+            ulong age = _frameCounter - tex.LastUsedFrame;
+            if (tex.Transient ? age > 4 : (!partialDamage && age > 300))
+            {
+                _evictScratch.Add(kv.Key);
+            }
+        }
+        for (int i = 0; i < _evictScratch.Count; i++)
+        {
+            ulong key = _evictScratch[i];
+            if (_textures.Remove(key, out CachedTexture? old))
+            {
+                slot.DeferDestroy(old.Image);
+            }
+        }
+        _evictScratch.Clear();
     }
 
     private void UploadImageTexture(FrameSlot slot, Image img)
@@ -1042,10 +1113,12 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         _allocator.DestroyImage(_emptyImage);
     }
 
-    private sealed class CachedTexture(GpuImage image, ulong version)
+    private sealed class CachedTexture(GpuImage image, ulong version, ulong lastUsedFrame, bool transient)
     {
         public GpuImage Image = image;
         public ulong Version = version;
+        public ulong LastUsedFrame = lastUsedFrame;
+        public bool Transient = transient;
     }
 
     private struct CachedAtlas

@@ -51,7 +51,7 @@ public sealed class SceneBuilder
 
         var frameBounds = new Rect(0, 0, active.Width, active.Height);
         var frameScissor = new Scissor(0, 0, active.Width, active.Height);
-        _clipStack.Add(new ClipEntry(UnboundedClip, Vector4.Zero, frameBounds, frameScissor));
+        _clipStack.Add(new ClipEntry(UnboundedClip, Vector4.Zero, frameBounds, frameScissor, HasRoundedOrTransformed: false));
 
         if (!damageRects.IsEmpty && active.Width > 0 && active.Height > 0)
         {
@@ -131,7 +131,8 @@ public sealed class SceneBuilder
                 (int)MathF.Ceiling(bounds.Y + bounds.H)).Intersect(top.Scissor)
             : default;
 
-        _clipStack.Add(new ClipEntry(shape.Rect, radii, bounds, scissor));
+        bool hasRoundedOrTransformed = top.HasRoundedOrTransformed || radii != Vector4.Zero || shape.Transform.Set;
+        _clipStack.Add(new ClipEntry(shape.Rect, radii, bounds, scissor, hasRoundedOrTransformed));
     }
 
     private void AddFill(Scene.Scene scene, in Op op)
@@ -397,6 +398,14 @@ public sealed class SceneBuilder
 
         ClipEntry clip = _clipStack[^1];
         if (clip.Scissor.IsEmpty) return;
+        int ex0 = (int)MathF.Floor(op.Rect.X - 2f);
+        int ey0 = (int)MathF.Floor(op.Rect.Y - 2f);
+        int ex1 = (int)MathF.Ceiling(op.Rect.X + op.Rect.W + 2f);
+        int ey1 = (int)MathF.Ceiling(op.Rect.Y + op.Rect.H + 2f);
+        if (new Scissor(ex0, ey0, ex1, ey1).Intersect(clip.Scissor).IsEmpty)
+        {
+            return;
+        }
         if (_hasDamageFilter && !IntersectsInstanceDamage(op.Rect, pad: 2f, in op.Transform, clip.Scissor))
         {
             return;
@@ -494,13 +503,14 @@ public sealed class SceneBuilder
         inst.Clip = ToVec4(clip.Rect);
         inst.ClipRadii = clip.Radii;
 
-        // Skip shader clip calculation when an unclipped plain axis-aligned fill lies fully inside a square clip.
-        if (!transform.Set && inst.Params.X == 0f && clip.Radii == Vector4.Zero)
+        // Skip shader clip calculation only when an unclipped plain axis-aligned fill lies
+        // fully inside the intersected bounds of all square, non-transformed clips.
+        if (!transform.Set && inst.Params.X == 0f && !clip.HasRoundedOrTransformed)
         {
             const float room = 3f;
-            if (clip.Rect.X <= inst.Rect.X - room && clip.Rect.Y <= inst.Rect.Y - room &&
-                clip.Rect.X + clip.Rect.W >= inst.Rect.X + inst.Rect.Z + room &&
-                clip.Rect.Y + clip.Rect.H >= inst.Rect.Y + inst.Rect.W + room)
+            if (clip.Bounds.X <= inst.Rect.X - room && clip.Bounds.Y <= inst.Rect.Y - room &&
+                clip.Bounds.X + clip.Bounds.W >= inst.Rect.X + inst.Rect.Z + room &&
+                clip.Bounds.Y + clip.Bounds.H >= inst.Rect.Y + inst.Rect.W + room)
             {
                 inst.Transform1.W = 3f;
             }
@@ -623,5 +633,5 @@ public sealed class SceneBuilder
         return GpuInstance.ToStraight(fallback);
     }
 
-    private readonly record struct ClipEntry(Rect Rect, Vector4 Radii, Rect Bounds, Scissor Scissor);
+    private readonly record struct ClipEntry(Rect Rect, Vector4 Radii, Rect Bounds, Scissor Scissor, bool HasRoundedOrTransformed);
 }

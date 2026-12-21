@@ -531,7 +531,7 @@ public partial class Differ
                 return false;
             }
             List<IntRect>? rects = maskRects;
-            if (g.Colored)
+            if (g.Colored || g.Subpixel)
             {
                 rects = colorRects;
             }
@@ -850,7 +850,7 @@ public partial class Differ
         {
             Glyph g = glyphs[k];
             List<IntRect>? rects = maskRects;
-            if (g.Colored)
+            if (g.Colored || g.Subpixel)
             {
                 rects = colorRects;
             }

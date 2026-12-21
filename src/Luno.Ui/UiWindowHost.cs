@@ -29,6 +29,9 @@ public sealed class UiWindowHost : WindowHandler
     private Timer? _wakeTimer;
     private DipSize _baseMinSize;
     private DipSize _lastAppliedMinSize;
+    private ulong _lastMinSizeLayoutVersion = ulong.MaxValue;
+    private bool _minSizeSyncPending;
+    private bool? _autoMinSize;
     private string _rendererName = "uninitialized";
     private bool _rendererInitTried;
     private bool _closed;
@@ -42,7 +45,16 @@ public sealed class UiWindowHost : WindowHandler
     /// <see langword="null"/> (default) enforces automatically when any visible control uses <see cref="Element.NoEllipsis"/>;
     /// <see langword="true"/> always enforces content minimum size; <see langword="false"/> disables automatic enforcement.
     /// </summary>
-    public bool? AutoMinSize { get; set; }
+    public bool? AutoMinSize
+    {
+        get => _autoMinSize;
+        set
+        {
+            if (_autoMinSize == value) return;
+            _autoMinSize = value;
+            _lastMinSizeLayoutVersion = ulong.MaxValue;
+        }
+    }
 
     /// <summary>Optional handler invoked before closing the window; returning false vetoes destruction (e.g. hide to tray).</summary>
     public Func<bool>? ShouldCloseHandler { get; set; }
@@ -79,24 +91,56 @@ public sealed class UiWindowHost : WindowHandler
         Tree.AccessibilityInternal.WindowTitle = window.Title;
         window.Surface?.SetAccessibility(Tree.Accessibility);
         Tree.DragDrop.StartNative = paths => window.Surface?.BeginFileDrag(paths) == true;
-        SyncAutoMinSize();
+        SyncAutoMinSize(deferApply: false);
         Ready?.Invoke(window);
         window.Show();
         window.Surface?.RequestFrame();
     }
 
-    private void SyncAutoMinSize()
+    private void SyncAutoMinSize(bool deferApply)
     {
-        if (_window is not { } win || AutoMinSize == false) return;
-        (float minW, float minH) = Tree.ComputeMinContentSize(out bool hasNoEllipsis);
-        if (AutoMinSize != true && !hasNoEllipsis) return;
+        if (_window is not { } win || _closed || _autoMinSize == false) return;
+        ulong layoutVer = Tree.LayoutVersion;
+        if (layoutVer == _lastMinSizeLayoutVersion) return;
+        _lastMinSizeLayoutVersion = layoutVer;
 
-        double targetW = Math.Max(_baseMinSize.Width, Math.Ceiling(minW));
-        double targetH = Math.Max(_baseMinSize.Height, Math.Ceiling(minH));
+        (float minW, float minH) = Tree.ComputeMinContentSize(out bool hasNoEllipsis);
+        double targetW, targetH;
+        if (_autoMinSize != true && !hasNoEllipsis)
+        {
+            targetW = _baseMinSize.Width;
+            targetH = _baseMinSize.Height;
+        }
+        else
+        {
+            double cw = float.IsFinite(minW) && minW > 0f ? Math.Ceiling(minW) : 0.0;
+            double ch = float.IsFinite(minH) && minH > 0f ? Math.Ceiling(minH) : 0.0;
+            targetW = Math.Max(_baseMinSize.Width, cw);
+            targetH = Math.Max(_baseMinSize.Height, ch);
+        }
+
         if (Math.Abs(targetW - _lastAppliedMinSize.Width) >= 1.0 || Math.Abs(targetH - _lastAppliedMinSize.Height) >= 1.0)
         {
             _lastAppliedMinSize = new DipSize(targetW, targetH);
-            win.MinSize = _lastAppliedMinSize;
+            if (deferApply && _postToMain is not null)
+            {
+                if (!_minSizeSyncPending)
+                {
+                    _minSizeSyncPending = true;
+                    _postToMain(() =>
+                    {
+                        _minSizeSyncPending = false;
+                        if (!_closed && _window is { } w)
+                        {
+                            w.MinSize = _lastAppliedMinSize;
+                        }
+                    });
+                }
+            }
+            else
+            {
+                win.MinSize = _lastAppliedMinSize;
+            }
         }
     }
 
@@ -175,7 +219,6 @@ public sealed class UiWindowHost : WindowHandler
         Scene.Scene scene = _scenes[_sceneIndex];
         _sceneIndex ^= 1;
         Tree.Paint(scene, widthDip, heightDip, scale);
-        SyncAutoMinSize();
 
         if (RenderWithRecovery(surface, scene))
         {
@@ -183,6 +226,10 @@ public sealed class UiWindowHost : WindowHandler
             FramesDrawn++;
             FramePresented?.Invoke();
         }
+
+        // Apply after rendering (deferred out of WM_PAINT when a main-thread dispatcher is present)
+        // to avoid synchronous re-entrant WM_SIZE / WM_PAINT clobbering the frame we just painted.
+        SyncAutoMinSize(deferApply: true);
 
         // Demand-driven animation scheduling: 0 idle frames and 0 timer allocations when at rest!
         if (Tree.HasActiveAnimations)

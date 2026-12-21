@@ -73,6 +73,7 @@ public sealed class UiTree : IDisposable
 
     public TextSystem TextSystem => _textSystem;
     internal LayoutEngine LayoutEngine => _layout;
+    internal ulong LayoutVersion => _layout.LayoutVersion;
     internal UiPainter Painter => _painter;
 
     /// <summary>Raised when layout or paint state becomes dirty so a host can schedule a frame.</summary>

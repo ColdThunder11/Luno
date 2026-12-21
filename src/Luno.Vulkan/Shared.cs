@@ -495,6 +495,10 @@ internal static class Devices
             {
                 return;
             }
+            if (ReferenceEquals(_kept, device))
+            {
+                _kept = null;
+            }
             if (ReferenceEquals(_current, device))
             {
                 _current = null;

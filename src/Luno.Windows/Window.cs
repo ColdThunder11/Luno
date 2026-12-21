@@ -210,8 +210,8 @@ internal sealed unsafe class Window : IWindow
         var r = new RECT(0, 0, width, height);
         uint style = (uint)Win32.GetWindowLongPtrW(Hwnd, Style.Index);
         uint ex = (uint)Win32.GetWindowLongPtrW(Hwnd, Style.ExIndex);
-        // A window without a caption has no title bar, and keeps what it has: nothing to add.
-        if (Captionless && (style & Style.ThickFrame) == 0)
+        // A window without a caption returns 0 from WM_NCCALCSIZE, keeping its entire rectangle as client area.
+        if (Captionless)
         {
             return (width, height);
         }
@@ -373,7 +373,11 @@ internal sealed unsafe class Window : IWindow
         }
         set
         {
-            if (_showMaximized)
+            if (_showMaximized || Win32.IsZoomed(Hwnd) != 0)
+            {
+                return;
+            }
+            if (!double.IsFinite(value.Width) || !double.IsFinite(value.Height))
             {
                 return;
             }
@@ -388,8 +392,8 @@ internal sealed unsafe class Window : IWindow
         get => new(_minW, _minH);
         set
         {
-            double w = Math.Max(0, value.Width);
-            double h = Math.Max(0, value.Height);
+            double w = double.IsFinite(value.Width) ? Math.Max(0, value.Width) : 0;
+            double h = double.IsFinite(value.Height) ? Math.Max(0, value.Height) : 0;
             if (Math.Abs(w - _minW) < 0.5 && Math.Abs(h - _minH) < 0.5)
             {
                 return;
@@ -512,15 +516,19 @@ internal sealed unsafe class Window : IWindow
                     int dpi = Dpi.Of(Hwnd);
                     if (_minW > 0 || _minH > 0)
                     {
-                        info->MinTrackSize = new POINT { X = Dpi.ToPx((int)_minW, dpi), Y = Dpi.ToPx((int)_minH, dpi) };
+                        int cw = _minW > 0 && double.IsFinite(_minW) ? Dpi.ToPx((int)Math.Ceiling(_minW), dpi) : 0;
+                        int ch = _minH > 0 && double.IsFinite(_minH) ? Dpi.ToPx((int)Math.Ceiling(_minH), dpi) : 0;
+                        (int ow, int oh) = OuterSize(cw, ch);
+                        if (_minW > 0) info->MinTrackSize.X = ow;
+                        if (_minH > 0) info->MinTrackSize.Y = oh;
                     }
-                    if (_maxW > 0)
+                    if (_maxW > 0 || _maxH > 0)
                     {
-                        info->MaxTrackSize.X = Dpi.ToPx((int)_maxW, dpi);
-                    }
-                    if (_maxH > 0)
-                    {
-                        info->MaxTrackSize.Y = Dpi.ToPx((int)_maxH, dpi);
+                        int cw = _maxW > 0 && double.IsFinite(_maxW) ? Dpi.ToPx((int)Math.Ceiling(_maxW), dpi) : 0;
+                        int ch = _maxH > 0 && double.IsFinite(_maxH) ? Dpi.ToPx((int)Math.Ceiling(_maxH), dpi) : 0;
+                        (int ow, int oh) = OuterSize(cw, ch);
+                        if (_maxW > 0) info->MaxTrackSize.X = ow;
+                        if (_maxH > 0) info->MaxTrackSize.Y = oh;
                     }
                     result = 0;
                     return true;

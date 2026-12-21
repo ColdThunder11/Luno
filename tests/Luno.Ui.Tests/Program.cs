@@ -1576,6 +1576,88 @@ internal static class Program
             Assert.Near(200f, (float)fakeWin2.MinSize.Width, 0.5f, "AutoMinSize=false preserves explicit MinSize");
         });
 
+        Test.Run("SplitView does not ratchet MinSize on widen and NoEllipsis unmount resets window MinSize", () =>
+        {
+            using var splitTree = new UiTree(() =>
+                SplitView(
+                    Box(Label("Left Pane").NoEllipsis()).Padding(8f),
+                    Box(Label("Right Pane")).Padding(8f),
+                    Direction.Row,
+                    initialRatio: 0.5f,
+                    minFirst: 100f,
+                    minSecond: 100f).Grow());
+
+            splitTree.Layout(400f, 300f);
+            (float minW400, _) = splitTree.ComputeMinContentSize(out bool hasNoEllipsis1);
+            Assert.True(hasNoEllipsis1, "SplitView child NoEllipsis detected");
+
+            // Widen to 1400 DIPs (triggers SplitView Arranging -> paneA.Width(~700)):
+            // ComputeMinContentSize must NOT ratchet up to ~700!
+            splitTree.Layout(1400f, 700f);
+            splitTree.Layout(1400f, 700f);
+            (float minW1400, _) = splitTree.ComputeMinContentSize(out _);
+            Assert.True(minW1400 < 300f, $"SplitView widened minW ({minW1400}) must not ratchet to dynamic pane width");
+            Assert.Near(minW400, minW1400, 1f, "SplitView minW stays invariant across window widen");
+
+            // Switching away from a NoEllipsis branch resets window MinSize back to base MinSize
+            Signal<bool> showLocked = Reactive.Reactive.NewSignal(true);
+            var fakeWin = new MinSizeProbeWindow { MinSize = new DipSize(200, 150) };
+            var host = new UiWindowHost(
+                () => Column(
+                    Show(() => showLocked.Get(),
+                        () => Button("非常长的禁止省略操作按钮标题测试", () => { }).NoEllipsis(),
+                        () => Label("Normal"))
+                ).Padding(20f),
+                _ => new RasterSurfaceRenderer(fakeWin.Surface!));
+            host.Attach(fakeWin);
+            Assert.Greater(fakeWin.MinSize.Width, 240.0, $"locked branch expands MinSize ({fakeWin.MinSize.Width})");
+
+            showLocked.Set(false);
+            host.SurfaceEvent(new SurfaceEvent { Kind = SurfaceEventKind.Frame });
+            Assert.Near(200f, (float)fakeWin.MinSize.Width, 0.5f, "unmounting NoEllipsis branch resets MinSize to base");
+        });
+
+        Test.Run("Iterative flex-shrink/grow redistribution and zero-width text clamp", () =>
+        {
+            using var tree = new UiTree(() =>
+                Column(
+                    Row(
+                        Box().Width(200f).MinWidth(180f).FlexShrink(1f).Height(20f).WithTag("shrink-a"),
+                        Box().Width(200f).MinWidth(0f).FlexShrink(1f).Height(20f).WithTag("shrink-b")
+                    ).Width(300f),
+                    Row(
+                        Box().Width(50f).MaxWidth(100f).FlexGrow(1f).Height(20f).WithTag("grow-a"),
+                        Box().Width(50f).FlexGrow(1f).Height(20f).WithTag("grow-b")
+                    ).Width(300f),
+                    Row(
+                        Box().Width(200f).NoShrink().Height(20f),
+                        Label("Should not explode to unbounded width").MaxLines(1).FlexShrink(1f).MinWidth(0f).WithTag("squeezed-text")
+                    ).Width(200f)
+                ));
+
+            tree.Layout(400f, 200f);
+            Element shrinkA = tree.FindByTag("shrink-a")!;
+            Element shrinkB = tree.FindByTag("shrink-b")!;
+            Assert.Near(180f, shrinkA.LayoutRect.W, 0.5f, "shrink-a clamped at MinWidth=180");
+            Assert.Near(120f, shrinkB.LayoutRect.W, 0.5f, "shrink-b absorbs remaining deficit down to 120");
+
+            Element growA = tree.FindByTag("grow-a")!;
+            Element growB = tree.FindByTag("grow-b")!;
+            Assert.Near(100f, growA.LayoutRect.W, 0.5f, "grow-a clamped at MaxWidth=100");
+            Assert.Near(200f, growB.LayoutRect.W, 0.5f, "grow-b absorbs remaining free space up to 200");
+
+            Element squeezed = tree.FindByTag("squeezed-text")!;
+            Assert.Near(0f, squeezed.LayoutRect.W, 0.5f, "squeezed text allocated 0 width");
+            Assert.True(squeezed.CachedMaxWidth >= 1f, $"squeezed text must stay bounded (CachedMaxWidth={squeezed.CachedMaxWidth}), not 0 (unbounded)");
+
+            // NoEllipsis(false) cleanly restores previous shrink & ellipsis settings
+            squeezed.NoEllipsis(true);
+            Assert.True(squeezed.Style.NoEllipsis == true, "NoEllipsis(true) sets flag");
+            squeezed.NoEllipsis(false);
+            Assert.True(squeezed.Style.Ellipsis == true, "NoEllipsis(false) preserves prior Ellipsis style");
+            Assert.True(squeezed.Style.FlexShrink == 1f, "NoEllipsis(false) preserves prior FlexShrink style");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }

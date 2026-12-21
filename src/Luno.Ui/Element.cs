@@ -114,6 +114,15 @@ public sealed partial class Element
     internal Rect CachedArrangeRect;
     internal InheritedText CachedArrangeText;
 
+    // Intrinsic text size cache for ComputeMinContentSize (unwrapped, no ellipsis).
+    internal string? CachedIntrinsicTextString;
+    internal TextStyle CachedIntrinsicTextStyle;
+    internal (float Width, float Height) CachedIntrinsicTextSize;
+
+    // Optional minimum-content size override used by proportional containers (e.g. SplitView).
+    internal float? MinContentWidthOverride;
+    internal float? MinContentHeightOverride;
+
     // Subtree Scene.Kept paint cache (records this element's op range in the previous painted Scene).
     internal ulong PaintCacheFrame;
     internal int PaintCacheOpStart;
@@ -319,6 +328,7 @@ public sealed partial class Element
         CachedTextLayout = null;
         CachedTextString = null;
         CachedMaxWidth = -1f;
+        CachedIntrinsicTextString = null;
     }
 
     public void MarkLayoutDirty()
@@ -343,6 +353,12 @@ public sealed partial class Element
 
     public void MarkPaintDirty()
     {
+        MarkPaintDirtyFromLayout();
+        _tree?.NotifyDirty();
+    }
+
+    internal void MarkPaintDirtyFromLayout()
+    {
         Dirty |= DirtyFlags.Paint;
         Element? p = Parent;
         while (p is not null)
@@ -354,7 +370,6 @@ public sealed partial class Element
             p.Dirty |= DirtyFlags.SubtreePaint;
             p = p.Parent;
         }
-        _tree?.NotifyDirty();
     }
 
     internal void RunInScope(Action<Owner> setup)
@@ -402,11 +417,6 @@ public sealed partial class Element
     public Element NoEllipsis(bool prevent = true)
     {
         Style.NoEllipsis = prevent;
-        if (prevent)
-        {
-            Style.FlexShrink = 0f;
-            Style.Ellipsis = false;
-        }
         MarkLayoutDirty();
         return this;
     }
@@ -423,7 +433,15 @@ public sealed partial class Element
     }
     public Element ZIndex(int zIndex) { Style.ZIndex = zIndex; MarkPaintDirty(); return this; }
     public Element BackdropBlur(float radiusDip) { Style.BackdropBlur = radiusDip; MarkPaintDirty(); return this; }
-    public Element Overflow(Overflow overflow) { Style.Overflow = overflow; MarkPaintDirty(); return this; }
+    public Element Overflow(Overflow overflow)
+    {
+        if (Style.Overflow != overflow)
+        {
+            Style.Overflow = overflow;
+            MarkLayoutDirty();
+        }
+        return this;
+    }
     public Element Visible(bool visible) { if (Style.Visible != visible) { Style.Visible = visible; MarkLayoutDirty(); } return this; }
 
     public Element Background(Color color) { Style.Background = color; Style.Gradient = null; MarkPaintDirty(); return this; }
@@ -433,7 +451,15 @@ public sealed partial class Element
         MarkPaintDirty();
         return this;
     }
-    public Element Border(float width, Color color) { Style.BorderWidth = width; Style.BorderColor = color; MarkPaintDirty(); return this; }
+    public Element Border(float width, Color color)
+    {
+        bool widthChanged = Style.BorderWidth != width;
+        Style.BorderWidth = width;
+        Style.BorderColor = color;
+        if (widthChanged) MarkLayoutDirty();
+        else MarkPaintDirty();
+        return this;
+    }
     public Element Radius(float radius, bool continuous = true) { Style.Radius = CornerRadius.All(radius, continuous); MarkPaintDirty(); return this; }
     public Element Radius(CornerRadius radius) { Style.Radius = radius; MarkPaintDirty(); return this; }
     public Element Shadow(float offsetX, float offsetY, float blur, Color color, float spread = 0f, bool inset = false)
