@@ -72,7 +72,7 @@ LunoApp.Run("Luno Hello", () =>
 - `Build()` 在组件挂载时执行。常用属性可传常量、读取器或表达式，如 `.Width(160)`、`.Width(widthSignal)`（`Signal<float>`）或 `.Width(() => expanded.Value ? 320 : 160)`。在构建函数中把 `.Value` 直接传给静态参数只会读取一次。需要显式读取快照时可用 `.Peek()`。
 - `Modifier.Create().Padding(8, 12).Radius(10).Surface()` 可通过 `.Apply(modifier)` 在多个元素上复用。继续调用 `.Padding(16)` 只修改当前元素。可参考 [TodoPage](examples/Luno.Example/Views/TodoPage.cs)。
 - `Grid(3, a, b, c).Gap(8)` 按行排列等宽单元格，行高取最高子元素。`Stack(Image(cover).Cover(), Label("标题").Left(16).Bottom(16))` 按声明顺序叠放子元素。已指定尺寸的子元素保留自身尺寸。
-- `Provide(state, () => new SettingsPage())` 在子树构建期间提供上下文。组件通过 `Use<AppState>()` 读取最近的同类型值，事件回调应捕获已读取的值。窗口自动提供 `LunoApp.UseWindow()`。无参组件可用 `LunoApp.Create().SystemTheme().Window<HomePage>("应用").Run()`，系统主题在窗口创建时读取。
+- `Provide(state, () => new SettingsPage())` 在子树构建期间提供上下文。组件通过 `Use<AppState>()` 读取最近的同类型值，事件回调应捕获已读取的值。窗口自动提供 `LunoApp.UseWindow()`。无参组件可用 `LunoApp.Create().SystemTheme().Window<HomePage>("应用").Run()`，窗口会自动跟随系统浅色/深色主题变化。
 
 ### 列表更新
 

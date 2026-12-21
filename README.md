@@ -72,7 +72,7 @@ LunoApp.Run("Luno Hello", () =>
 - `Build()` executes once when a component mounts. Common properties accept constants, readers, or reactive lambdas—such as `.Width(160)`, `.Width(widthSignal)` (`Signal<float>`), or `.Width(() => expanded.Value ? 320 : 160)`. Reading `.Value` directly into a static parameter evaluates only once; use `.Peek()` for an intentional non-tracking snapshot.
 - `Modifier.Create().Padding(8, 12).Radius(10).Surface()` can be reused across elements via `.Apply(modifier)`, while subsequent chained calls like `.Padding(16)` affect only the current element. See [TodoPage](examples/Luno.Example/Views/TodoPage.cs).
 - `Grid(3, a, b, c).Gap(8)` arranges equal-width columns per row sized to the tallest child. `Stack(Image(cover).Cover(), Label("Title").Left(16).Bottom(16))` layers children in declaration order while preserving explicit child sizes.
-- `Provide(state, () => new SettingsPage())` supplies scoped context during subtree construction. Components retrieve the nearest matching value via `Use<AppState>()` (capture the resolved value for event callbacks). Windows automatically provide `LunoApp.UseWindow()`. Parameterless components can start with `LunoApp.Create().SystemTheme().Window<HomePage>("App").Run()`.
+- `Provide(state, () => new SettingsPage())` supplies scoped context during subtree construction. Components retrieve the nearest matching value via `Use<AppState>()` (capture the resolved value for event callbacks). Windows automatically provide `LunoApp.UseWindow()`. Parameterless components can start with `LunoApp.Create().SystemTheme().Window<HomePage>("App").Run()`, automatically following OS light/dark theme changes.
 
 ### List Updates
 

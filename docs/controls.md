@@ -100,7 +100,8 @@ return Column(
 | `Canvas(Action<Scene, Rect, float> draw)` | 轻量自定义矢量/图元画布，直接向 `Scene` 提交绘制操作。 |
 
 ```csharp
-var liveImg = new Luno.Scene.Image { W = 640, H = 360, Pix = new byte[640 * 360 * 4] };
+// 使用 Scene.NewImageRGBA 分配唯一纹理 ID，避免与默认 ID=0 冲突
+var liveImg = Luno.Scene.Scene.NewImageRGBA(640, 360, new byte[640 * 360 * 4]);
 var frameVer = State<ulong>(0);
 
 // 视图中绑定
