@@ -47,7 +47,7 @@ Linux（X11）后端就接在这层抽象上（见 M9）。
 `Luno.Vulkan` 和 `Luno.Windows` 互不引用；应用入口 `Luno` 按平台接入 `Luno.Windows` / `Luno.MacOS` / `Luno.Linux`
 （构建常量 `LUNO_WINDOWS` / `LUNO_MACOS` / `LUNO_LINUX`），平台实现因此可替换。
 
-移植时先用 .NET 标准库，没有替代的才自己写，细则见 [PORTING.md](PORTING.md)。
+实现时优先采用 .NET 标准库，基类库无直接替代的领域类型与平台绑定再自行实现。
 
 ## 关键设计
 

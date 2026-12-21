@@ -150,6 +150,5 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 - [测试与持续集成](docs/testing-ci.md)
 - [打包与各平台发布指南](docs/publishing.md)
 - [架构与实现记录](docs/PLAN.md)
-- [MyGo 算法移植说明](docs/PORTING.md)
 
 Luno 的响应式系统、显示列表和渲染器借鉴并移植了 [MyGo](https://github.com/egoist/mygo)（MIT）的部分算法。项目采用 [MIT 许可证](LICENSE)。
