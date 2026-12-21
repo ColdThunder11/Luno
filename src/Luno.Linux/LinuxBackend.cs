@@ -612,6 +612,8 @@ public sealed unsafe class LinuxBackend : IBackend, IDisposable
         _frames.Add(surface);
     }
 
+    internal bool IsRegistered(nint window) => _clients.ContainsKey(window);
+
     internal void Register(nint window, IXEventSink client) => _clients[window] = client;
 
     internal void Unregister(nint window) => _clients.Remove(window);

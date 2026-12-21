@@ -171,7 +171,7 @@ public static partial class Views
                     Opacity = 1f,
                     Rect = new Rect(r.X * scale, MathF.Round((r.Y + r.H - 1.5f) * scale), r.W * scale, thickness),
                 });
-            });
+            }, volatilePaint: false);
         }
 
         return el;

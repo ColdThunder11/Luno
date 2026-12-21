@@ -74,6 +74,7 @@ public sealed partial class Element
     internal TextAlign CachedTextAlign;
     internal int CachedMaxLines;
     internal bool CachedEllipsis;
+    internal bool CachedNoWrap;
     internal float CachedMaxWidth = -1f;
 
     public Element(ElementKind kind = ElementKind.Box)
@@ -154,6 +155,8 @@ public sealed partial class Element
 
     /// <summary>When true, pointer and drop hit-testing pass straight through this element and its subtree.</summary>
     public bool HitTestTransparent { get; set; }
+    /// <summary>When true, an element placed in OverlayRoot (e.g. toast/tooltip) does not block global shortcuts or trap Tab focus.</summary>
+    internal bool NonBlockingOverlay;
 
     public Element PassThroughPointer(bool transparent = true)
     {
@@ -761,9 +764,13 @@ public sealed partial class Element
         return this;
     }
 
-    public Element OnCustomPaint(Action<Scene.Scene, Element, float, float> handler)
+    public Element OnCustomPaint(Action<Scene.Scene, Element, float, float> handler) =>
+        OnCustomPaint(handler, volatilePaint: true);
+
+    public Element OnCustomPaint(Action<Scene.Scene, Element, float, float> handler, bool volatilePaint)
     {
         CustomPaintHandler = handler;
+        VolatileCustomPaint = volatilePaint;
         MarkPaintDirty();
         return this;
     }

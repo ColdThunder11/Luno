@@ -65,7 +65,7 @@ internal sealed class TextAreaController
           .OnTextInput(HandleTextInput)
           .OnTextComposition(HandleTextComposition)
           .OnFocusChanged(HandleFocusChanged)
-          .OnCustomPaint(Paint)
+          .OnCustomPaint(Paint, volatilePaint: false)
           .WithCaretRect(GetCaretRectDip);
 
         el.ScrollWheelHandler = (dx, dy) =>

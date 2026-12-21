@@ -354,13 +354,17 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
         }
         // Each client asking has a transfer of its own: a clipboard's manager
         // asks for whatever was copied, as the client pasting into does.
-        var outgoing = new Outgoing(request.Requestor, property, type, bytes);
+        bool registeredByUs = !_backend.IsRegistered(request.Requestor);
+        var outgoing = new Outgoing(request.Requestor, property, type, bytes, registeredByUs);
         _outgoing.Add(outgoing);
-        _backend.Register(request.Requestor, this);
-        // The client's window is watched for its taking of the pieces. Several
-        // clients may watch one window; the redirecting ones alone are one client's.
-        bool watched = !_backend.Trap(() => Xlib.XSelectInput(display, request.Requestor, EventMask.PropertyChange | EventMask.StructureNotify));
-        _backend.Trace($"  {bytes.Length} bytes go in pieces to {request.Requestor:x}: the window {(watched ? "is" : "is not")} watched");
+        if (registeredByUs)
+        {
+            _backend.Register(request.Requestor, this);
+            // The client's window is watched for its taking of the pieces. Several
+            // clients may watch one window; the redirecting ones alone are one client's.
+            bool watched = !_backend.Trap(() => Xlib.XSelectInput(display, request.Requestor, EventMask.PropertyChange | EventMask.StructureNotify));
+            _backend.Trace($"  {bytes.Length} bytes go in pieces to {request.Requestor:x}: the window {(watched ? "is" : "is not")} watched");
+        }
         XProperties.Set(display, request.Requestor, property, _backend.Atoms.Incr, [(long)bytes.Length]);
         return true;
     }
@@ -369,17 +373,24 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
     /// next piece goes in, or the empty one that ends its transfer.</summary>
     private void TookPiece(XEvent ev)
     {
-        Outgoing? outgoing = _outgoing.Find(o => o.Window == ev.Window);
-        if (outgoing is null)
-        {
-            return;
-        }
         if (ev.Type == Ev.DestroyNotify)
         {
-            End(outgoing);
+            for (int i = _outgoing.Count - 1; i >= 0; i--)
+            {
+                if (_outgoing[i].Window == ev.Window)
+                {
+                    End(_outgoing[i]);
+                }
+            }
+            return;
         }
-        else if (ev.Type == Ev.PropertyNotify && ev.Atom == outgoing.Property && ev.PropertyState == PropertyDelete)
+        if (ev.Type == Ev.PropertyNotify && ev.PropertyState == PropertyDelete)
         {
+            Outgoing? outgoing = _outgoing.Find(o => o.Window == ev.Window && o.Property == ev.Atom);
+            if (outgoing is null)
+            {
+                return;
+            }
             int count = Math.Min(_piece, outgoing.Bytes.Length - outgoing.At);
             XProperties.SetBytes(_backend.Display, outgoing.Window, outgoing.Property, outgoing.Type, outgoing.Bytes.AsSpan(outgoing.At, count));
             outgoing.At += count;
@@ -393,7 +404,7 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
     private void End(Outgoing outgoing)
     {
         _outgoing.Remove(outgoing);
-        if (_outgoing.All(o => o.Window != outgoing.Window))
+        if (outgoing.RegisteredByUs && _outgoing.All(o => o.Window != outgoing.Window))
         {
             _backend.Unregister(outgoing.Window);
             _backend.Trap(() => Xlib.XSelectInput(_backend.Display, outgoing.Window, 0));
@@ -474,12 +485,13 @@ internal sealed unsafe class X11Clipboard : IClipboard, IXEventSink, IDisposable
     }
 
     /// <summary>A transfer in pieces, to the window of the client that asked.</summary>
-    private sealed class Outgoing(nint window, nint property, nint type, byte[] bytes)
+    private sealed class Outgoing(nint window, nint property, nint type, byte[] bytes, bool registeredByUs)
     {
         internal readonly nint Window = window;
         internal readonly nint Property = property;
         internal readonly nint Type = type;
         internal readonly byte[] Bytes = bytes;
+        internal readonly bool RegisteredByUs = registeredByUs;
         internal int At;
     }
 

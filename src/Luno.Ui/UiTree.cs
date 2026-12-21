@@ -176,7 +176,10 @@ public sealed class UiTree : IDisposable
         if (_focused == el)
         {
             _focused = null;
+            el.IsFocused = false;
+            el.FocusChangedHandler?.Invoke(false);
             SyncTextInputState(force: true);
+            _accessibility.Raise(AccessibilityEventKind.FocusChanged, _accessibility.FocusedId);
         }
     }
 
@@ -215,8 +218,8 @@ public sealed class UiTree : IDisposable
     {
         List<Element> list = _focusScratch;
         list.Clear();
-        // Trap Tab focus inside OverlayRoot whenever a focusable modal/popup overlay is active!
-        if (OverlayRoot.Children.Count > 0)
+        // Trap Tab focus inside OverlayRoot whenever a blocking modal/popup overlay is active!
+        if (HasBlockingOverlay())
         {
             CollectFocusable(OverlayRoot, list);
         }
@@ -505,7 +508,7 @@ public sealed class UiTree : IDisposable
             if (!cur.IsDisabled && !e.Repeat && cur.Shortcuts?.Execute(shortcut) == true) return true;
             cur = cur.Parent;
         }
-        if (!e.Repeat && OverlayRoot.Children.Count == 0 && Commands.Execute(shortcut)) return true;
+        if (!e.Repeat && !HasBlockingOverlay() && Commands.Execute(shortcut)) return true;
 
         // Default Tab / Shift+Tab focus traversal
         if (e.Key == Key.Tab && (e.Mods & (Modifiers.Ctrl | Modifiers.Alt | Modifiers.Super)) == 0)
@@ -523,6 +526,19 @@ public sealed class UiTree : IDisposable
             return true;
         }
 
+        return false;
+    }
+
+    private bool HasBlockingOverlay()
+    {
+        for (int i = 0; i < OverlayRoot.Children.Count; i++)
+        {
+            Element child = OverlayRoot.Children[i];
+            if (child.IsVisible && !child.IsExiting && !child.NonBlockingOverlay)
+            {
+                return true;
+            }
+        }
         return false;
     }
 

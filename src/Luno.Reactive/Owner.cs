@@ -161,6 +161,7 @@ public sealed class Owner
     // owns from going; the first panic goes on once they have.
     internal void DisposeOwned()
     {
+        if (Disposing) return;
         if (Owned.Count == 0 && (Cleanups?.Count ?? 0) == 0) return;
         Disposing = true;
         var prevObs = Rt.Observer;
@@ -176,10 +177,14 @@ public sealed class Owner
         Exception? first = null;
         try
         {
-            int count = Owned.Count;
-            for (int i = count - 1; i >= 0; i--) Owned[i].Dispose(ref first);
-            Owned.Clear();
-            Dead = 0;
+            if (Owned.Count > 0)
+            {
+                // Snapshot & clear Owned before iterating so re-entrant disposal cannot mutate the list under our feet.
+                OwnedThing[] snapshot = Owned.ToArray();
+                Owned.Clear();
+                Dead = 0;
+                for (int i = snapshot.Length - 1; i >= 0; i--) snapshot[i].Dispose(ref first);
+            }
             if (Cleanups is { Count: > 0 } cleanups)
             {
                 // Kept apart while they run, so that a cleanup that
@@ -633,6 +638,12 @@ public static partial class Reactive
     public static void OnCleanup(Action fn)
     {
         var o = CurrentOwner();
-        if (o != null) (o.Cleanups ??= []).Add(fn);
+        if (o == null) return;
+        if (o.Disposed)
+        {
+            Untracked(static a => a(), fn);
+            return;
+        }
+        (o.Cleanups ??= []).Add(fn);
     }
 }

@@ -507,7 +507,7 @@ internal sealed unsafe class MacOSSurface : ISurface
         if (actualRange != null) *actualRange = range;
         if (!ViewMap.TryGetValue(self, out MacOSSurface? s)) return default;
         var local = new CGRect(s._imeCaret.X, s._imeCaret.Y, Math.Max(1.0, s._imeCaret.W), Math.Max(16.0, s._imeCaret.H));
-        CGRect winRect = ObjC.SendRect(self, ObjC.Sel("convertRect:toView:"), local);
+        CGRect winRect = ObjC.SendRect(self, ObjC.Sel("convertRect:toView:"), local, 0);
         return ObjC.SendRect(s._window.NsWindow, ObjC.Sel("convertRectToScreen:"), winRect);
     }
 

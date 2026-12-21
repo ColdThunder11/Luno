@@ -58,6 +58,7 @@ public sealed class Watch<T> : IComputer
             var prev = Last;
             Applied = false;
             if (N.Inner != null) N.Inner.DisposeOwned();
+            if ((N.Flags & NodeFlags.Disposed) != 0) return true;
             // Apply runs as part of the watch, untracked: what it makes is the
             // watch's, and what it writes runs once it is done.
             // It may write, as a handler does: it is not an owned scope.

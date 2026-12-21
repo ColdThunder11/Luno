@@ -1,6 +1,7 @@
 // Coordinates text layout, glyph rasterization into Scene atlases, and painting
 // glyphs into a Scene.
 
+using System.Globalization;
 using System.Numerics;
 using Luno.Core;
 using Luno.Scene;
@@ -12,6 +13,8 @@ public sealed class TextSystem : IDisposable
 {
     private readonly ITextEngine _engine;
     private readonly Dictionary<GlyphKey, CachedGlyph> _cache = [];
+    private ulong _maskEpoch = 1;
+    private ulong _colorEpoch = 1;
 
     public Atlas MaskAtlas { get; }
     public Atlas ColorAtlas { get; }
@@ -32,7 +35,8 @@ public sealed class TextSystem : IDisposable
         int maxLines = 0,
         bool ellipsis = false,
         ReadOnlySpan<TextSpan> spans = default,
-        bool rtl = false)
+        bool rtl = false,
+        bool noWrap = false)
     {
         text ??= string.Empty;
         Font primaryFont = _engine.ResolveFont(in style);
@@ -50,7 +54,8 @@ public sealed class TextSystem : IDisposable
             string para = text[pos..nl];
             TextSpan[] paraSpans = SliceSpans(spans, pos, nl);
 
-            ShapedLine[] shaped = _engine.ShapeParagraph(para, in style, paraSpans, maxWidth, rtl);
+            float shapeWidth = (noWrap && ellipsis && maxWidth > 0f) ? 0f : maxWidth;
+            ShapedLine[] shaped = _engine.ShapeParagraph(para, in style, paraSpans, shapeWidth, rtl);
             if (shaped.Length == 0)
             {
                 rawLines.Add((pos, pos, [], 0f));
@@ -251,8 +256,8 @@ public sealed class TextSystem : IDisposable
             {
                 return cached;
             }
-            Atlas owner = cached.IsColor || cached.IsSubpixel ? ColorAtlas : MaskAtlas;
-            if (owner.Generation() == cached.Generation)
+            ulong epoch = cached.IsColor || cached.IsSubpixel ? _colorEpoch : _maskEpoch;
+            if (epoch == cached.Generation)
             {
                 return cached;
             }
@@ -266,7 +271,8 @@ public sealed class TextSystem : IDisposable
             return empty;
         }
 
-        Atlas atlas = bmp.IsColor || bmp.IsSubpixel ? ColorAtlas : MaskAtlas;
+        bool isColorAtlas = bmp.IsColor || bmp.IsSubpixel;
+        Atlas atlas = isColorAtlas ? ColorAtlas : MaskAtlas;
         int bpp = atlas.BPP;
         (int ax, int ay, bool ok) = atlas.Alloc(bmp.Width, bmp.Height);
         if (!ok)
@@ -274,6 +280,7 @@ public sealed class TextSystem : IDisposable
             if (!atlas.Grow())
             {
                 atlas.Reset();
+                if (isColorAtlas) _colorEpoch++; else _maskEpoch++;
             }
             (ax, ay, ok) = atlas.Alloc(bmp.Width, bmp.Height);
             if (!ok)
@@ -283,9 +290,10 @@ public sealed class TextSystem : IDisposable
         }
 
         atlas.Put(ax, ay, bmp.Width, bmp.Height, bmp.Pixels, bmp.Width * bpp);
+        ulong curEpoch = isColorAtlas ? _colorEpoch : _maskEpoch;
         var entry = new CachedGlyph(
             (ushort)ax, (ushort)ay, (ushort)bmp.Width, (ushort)bmp.Height,
-            bmp.Left, bmp.Top, bmp.IsColor, bmp.IsSubpixel, atlas.Generation());
+            bmp.Left, bmp.Top, bmp.IsColor, bmp.IsSubpixel, curEpoch);
         _cache[key] = entry;
         return entry;
     }
@@ -309,6 +317,7 @@ public sealed class TextSystem : IDisposable
         var keptRuns = new List<ShapedRun>();
         float pen = 0f;
         int endIndex = line.Start;
+        bool trimmed = false;
         foreach (ShapedRun run in line.Runs)
         {
             var keptGlyphs = new List<ShapedGlyph>();
@@ -316,17 +325,21 @@ public sealed class TextSystem : IDisposable
             {
                 if (g.X + g.Advance > budget && (keptGlyphs.Count > 0 || keptRuns.Count > 0))
                 {
+                    trimmed = true;
                     break;
                 }
                 keptGlyphs.Add(g);
                 pen = MathF.Max(pen, g.X + g.Advance);
-                endIndex = Math.Max(endIndex, g.Cluster);
+                int clusterEnd = g.Cluster < fullText.Length
+                    ? Math.Min(line.End, g.Cluster + Math.Max(1, StringInfo.GetNextTextElementLength(fullText, g.Cluster)))
+                    : line.End;
+                endIndex = Math.Max(endIndex, clusterEnd);
             }
             if (keptGlyphs.Count > 0)
             {
                 keptRuns.Add(new ShapedRun(run.Font, run.Start, Math.Min(run.End, endIndex), keptGlyphs.ToArray()));
             }
-            if (pen >= budget)
+            if (trimmed || pen >= budget)
             {
                 break;
             }

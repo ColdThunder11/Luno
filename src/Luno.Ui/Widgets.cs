@@ -353,7 +353,7 @@ public static partial class Views
                 Color = new Color(255, 255, 255, 255),
                 Opacity = opacity,
             });
-        });
+        }, volatilePaint: false);
 
         Element container = string.IsNullOrEmpty(label)
             ? Row(track)
@@ -485,7 +485,7 @@ public static partial class Views
                     BorderColor = t.Accent,
                     Opacity = opacity,
                 });
-            });
+            }, volatilePaint: false);
 
         return host;
     }
@@ -555,7 +555,7 @@ public static partial class Views
                         Opacity = opacity,
                     });
                 }
-            });
+            }, volatilePaint: false);
     }
 
     /// <summary>Single-line text input with IME, caret, selection, and clipboard support.</summary>

@@ -116,6 +116,7 @@ public sealed class Memo<T> : IReader<T>, IComputer
     {
         Rt.Stats.Memos++;
         if (N.Inner != null) N.Inner.DisposeOwned();
+        if ((N.Flags & NodeFlags.Disposed) != 0) return false;
         bool first = N.Version == 0;
         var (v, st) = TrackedGet();
         if (st != 0 || N.Status != 0) return Computed(v, st, first);

@@ -3,6 +3,7 @@
 // IInvokeProvider, IToggleProvider, IValueProvider, and IRangeValueProvider via fixed unmanaged COM vtables.
 
 using System;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -141,9 +142,12 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
         public int PatternId;
     }
 
+    private static readonly ConcurrentDictionary<nint, Win32UiaBridge> LiveBridges = new();
+    private static long _nextBridgeId;
+
     private readonly nint _hwnd;
     private readonly Func<int> _getDpi;
-    private readonly GCHandle _selfHandle;
+    private readonly nint _bridgeId;
     private IAccessibilityTree? _tree;
     private bool _disposed;
 
@@ -151,7 +155,8 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
     {
         _hwnd = hwnd;
         _getDpi = getDpi;
-        _selfHandle = GCHandle.Alloc(this);
+        _bridgeId = (nint)Interlocked.Increment(ref _nextBridgeId);
+        LiveBridges[_bridgeId] = this;
     }
 
     internal void SetTree(IAccessibilityTree? tree)
@@ -229,7 +234,7 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
         obj->RootVtbl = RootVtbl;
         obj->RefCount = 1;
         obj->NodeId = nodeId;
-        obj->BridgeHandle = GCHandle.ToIntPtr(_selfHandle);
+        obj->BridgeHandle = _bridgeId;
         obj->IsRoot = isRoot ? (byte)1 : (byte)0;
         return obj;
     }
@@ -241,16 +246,14 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
         obj->Vtbl = vtbl;
         obj->RefCount = 1;
         obj->NodeId = nodeId;
-        obj->BridgeHandle = GCHandle.ToIntPtr(_selfHandle);
+        obj->BridgeHandle = _bridgeId;
         obj->PatternId = patternId;
         return obj;
     }
 
     private static Win32UiaBridge? BridgeOf(nint handle)
     {
-        if (handle == 0) return null;
-        GCHandle h = GCHandle.FromIntPtr(handle);
-        return h.IsAllocated && h.Target is Win32UiaBridge b && !b._disposed ? b : null;
+        return handle != 0 && LiveBridges.TryGetValue(handle, out Win32UiaBridge? b) && !b._disposed ? b : null;
     }
 
     internal static int ControlTypeFor(AccessibilityRole role) => role switch
@@ -712,9 +715,13 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int InvokeCall(PatternComObj* self)
     {
-        Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
-        if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
-        return tree.PerformAction(self->NodeId, AccessibilityAction.Click) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        try
+        {
+            Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
+            if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
+            return tree.PerformAction(self->NodeId, AccessibilityAction.Click) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        }
+        catch { return unchecked((int)0x80004005); }
     }
 
     private static nint* BuildToggleVtbl()
@@ -731,9 +738,13 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int ToggleCall(PatternComObj* self)
     {
-        Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
-        if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
-        return tree.PerformAction(self->NodeId, AccessibilityAction.Toggle) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        try
+        {
+            Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
+            if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
+            return tree.PerformAction(self->NodeId, AccessibilityAction.Toggle) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        }
+        catch { return unchecked((int)0x80004005); }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -761,10 +772,14 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int ValueSet(PatternComObj* self, char* val)
     {
-        Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
-        if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
-        string text = val != null ? new string(val) : string.Empty;
-        return tree.PerformAction(self->NodeId, AccessibilityAction.SetValue, stringArg: text) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        try
+        {
+            Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
+            if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
+            string text = val != null ? new string(val) : string.Empty;
+            return tree.PerformAction(self->NodeId, AccessibilityAction.SetValue, stringArg: text) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        }
+        catch { return unchecked((int)0x80004005); }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -809,9 +824,13 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int RangeSet(PatternComObj* self, double val)
     {
-        Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
-        if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
-        return tree.PerformAction(self->NodeId, AccessibilityAction.SetNumericValue, numericArg: val) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        try
+        {
+            Win32UiaBridge? b = BridgeOf(self->BridgeHandle);
+            if (b?._tree is not { } tree) return UIA_E_ELEMENTNOTAVAILABLE;
+            return tree.PerformAction(self->NodeId, AccessibilityAction.SetNumericValue, numericArg: val) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+        }
+        catch { return unchecked((int)0x80004005); }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -878,14 +897,11 @@ internal sealed unsafe class Win32UiaBridge : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        LiveBridges.TryRemove(_bridgeId, out _);
         if (_tree is not null)
         {
             _tree.Changed -= OnTreeChanged;
             _tree = null;
-        }
-        if (_selfHandle.IsAllocated)
-        {
-            _selfHandle.Free();
         }
     }
 }

@@ -177,24 +177,19 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 float totalGap = visibleCount > 1 ? gap * (visibleCount - 1) : 0f;
                 float remainingMain = isScroll ? Unbounded : MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap);
 
+                // Pass 1a: measure non-shrinking (fixed/NoShrink) non-grow children first so they reserve
+                // their non-negotiable space from remainingMain without starving shrinkable siblings.
                 for (int i = 0; i < el.Children.Count; i++)
                 {
                     Element child = el.Children[i];
                     if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
                     if ((child.Style.FlexGrow ?? 0f) > 0f && !isScroll && totalGrow > 0f) continue;
+                    bool childNoShrink = (child.Style.FlexShrink ?? 1f) == 0f || (child.Style.NoEllipsis ?? false);
+                    if (!childNoShrink) continue;
 
                     Edges cm = child.Style.Margin ?? Edges.Zero;
-                    bool childNoShrink = (child.Style.FlexShrink ?? 1f) == 0f || (child.Style.NoEllipsis ?? false);
-                    float childAvailW = (isScroll || childNoShrink) && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
+                    float childAvailW = isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
                     float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
-                    if (!isScroll && isRow && !childNoShrink)
-                    {
-                        childAvailW = MathF.Min(childAvailW, MathF.Max(0f, remainingMain - cm.Horizontal));
-                    }
-                    else if (!isScroll && !isRow && !childNoShrink)
-                    {
-                        childAvailH = MathF.Min(childAvailH, MathF.Max(0f, remainingMain - cm.Vertical));
-                    }
 
                     (float cw, float ch) = Measure(child, childAvailW, childAvailH, textProps);
                     float outerW = cw + cm.Horizontal;
@@ -211,6 +206,48 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                         if (outerW > crossMax) crossMax = outerW;
                         if (!isScroll) remainingMain = MathF.Max(0f, remainingMain - outerH);
                     }
+                }
+
+                // Pass 1b: measure shrinkable non-grow children against the same post-fixed remainingMain
+                // so earlier siblings do not starve later siblings; Arrange shares any overflow proportionally.
+                float shrinkAvailMain = remainingMain;
+                for (int i = 0; i < el.Children.Count; i++)
+                {
+                    Element child = el.Children[i];
+                    if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                    if ((child.Style.FlexGrow ?? 0f) > 0f && !isScroll && totalGrow > 0f) continue;
+                    bool childNoShrink = (child.Style.FlexShrink ?? 1f) == 0f || (child.Style.NoEllipsis ?? false);
+                    if (childNoShrink) continue;
+
+                    Edges cm = child.Style.Margin ?? Edges.Zero;
+                    float childAvailW = isScroll && isRow ? Unbounded : MathF.Max(0f, innerAvailW - cm.Horizontal);
+                    float childAvailH = isScroll && !isRow ? Unbounded : MathF.Max(0f, innerAvailH - cm.Vertical);
+                    if (!isScroll && isRow)
+                    {
+                        childAvailW = MathF.Min(childAvailW, MathF.Max(0f, shrinkAvailMain - cm.Horizontal));
+                    }
+                    else if (!isScroll && !isRow)
+                    {
+                        childAvailH = MathF.Min(childAvailH, MathF.Max(0f, shrinkAvailMain - cm.Vertical));
+                    }
+
+                    (float cw, float ch) = Measure(child, childAvailW, childAvailH, textProps);
+                    float outerW = cw + cm.Horizontal;
+                    float outerH = ch + cm.Vertical;
+                    if (isRow)
+                    {
+                        mainSum += outerW;
+                        if (outerH > crossMax) crossMax = outerH;
+                    }
+                    else
+                    {
+                        mainSum += outerH;
+                        if (outerW > crossMax) crossMax = outerW;
+                    }
+                }
+                if (!isScroll)
+                {
+                    remainingMain = MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap - mainSum);
                 }
 
                 // Pass 2: measure flex-grow children against their actual remaining main-axis share
@@ -435,41 +472,52 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         {
             if (isRow) el.ScrollContentWidth = usedMain;
             else el.ScrollContentHeight = usedMain;
-            if (!isRow && el.ScrollContentHeight > innerH + 0.5f)
+            bool reservedGutter = false;
+            float gutter = MathF.Max(0f, VerticalScrollbarGutter - pad.Right);
+            if (!isRow && el.ScrollContentHeight > innerH + 0.5f && gutter > 0f && innerW > gutter + 1f)
             {
                 // Reserve space on the right for the vertical scrollbar thumb so it never covers controls.
-                float gutter = MathF.Max(0f, VerticalScrollbarGutter - pad.Right);
-                if (gutter > 0f && innerW > gutter + 1f)
-                {
-                    innerW -= gutter;
-                    crossAvail = innerW;
-                }
+                innerW -= gutter;
+                crossAvail = innerW;
+                reservedGutter = true;
             }
             // Re-measure wrapped vertical scroll children at the final innerW (including scrollbar gutter)
             // BEFORE clamping ScrollY so bottom items are never cut off by an underestimated pre-wrap height.
             if (!isRow)
             {
-                float recomputedMain = totalGap;
-                for (int vi = 0; vi < visCount; vi++)
+                for (int wrapPass = 0; wrapPass < 2; wrapPass++)
                 {
-                    Element child = el.Children[visIdx[vi]];
-                    Style cs = child.Style;
-                    Edges cm = cs.Margin ?? Edges.Zero;
-                    Align align = cs.AlignSelf ?? defaultAlign;
-                    bool hasExplicitCross = cs.Width.HasValue;
-                    float childCross = (align == Align.Stretch && !hasExplicitCross)
-                        ? ClampBounds(MathF.Max(0f, crossAvail - cm.Horizontal), cs.MinWidth, cs.MaxWidth)
-                        : (cs.Width.HasValue ? child.MeasuredSize.Width : MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - cm.Horizontal)));
-                    if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue
-                        && (MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f || MathF.Abs(childCross - child.CachedAvailW) > 0.5f)
-                        && (child.Kind == ElementKind.Text || child.Kind == ElementKind.Box))
+                    float recomputedMain = totalGap;
+                    for (int vi = 0; vi < visCount; vi++)
                     {
-                        (_, float newH) = Measure(child, childCross, Unbounded, textProps);
-                        mainSizes[vi] = newH;
+                        Element child = el.Children[visIdx[vi]];
+                        Style cs = child.Style;
+                        Edges cm = cs.Margin ?? Edges.Zero;
+                        Align align = cs.AlignSelf ?? defaultAlign;
+                        bool hasExplicitCross = cs.Width.HasValue;
+                        float childCross = (align == Align.Stretch && !hasExplicitCross)
+                            ? ClampBounds(MathF.Max(0f, crossAvail - cm.Horizontal), cs.MinWidth, cs.MaxWidth)
+                            : (cs.Width.HasValue ? child.MeasuredSize.Width : MathF.Min(child.MeasuredSize.Width, MathF.Max(0f, crossAvail - cm.Horizontal)));
+                        if ((cs.FlexGrow ?? 0f) <= 0f && !cs.Height.HasValue
+                            && (MathF.Abs(childCross - child.MeasuredSize.Width) > 0.5f || MathF.Abs(childCross - child.CachedAvailW) > 0.5f)
+                            && (child.Kind == ElementKind.Text || child.Kind == ElementKind.Box))
+                        {
+                            (_, float newH) = Measure(child, childCross, Unbounded, textProps);
+                            mainSizes[vi] = newH;
+                        }
+                        recomputedMain += mainSizes[vi] + cm.Vertical;
                     }
-                    recomputedMain += mainSizes[vi] + cm.Vertical;
+                    el.ScrollContentHeight = recomputedMain;
+                    if (!reservedGutter && el.ScrollContentHeight > innerH + 0.5f && gutter > 0f && innerW > gutter + 1f)
+                    {
+                        // Wrapping pushed content past viewport height: reserve scrollbar gutter and re-wrap once.
+                        innerW -= gutter;
+                        crossAvail = innerW;
+                        reservedGutter = true;
+                        continue;
+                    }
+                    break;
                 }
-                el.ScrollContentHeight = recomputedMain;
             }
             el.ScrollX = Math.Clamp(el.ScrollX, 0f, MathF.Max(0f, el.ScrollContentWidth - innerW));
             el.ScrollY = Math.Clamp(el.ScrollY, 0f, MathF.Max(0f, el.ScrollContentHeight - innerH));
@@ -689,18 +737,20 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             && el.CachedTextAlign == align
             && el.CachedMaxLines == maxLines
             && el.CachedEllipsis == ellipsis
+            && el.CachedNoWrap == noWrap
             && MathF.Abs(el.CachedMaxWidth - wrapW) < 0.25f)
         {
             return el.CachedTextLayout;
         }
 
-        TextLayout tl = textSystem.Layout(el.TextContent, in ts, wrapW, align, maxLines, ellipsis);
+        TextLayout tl = textSystem.Layout(el.TextContent, in ts, wrapW, align, maxLines, ellipsis, noWrap: noWrap);
         el.CachedTextLayout = tl;
         el.CachedTextString = el.TextContent;
         el.CachedTextStyle = ts;
         el.CachedTextAlign = align;
         el.CachedMaxLines = maxLines;
         el.CachedEllipsis = ellipsis;
+        el.CachedNoWrap = noWrap;
         el.CachedMaxWidth = wrapW;
         return tl;
     }

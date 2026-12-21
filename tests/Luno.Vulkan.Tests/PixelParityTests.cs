@@ -551,6 +551,18 @@ internal static class PixelParityTests
         }
         img.Changed();
         VerifyParity(gpu, cpu, "image after in-place Resize", MakeScene());
+
+        // Multi-size BackdropBlur panels in the same frame (exercises _blurPool without per-frame thrashing)
+        var multiBd = new Scene.Scene { Width = 320, Height = 200, Clear = new Color(18, 22, 32, 255) };
+        multiBd.Effects.Add(new EffectOp { Effect = Effect.BackdropBlur, Blur = 10f });
+        multiBd.Effects.Add(new EffectOp { Effect = Effect.BackdropBlur, Blur = 14f });
+        multiBd.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 300, 180), Radii = new Vector4(12), Color = new Color(36, 48, 72, 255) });
+        multiBd.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(40, 30, 80, 140), Radii = new Vector4(8), Color = new Color(235, 95, 115, 255) });
+        multiBd.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(190, 40, 90, 120), Radii = new Vector4(8), Color = new Color(85, 200, 140, 255) });
+        multiBd.Ops.Add(new Op { Kind = OpKind.Effect, Rect = new Rect(20, 20, 110, 60), Radii = new Vector4(10), Start = 0, Opacity = 1f });
+        multiBd.Ops.Add(new Op { Kind = OpKind.Effect, Rect = new Rect(150, 30, 150, 140), Radii = new Vector4(14), Start = 1, Opacity = 1f });
+        VerifyParity(gpu, cpu, "multi-size BackdropBlur pool parity (frame 1)", multiBd);
+        VerifyParity(gpu, cpu, "multi-size BackdropBlur pool parity (frame 2)", multiBd);
     }
 
     private static int MaxDiff(byte[] a, byte[] b)

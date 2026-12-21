@@ -138,8 +138,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         }
 
         Loader.Check("vkResetCommandPool", _device.Functions.ResetCommandPool(_device.Handle, slot.CommandPool, 0));
-        Loader.Check("vkResetDescriptorPool", _device.Functions.ResetDescriptorPool(_device.Handle, slot.DescriptorPool, 0));
-        slot.ResetForFrame(_allocator!);
+        slot.ResetForFrame(_device, _allocator!);
 
         var beginInfo = new CommandBufferBeginInfo
         {

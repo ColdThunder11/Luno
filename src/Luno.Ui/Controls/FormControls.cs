@@ -164,15 +164,19 @@ public static partial class Views
         Element input = TextInput(text, onSubmit: onCommitText)
             .Height(34f)
             .MinWidth(68f)
-            .FlexGrow(1f)
-            .OnFocusChanged(focused =>
+            .FlexGrow(1f);
+        Action<bool>? prevFocus = input.FocusChangedHandler;
+        Action<KeyEvent>? prevKey = input.KeyDownHandler;
+        input.OnFocusChanged(focused =>
             {
+                prevFocus?.Invoke(focused);
                 if (!focused) onCommitText(text.Peek());
             })
             .OnKeyDown(e =>
             {
-                if (e.Key == Key.Up) { onStep(1); e.Handled = true; }
-                else if (e.Key == Key.Down) { onStep(-1); e.Handled = true; }
+                if (e.Key == Key.Up) { onStep(1); e.Handled = true; return; }
+                if (e.Key == Key.Down) { onStep(-1); e.Handled = true; return; }
+                prevKey?.Invoke(e);
             });
 
         Element row = Row(decBtn, input).Gap(4f).AlignItems(Align.Center);
@@ -229,7 +233,12 @@ public static partial class Views
 
         if (headerTrailing is not null)
         {
-            headerTrailing.OnPointerDown(e => e.Handled = true);
+            Action<PointerEvent>? prevDown = headerTrailing.PointerDownHandler;
+            headerTrailing.OnPointerDown(e =>
+            {
+                prevDown?.Invoke(e);
+                e.Handled = true;
+            });
             header.Add(headerTrailing);
         }
 
@@ -349,11 +358,14 @@ public static partial class Views
         if (tree.ViewportHeight > 0f && y + estH > tree.ViewportHeight - 8f)
             y = MathF.Max(8f, r.Y - estH - 4f);
 
-        Owner popupOwner = Reactive.Reactive.NewOwner();
+        Owner popupOwner = tree.CreateChildOwner();
         Element backdrop = null!;
+        bool closed = false;
 
         void Close()
         {
+            if (closed) return;
+            closed = true;
             if (backdrop is not null && backdrop.Parent == tree.OverlayRoot)
             {
                 tree.OverlayRoot.Remove(backdrop);
@@ -455,6 +467,7 @@ public static partial class Views
             backdrop.Add(panel);
         }));
 
+        Overlays.RegisterActiveMenu(tree, backdrop, Close);
         tree.OverlayRoot.Add(backdrop);
         tree.Focus(backdrop);
     }

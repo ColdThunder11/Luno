@@ -53,7 +53,7 @@ internal sealed unsafe class XdndTarget
             _positioned = false;
             _letGo = false;
             _carriesFiles = ev.DataL2 == atoms.TextUriList || ev.DataL3 == atoms.TextUriList || ev.DataL4 == atoms.TextUriList;
-            if ((ev.DataL1 >> 24) != 0)
+            if ((ev.DataL1 & 1) != 0)
             {
                 _carriesFiles = Array.IndexOf(XProperties.Words(_backend.Display, _source, atoms.XdndTypeList), (long)atoms.TextUriList) >= 0;
             }
@@ -67,11 +67,11 @@ internal sealed unsafe class XdndTarget
             if (_letGo)
             {
                 // Where the pointer is came after the letting go: the drop is now.
-                Drop(ev.DataL2);
+                Drop(ev.DataL3);
             }
             else
             {
-                Status(_carriesFiles, false, ev.DataL3);
+                Status(_carriesFiles, false, ev.DataL4);
             }
             return true;
         }
@@ -86,7 +86,7 @@ internal sealed unsafe class XdndTarget
         {
             if (_positioned)
             {
-                Drop(ev.DataL1);
+                Drop(ev.DataL2);
             }
             else
             {
@@ -167,9 +167,9 @@ internal sealed unsafe class XdndTarget
         message.DataL0 = _window.Handle;
         message.DataL1 = (accept ? StatusAccept : 0) | (wantPosition ? StatusWantPosition : 0);
         message.DataL2 = 0; // no rectangle: the pointer is watched in all of the window
-        // The action taken is the one the source asked for, or a copy where it named none.
+        message.DataL3 = 0; // suppression rect width/height = 0
         // The action taken is the one the source asked for, a copy where it named none, and none where the drop is not taken.
-        message.DataL3 = !accept ? 0 : action != 0 ? action : _backend.Atoms.XdndActionCopy;
+        message.DataL4 = !accept ? 0 : action != 0 ? action : _backend.Atoms.XdndActionCopy;
         Xlib.XSendEvent(display, _source, 0, 0, &message);
         Xlib.XFlush(display);
     }

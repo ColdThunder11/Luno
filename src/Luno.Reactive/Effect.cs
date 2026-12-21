@@ -28,6 +28,7 @@ public sealed class Effect : IComputer
         {
             Rt.Stats.Effects++;
             if (N.Inner != null) N.Inner.DisposeOwned();
+            if ((N.Flags & NodeFlags.Disposed) != 0) return true;
             var s = Begin(N);
             bool ok = false;
             try
@@ -82,6 +83,7 @@ public sealed class Binding<T> : IComputer
         {
             Rt.Stats.Effects++;
             if (N.Inner != null) N.Inner.DisposeOwned();
+            if ((N.Flags & NodeFlags.Disposed) != 0) return true;
             var v = TrackedRead();
             if (N.Status != 0) return RanThrough(v);
             if ((N.Flags & NodeFlags.Disposed) != 0 || (Wrote && Eq(Last, v))) return true;

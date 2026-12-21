@@ -12,19 +12,35 @@ using Luno.Vulkan.Shaders;
 
 namespace Luno.Vulkan;
 
-internal sealed unsafe class FrameSlot(nint commandPool, nint commandBuffer, nint fence, nint imageAvailable, nint descriptorPool)
+internal sealed unsafe class FrameSlot
 {
-    public nint CommandPool { get; } = commandPool;
-    public nint CommandBuffer { get; } = commandBuffer;
-    public nint Fence { get; } = fence;
-    public nint ImageAvailable { get; } = imageAvailable;
-    public nint DescriptorPool { get; } = descriptorPool;
+    public nint CommandPool { get; }
+    public nint CommandBuffer { get; }
+    public nint Fence { get; }
+    public nint ImageAvailable { get; }
+    public nint ActiveDescriptorPool => _descriptorPools[_activePoolIndex];
 
+    private readonly List<nint> _descriptorPools = [];
+    private int _activePoolIndex;
     private readonly List<HostBuffer> _uploads = [];
     private readonly List<GpuImage> _garbage = [];
 
-    public void ResetForFrame(DeviceAllocator allocator)
+    public FrameSlot(nint commandPool, nint commandBuffer, nint fence, nint imageAvailable, nint descriptorPool)
     {
+        CommandPool = commandPool;
+        CommandBuffer = commandBuffer;
+        Fence = fence;
+        ImageAvailable = imageAvailable;
+        if (descriptorPool != 0) _descriptorPools.Add(descriptorPool);
+    }
+
+    public void ResetForFrame(SharedDevice device, DeviceAllocator allocator)
+    {
+        for (int i = 0; i < _descriptorPools.Count; i++)
+        {
+            Loader.Check("vkResetDescriptorPool", device.Functions.ResetDescriptorPool(device.Handle, _descriptorPools[i], 0));
+        }
+        _activePoolIndex = 0;
         foreach (GpuImage old in _garbage)
         {
             allocator.DestroyImage(old);
@@ -34,6 +50,16 @@ internal sealed unsafe class FrameSlot(nint commandPool, nint commandBuffer, nin
         {
             buf.Reset();
         }
+    }
+
+    public nint AdvanceDescriptorPool(Func<nint> createPool)
+    {
+        _activePoolIndex++;
+        if (_activePoolIndex >= _descriptorPools.Count)
+        {
+            _descriptorPools.Add(createPool());
+        }
+        return _descriptorPools[_activePoolIndex];
     }
 
     public void DeferDestroy(GpuImage image) => _garbage.Add(image);
@@ -63,13 +89,21 @@ internal sealed unsafe class FrameSlot(nint commandPool, nint commandBuffer, nin
 
     public void Dispose(SharedDevice device, DeviceAllocator allocator)
     {
-        ResetForFrame(allocator);
+        foreach (GpuImage old in _garbage)
+        {
+            allocator.DestroyImage(old);
+        }
+        _garbage.Clear();
         foreach (HostBuffer buf in _uploads)
         {
             allocator.DestroyHostBuffer(buf);
         }
         _uploads.Clear();
-        if (DescriptorPool != 0) device.Functions.DestroyDescriptorPool(device.Handle, DescriptorPool, null);
+        for (int i = 0; i < _descriptorPools.Count; i++)
+        {
+            if (_descriptorPools[i] != 0) device.Functions.DestroyDescriptorPool(device.Handle, _descriptorPools[i], null);
+        }
+        _descriptorPools.Clear();
         if (ImageAvailable != 0) device.Functions.DestroySemaphore(device.Handle, ImageAvailable, null);
         if (Fence != 0) device.Functions.DestroyFence(device.Handle, Fence, null);
         if (CommandPool != 0) device.Functions.DestroyCommandPool(device.Handle, CommandPool, null);
@@ -88,6 +122,8 @@ internal sealed unsafe class VulkanScenePass : IDisposable
     private readonly HashSet<ulong> _pendingUploadIds = [];
     private readonly Dictionary<nint, nint> _frameSet2Cache = [];
     private readonly List<ulong> _evictScratch = [];
+    private readonly Dictionary<(int W, int H, uint Format), BlurPair> _blurPool = [];
+    private readonly List<(int W, int H, uint Format)> _evictBlurScratch = [];
     private readonly Dictionary<(uint Format, bool Hole, bool Dual), nint> _pipelines = [];
     private readonly Dictionary<(uint Format, bool IsBlur), nint> _passPipelines = [];
 
@@ -96,8 +132,6 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
     private CachedAtlas _maskAtlas;
     private CachedAtlas _colorAtlas;
-    private GpuImage? _blurA;
-    private GpuImage? _blurB;
 
     private nint _sampler;
     private GpuImage? _emptyImage;
@@ -172,6 +206,12 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             Loader.Check("vkCreateSemaphore", _device.Functions.CreateSemaphore(_device.Handle, &semInfo, null, &sem));
         }
 
+        nint dp = CreateDescriptorPool();
+        return new FrameSlot(pool, cb, fence, sem, dp);
+    }
+
+    private nint CreateDescriptorPool()
+    {
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
         sizes[0] = new DescriptorPoolSize { DescriptorType = Vk.DescriptorType.StorageBuffer, Count = 64 };
         sizes[1] = new DescriptorPoolSize { DescriptorType = Vk.DescriptorType.CombinedImageSampler, Count = 2048 };
@@ -184,8 +224,7 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         };
         nint dp = 0;
         Loader.Check("vkCreateDescriptorPool", _device.Functions.CreateDescriptorPool(_device.Handle, &dpInfo, null, &dp));
-
-        return new FrameSlot(pool, cb, fence, sem, dp);
+        return dp;
     }
 
     /// <summary>Records drawing <paramref name="scene"/> into <paramref name="target"/> onto <paramref name="slot"/>'s command buffer.
@@ -279,7 +318,7 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             stopsRange = (ulong)stopBytes.Length;
         }
 
-        nint set0 = AllocateDescriptorSet(slot.DescriptorPool, _set0Layout);
+        nint set0 = AllocateDescriptorSet(slot, _set0Layout);
         WriteSet0(
             set0,
             instBuf, instOff, (ulong)instUploadSize,
@@ -364,14 +403,14 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                 {
                     if (defaultSet2 == 0)
                     {
-                        defaultSet2 = AllocateDescriptorSet(slot.DescriptorPool, _set2Layout);
+                        defaultSet2 = AllocateDescriptorSet(slot, _set2Layout);
                         WriteSet2(defaultSet2, _emptyImage!.View);
                     }
                     set2 = defaultSet2;
                 }
                 else if (!_frameSet2Cache.TryGetValue(imageView, out set2))
                 {
-                    set2 = AllocateDescriptorSet(slot.DescriptorPool, _set2Layout);
+                    set2 = AllocateDescriptorSet(slot, _set2Layout);
                     WriteSet2(set2, imageView);
                     _frameSet2Cache[imageView] = set2;
                 }
@@ -441,16 +480,21 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
     private nint RunBackdropBlurPasses(FrameSlot slot, GpuImage target, BackdropSpec spec)
     {
-        if (_blurA is null || _blurA.Width != spec.TexWidth || _blurA.Height != spec.TexHeight || _blurA.Format != target.Format)
+        var key = (spec.TexWidth, spec.TexHeight, target.Format);
+        if (!_blurPool.TryGetValue(key, out BlurPair? pair))
         {
-            if (_blurA is not null) slot.DeferDestroy(_blurA);
-            if (_blurB is not null) slot.DeferDestroy(_blurB);
             const uint usage = Vk.ImageUsage.Color | Vk.ImageUsage.Sampled;
-            _blurA = _allocator.CreateImage(spec.TexWidth, spec.TexHeight, target.Format, usage);
-            _blurB = _allocator.CreateImage(spec.TexWidth, spec.TexHeight, target.Format, usage);
+            GpuImage a = _allocator.CreateImage(spec.TexWidth, spec.TexHeight, target.Format, usage);
+            GpuImage b = _allocator.CreateImage(spec.TexWidth, spec.TexHeight, target.Format, usage);
+            pair = new BlurPair(a, b, _frameCounter);
+            _blurPool[key] = pair;
+        }
+        else
+        {
+            pair.LastUsedFrame = _frameCounter;
         }
 
-        // Pass 1: Downsample target -> _blurA
+        // Pass 1: Downsample target -> pair.A
         target.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
         var downPc = new PassPushConstants
         {
@@ -460,10 +504,10 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             LimitY = spec.LimitY,
             Down = spec.Down,
         };
-        RunPass(slot, target.View, _blurA, isBlur: false, in downPc);
+        RunPass(slot, target.View, pair.A, isBlur: false, in downPc);
 
-        // Pass 2: Horizontal blur _blurA -> _blurB
-        _blurA.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        // Pass 2: Horizontal blur pair.A -> pair.B
+        pair.A.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
         var blurH = new PassPushConstants
         {
             LimitX = spec.TexWidth - 1,
@@ -473,10 +517,10 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             Radius = spec.Radius,
             Sigma = spec.Sigma,
         };
-        RunPass(slot, _blurA.View, _blurB!, isBlur: true, in blurH);
+        RunPass(slot, pair.A.View, pair.B, isBlur: true, in blurH);
 
-        // Pass 3: Vertical blur _blurB -> _blurA
-        _blurB!.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        // Pass 3: Vertical blur pair.B -> pair.A
+        pair.B.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
         var blurV = new PassPushConstants
         {
             LimitX = spec.TexWidth - 1,
@@ -486,10 +530,10 @@ internal sealed unsafe class VulkanScenePass : IDisposable
             Radius = spec.Radius,
             Sigma = spec.Sigma,
         };
-        RunPass(slot, _blurB.View, _blurA, isBlur: true, in blurV);
+        RunPass(slot, pair.B.View, pair.A, isBlur: true, in blurV);
 
-        _blurA.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
-        return _blurA.View;
+        pair.A.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
+        return pair.A.View;
     }
 
     private void RunPass(FrameSlot slot, nint srcView, GpuImage dst, bool isBlur, in PassPushConstants pc)
@@ -521,7 +565,7 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         _device.Functions.CmdSetViewport(slot.CommandBuffer, 0, 1, &vp);
         _device.Functions.CmdSetScissor(slot.CommandBuffer, 0, 1, &sc);
 
-        nint set = AllocateDescriptorSet(slot.DescriptorPool, _passSetLayout);
+        nint set = AllocateDescriptorSet(slot, _passSetLayout);
         var imgInfo = new DescriptorImageInfo { Sampler = _sampler, View = srcView, Layout = Vk.ImageLayout.ShaderRead };
         var write = new WriteDescriptorSet
         {
@@ -596,26 +640,49 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
     private void EvictStaleTextures(FrameSlot slot, bool partialDamage)
     {
-        if (_textures.Count == 0) return;
-        _evictScratch.Clear();
-        foreach (KeyValuePair<ulong, CachedTexture> kv in _textures)
+        if (_textures.Count > 0)
         {
-            CachedTexture tex = kv.Value;
-            ulong age = _frameCounter - tex.LastUsedFrame;
-            if (tex.Transient ? age > 4 : (!partialDamage && age > 300))
+            _evictScratch.Clear();
+            foreach (KeyValuePair<ulong, CachedTexture> kv in _textures)
             {
-                _evictScratch.Add(kv.Key);
+                CachedTexture tex = kv.Value;
+                ulong age = _frameCounter - tex.LastUsedFrame;
+                if (tex.Transient ? age > 4 : (!partialDamage && age > 300))
+                {
+                    _evictScratch.Add(kv.Key);
+                }
             }
+            for (int i = 0; i < _evictScratch.Count; i++)
+            {
+                ulong key = _evictScratch[i];
+                if (_textures.Remove(key, out CachedTexture? old))
+                {
+                    slot.DeferDestroy(old.Image);
+                }
+            }
+            _evictScratch.Clear();
         }
-        for (int i = 0; i < _evictScratch.Count; i++)
+
+        if (_blurPool.Count > 0 && !partialDamage)
         {
-            ulong key = _evictScratch[i];
-            if (_textures.Remove(key, out CachedTexture? old))
+            _evictBlurScratch.Clear();
+            foreach (KeyValuePair<(int W, int H, uint Format), BlurPair> kv in _blurPool)
             {
-                slot.DeferDestroy(old.Image);
+                if (_frameCounter - kv.Value.LastUsedFrame > 120)
+                {
+                    _evictBlurScratch.Add(kv.Key);
+                }
             }
+            for (int i = 0; i < _evictBlurScratch.Count; i++)
+            {
+                if (_blurPool.Remove(_evictBlurScratch[i], out BlurPair? oldPair))
+                {
+                    slot.DeferDestroy(oldPair.A);
+                    slot.DeferDestroy(oldPair.B);
+                }
+            }
+            _evictBlurScratch.Clear();
         }
-        _evictScratch.Clear();
     }
 
     private void UploadImageTexture(FrameSlot slot, Image img)
@@ -1014,17 +1081,23 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         }
     }
 
-    private nint AllocateDescriptorSet(nint pool, nint layout)
+    private nint AllocateDescriptorSet(FrameSlot slot, nint layout)
     {
         var ai = new DescriptorSetAllocateInfo
         {
             SType = Vk.StructureType.DescriptorSetAllocateInfo,
-            Pool = pool,
+            Pool = slot.ActiveDescriptorPool,
             Count = 1,
             Layouts = &layout,
         };
         nint set = 0;
-        Loader.Check("vkAllocateDescriptorSets", _device.Functions.AllocateDescriptorSets(_device.Handle, &ai, &set));
+        int res = _device.Functions.AllocateDescriptorSets(_device.Handle, &ai, &set);
+        if (res is Vk.Result.ErrorOutOfPoolMemory or Vk.Result.ErrorFragmented)
+        {
+            ai.Pool = slot.AdvanceDescriptorPool(CreateDescriptorPool);
+            res = _device.Functions.AllocateDescriptorSets(_device.Handle, &ai, &set);
+        }
+        Loader.Check("vkAllocateDescriptorSets", res);
         return set;
     }
 
@@ -1088,10 +1161,12 @@ internal sealed unsafe class VulkanScenePass : IDisposable
 
         _allocator.DestroyImage(_maskAtlas.Image);
         _allocator.DestroyImage(_colorAtlas.Image);
-        _allocator.DestroyImage(_blurA);
-        _allocator.DestroyImage(_blurB);
-        _blurA = null;
-        _blurB = null;
+        foreach (BlurPair pair in _blurPool.Values)
+        {
+            _allocator.DestroyImage(pair.A);
+            _allocator.DestroyImage(pair.B);
+        }
+        _blurPool.Clear();
         _maskAtlas = default;
         _colorAtlas = default;
 
@@ -1119,6 +1194,13 @@ internal sealed unsafe class VulkanScenePass : IDisposable
         public ulong Version = version;
         public ulong LastUsedFrame = lastUsedFrame;
         public bool Transient = transient;
+    }
+
+    private sealed class BlurPair(GpuImage a, GpuImage b, ulong lastUsedFrame)
+    {
+        public readonly GpuImage A = a;
+        public readonly GpuImage B = b;
+        public ulong LastUsedFrame = lastUsedFrame;
     }
 
     private struct CachedAtlas

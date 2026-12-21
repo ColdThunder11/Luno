@@ -334,13 +334,11 @@ public sealed class TextLayout
                     return line.OffsetX + (isRtl ? maxX : minX);
                 }
 
-                int clusterEnd = j < glyphs.Length
-                    ? Math.Clamp(glyphs[j].Cluster, cluster + 1, line.End)
-                    : Math.Clamp(run.End, NextClusterInText(cluster, line.End), line.End);
-                if (clusterEnd <= cluster)
-                {
-                    clusterEnd = NextClusterInText(cluster, line.End);
-                }
+                int nextLogical = isRtl
+                    ? (i > 0 ? glyphs[i - 1].Cluster : run.End)
+                    : (j < glyphs.Length ? glyphs[j].Cluster : run.End);
+                int fallbackEnd = NextClusterInText(cluster, line.End);
+                int clusterEnd = nextLogical > cluster ? Math.Min(nextLogical, line.End) : fallbackEnd;
 
                 if (index > cluster && index < clusterEnd)
                 {
@@ -364,7 +362,7 @@ public sealed class TextLayout
 
     private static bool IsWordChar(string s, int index)
     {
-        char c = s[index];
-        return char.IsLetterOrDigit(c) || c == '_';
+        if ((uint)index >= (uint)s.Length) return false;
+        return char.IsLetterOrDigit(s, index) || s[index] == '_';
     }
 }

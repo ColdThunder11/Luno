@@ -88,7 +88,7 @@ internal sealed class TextInputController
           .OnTextInput(HandleTextInput)
           .OnTextComposition(HandleTextComposition)
           .OnFocusChanged(HandleFocusChanged)
-          .OnCustomPaint(Paint)
+          .OnCustomPaint(Paint, volatilePaint: false)
           .WithCaretRect(GetCaretRectDip);
 
         // Keep caret clamped & repaint whenever external code mutates the signal.

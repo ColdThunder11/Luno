@@ -231,14 +231,16 @@ internal sealed unsafe class Win32TrayIcon : ITrayIcon
 
     private void ShowNativePopupMenu()
     {
+        if (_disposed) return;
+        TrayMenuItem[] menu = _menu;
         nint hMenu = Win32.CreatePopupMenu();
         if (hMenu == 0) return;
 
         try
         {
-            for (int i = 0; i < _menu.Length; i++)
+            for (int i = 0; i < menu.Length; i++)
             {
-                TrayMenuItem item = _menu[i];
+                TrayMenuItem item = menu[i];
                 if (item.IsSeparator)
                 {
                     Win32.AppendMenuW(hMenu, Mf.Separator, 0, null);
@@ -263,9 +265,9 @@ internal sealed unsafe class Win32TrayIcon : ITrayIcon
             uint cmd = Win32.TrackPopupMenuEx(hMenu, Tpm.RightButton | Tpm.Nonotify | Tpm.ReturnCmd, pt.X, pt.Y, _hwnd, null);
             Win32.PostMessageW(_hwnd, Msg.Null, 0, 0);
 
-            if (cmd >= 1 && cmd <= (uint)_menu.Length)
+            if (!_disposed && cmd >= 1 && cmd <= (uint)menu.Length)
             {
-                _menu[cmd - 1].OnClick?.Invoke();
+                menu[cmd - 1].OnClick?.Invoke();
             }
         }
         finally

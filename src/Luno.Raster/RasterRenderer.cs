@@ -106,10 +106,11 @@ public sealed class RasterRenderer
             {
                 ref readonly Op op = ref checkOps[i];
                 if (op.Kind != OpKind.Effect || op.Rect.Empty()) continue;
-                int ex0 = (int)MathF.Floor(op.Rect.X) - 1;
-                int ey0 = (int)MathF.Floor(op.Rect.Y) - 1;
-                int ex1 = (int)MathF.Ceiling(op.Rect.X + op.Rect.W) + 1;
-                int ey1 = (int)MathF.Ceiling(op.Rect.Y + op.Rect.H) + 1;
+                Rect eb = op.Transform.Set ? op.Transform.Bounds(op.Rect) : op.Rect;
+                int ex0 = (int)MathF.Floor(eb.X) - 1;
+                int ey0 = (int)MathF.Floor(eb.Y) - 1;
+                int ex1 = (int)MathF.Ceiling(eb.X + eb.W) + 1;
+                int ey1 = (int)MathF.Ceiling(eb.Y + eb.H) + 1;
                 if (ex1 > rx0 && ex0 < rx1 && ey1 > ry0 && ey0 < ry1)
                 {
                     regionHasBackdrop = true;
@@ -733,7 +734,7 @@ public sealed class RasterRenderer
                             atlas.Pix[off + 1] / 255f,
                             atlas.Pix[off + 2] / 255f,
                             atlas.Pix[off + 3] / 255f);
-                        BlendOver(pix, row, sample * (glyphColor.W * clipCov));
+                        BlendOver(pix, row, sample * (glyphColor.W * opOpacity * clipCov));
                     }
                     else if (g.Subpixel)
                     {
@@ -741,7 +742,7 @@ public sealed class RasterRenderer
                         Vector3 raw = new(atlas.Pix[off] / 255f, atlas.Pix[off + 1] / 255f, atlas.Pix[off + 2] / 255f);
                         Vector4 c = hasGrad
                             ? SdfMath.EvalPaint(lx, ly, op.Paint, rect, gc1, gc2, op.Gradient, stops) * opOpacity
-                            : SdfMath.Premul(glyphColor);
+                            : SdfMath.Premul(glyphColor) * opOpacity;
                         Vector3 straight = c.W > 0f ? new Vector3(c.X, c.Y, c.Z) / c.W : Vector3.Zero;
                         Vector3 sc = Scene.Scene.SubpixelCoverage(raw, straight, contrast, boost, gamma);
                         Vector3 w = sc * (c.W * clipCov);
@@ -754,7 +755,7 @@ public sealed class RasterRenderer
                         if (raw <= 0f) { row += 4; continue; }
                         Vector4 c = hasGrad
                             ? SdfMath.EvalPaint(lx, ly, op.Paint, rect, gc1, gc2, op.Gradient, stops) * opOpacity
-                            : SdfMath.Premul(glyphColor);
+                            : SdfMath.Premul(glyphColor) * opOpacity;
                         Vector3 straight = c.W > 0f ? new Vector3(c.X, c.Y, c.Z) / c.W : Vector3.Zero;
                         float cov = Scene.Scene.TextCoverage(raw, straight, contrast, boost, gamma) * clipCov;
                         BlendOver(pix, row, c * cov);

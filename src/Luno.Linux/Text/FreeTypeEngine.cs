@@ -544,6 +544,10 @@ public sealed unsafe class FreeTypeEngine : ITextEngine
             }
             HarfBuzz.Shape(font, _buffer);
             HarfBuzz.GlyphsOf(_buffer, out HbGlyphInfo* infos, out HbGlyphPosition* positions, out count);
+            if (count > glyphs.Length)
+            {
+                glyphs = new LaidGlyph[count];
+            }
             for (int i = 0; i < count; i++)
             {
                 // Shaping gives the glyphs as they are drawn, left to right: the order a right-to-left run reads in is the reverse of that.

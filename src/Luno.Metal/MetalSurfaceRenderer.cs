@@ -113,14 +113,21 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
             // Render into persistent _backingTex (supports BackdropBlur + multi-rect LoadActionLoad)
             _pass.Encode(cmdBuf, _backingTex, MtlConst.PixelFormatBGRA8Unorm, scene, damageSpan);
 
-            // Blit _backingTex -> CAMetalLayer drawable texture
-            nint blit = MetalObjC.SendNint(cmdBuf, MetalObjC.Sel("blitCommandEncoder"));
-            MetalObjC.SendCopyTexture(
-                blit,
-                MetalObjC.Sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-                _backingTex, 0, 0, new MTLOrigin(0, 0, 0), new MTLSize((nuint)scene.Width, (nuint)scene.Height, 1),
-                dstTex, 0, 0, new MTLOrigin(0, 0, 0));
-            MetalObjC.SendVoid(blit, MetalObjC.Sel("endEncoding"));
+            // Blit _backingTex -> CAMetalLayer drawable texture (clamped to actual drawable size during rapid resize)
+            nuint dstW = MetalObjC.SendNuint(dstTex, MetalObjC.Sel("width"));
+            nuint dstH = MetalObjC.SendNuint(dstTex, MetalObjC.Sel("height"));
+            nuint blitW = Math.Min((nuint)scene.Width, dstW);
+            nuint blitH = Math.Min((nuint)scene.Height, dstH);
+            if (blitW > 0 && blitH > 0)
+            {
+                nint blit = MetalObjC.SendNint(cmdBuf, MetalObjC.Sel("blitCommandEncoder"));
+                MetalObjC.SendCopyTexture(
+                    blit,
+                    MetalObjC.Sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
+                    _backingTex, 0, 0, new MTLOrigin(0, 0, 0), new MTLSize(blitW, blitH, 1),
+                    dstTex, 0, 0, new MTLOrigin(0, 0, 0));
+                MetalObjC.SendVoid(blit, MetalObjC.Sel("endEncoding"));
+            }
 
             MetalObjC.SendVoid(cmdBuf, MetalObjC.Sel("presentDrawable:"), drawable);
             MetalObjC.SendVoid(cmdBuf, MetalObjC.Sel("commit"));

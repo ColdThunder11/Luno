@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Luno.Core;
 using Luno.Platform;
 using Luno.Reactive;
@@ -24,8 +25,20 @@ public readonly record struct MenuItem(string Label, Action? OnClick = null, boo
 
 public static class Overlays
 {
-    private static readonly Dictionary<UiTree, Element> ActiveMenus = [];
-    private static readonly Dictionary<UiTree, Element> ToastStacks = [];
+    private sealed class ActiveMenuEntry(Element backdrop, Action? dismiss)
+    {
+        public readonly Element Backdrop = backdrop;
+        public readonly Action? Dismiss = dismiss;
+    }
+
+    private static readonly ConditionalWeakTable<UiTree, ActiveMenuEntry> ActiveMenus = new();
+    private static readonly ConditionalWeakTable<UiTree, Element> ToastStacks = new();
+
+    internal static void RegisterActiveMenu(UiTree tree, Element backdrop, Action? dismiss = null)
+    {
+        DismissContextMenu(tree);
+        ActiveMenus.AddOrUpdate(tree, new ActiveMenuEntry(backdrop, dismiss));
+    }
 
     /// <summary>Opens a floating context menu at (<paramref name="xDip"/>, <paramref name="yDip"/>) inside <paramref name="tree"/>.</summary>
     public static void ShowContextMenu(UiTree tree, float xDip, float yDip, params MenuItem[] items) =>
@@ -119,17 +132,24 @@ public static class Overlays
         }
 
         backdrop.Add(panel);
-        ActiveMenus[tree] = backdrop;
+        ActiveMenus.AddOrUpdate(tree, new ActiveMenuEntry(backdrop, null));
         tree.OverlayRoot.Add(backdrop);
         tree.Focus(backdrop);
     }
 
     public static void DismissContextMenu(UiTree tree)
     {
-        if (ActiveMenus.TryGetValue(tree, out Element? existing))
+        if (ActiveMenus.TryGetValue(tree, out ActiveMenuEntry? existing))
         {
             ActiveMenus.Remove(tree);
-            tree.OverlayRoot.Remove(existing);
+            if (existing.Dismiss is not null)
+            {
+                existing.Dismiss();
+            }
+            else if (existing.Backdrop.Parent == tree.OverlayRoot)
+            {
+                tree.OverlayRoot.Remove(existing.Backdrop);
+            }
         }
     }
 
@@ -143,7 +163,8 @@ public static class Overlays
                 .Gap(8f)
                 .AlignItems(Align.End)
                 .ZIndex(950);
-            ToastStacks[tree] = stack;
+            stack.NonBlockingOverlay = true;
+            ToastStacks.AddOrUpdate(tree, stack);
             tree.OverlayRoot.Add(stack);
         }
 
@@ -177,7 +198,18 @@ public static class Overlays
         {
             if (toast.Parent == stack)
             {
-                toast.BeginExit(() => stack.Remove(toast));
+                toast.BeginExit(() =>
+                {
+                    stack.Remove(toast);
+                    if (stack.Children.Count == 0)
+                    {
+                        ToastStacks.Remove(tree);
+                        if (stack.Parent == tree.OverlayRoot)
+                        {
+                            tree.OverlayRoot.Remove(stack);
+                        }
+                    }
+                });
             }
         });
     }
@@ -258,6 +290,7 @@ public static class Overlays
                           .Color(th.Text)
                           .Shadow(0f, 6f, 16f, th.Shadow);
                     });
+                tip.NonBlockingOverlay = true;
                 tree.OverlayRoot.Add(tip);
             });
         });

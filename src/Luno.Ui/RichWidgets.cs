@@ -18,6 +18,7 @@ internal static class RichWidgets
     {
         var el = new Element(ElementKind.Box);
         int anchor = 0, caret = 0;
+        bool autoWidth = false;
         TextLayout? cached = null;
         string? cachedText = null;
         float cachedW = -1f;
@@ -44,13 +45,15 @@ internal static class RichWidgets
               string s = getter() ?? string.Empty;
               if (anchor > s.Length) anchor = s.Length;
               if (caret > s.Length) caret = s.Length;
-              if (e.Tree?.TextSystem is { } ts && e.Style.Width is null)
+              if (e.Tree?.TextSystem is { } ts && (e.Style.Width is null || autoWidth))
               {
                   var st = new TextStyle(e.Style.FontFamily ?? "system-ui", e.Style.FontSize ?? 14f, e.Style.FontWeight ?? FontWeight.Regular, e.Style.Italic ?? false, e.Style.LineHeight ?? 20f);
                   TextLayout measured = ts.Layout(s, in st, maxWidth: 0f);
-                  e.MinWidth(MathF.Ceiling(measured.Width + 2f));
+                  autoWidth = true;
+                  e.Width(MathF.Ceiling(measured.Width + 2f));
                   e.MinHeight(MathF.Max(20f, MathF.Ceiling(measured.Height)));
               }
+              e.MinContentWidthOverride = (e.Style.NoEllipsis ?? false) ? null : 0f;
               e.MarkPaintDirty();
           })
           .OnPointerDown(pe =>
@@ -105,7 +108,7 @@ internal static class RichWidgets
               }
               Color col = node.Style.TextColor ?? th.Text;
               ts.Paint(scene, tl, r.X, r.Y, scale, TextSelectionPaint.ApplyOpacity(col, opacity));
-          });
+          }, volatilePaint: false);
 
         return el;
     }
@@ -121,7 +124,7 @@ internal static class RichWidgets
             .OnCustomPaint((scene, el, scale, opacity) =>
             {
                 PaintImageOp(scene, el, image, fit, pixelated, grayscale, scale, opacity);
-            });
+            }, volatilePaint: false);
     }
 
     public static Element CreateReactiveImage(
@@ -171,7 +174,7 @@ internal static class RichWidgets
             {
                 PaintImageOp(scene, el, img, fit, pixelated, grayscale, scale, opacity);
             }
-        });
+        }, volatilePaint: false);
 
         return box;
     }
@@ -209,21 +212,23 @@ internal static class RichWidgets
         el.RunInScope(_scope =>
         {
             var cts = new System.Threading.CancellationTokenSource();
+            int disposed = 0;
             Reactive.Reactive.OnCleanup(() =>
             {
-                cts.Cancel();
-                cts.Dispose();
+                System.Threading.Volatile.Write(ref disposed, 1);
+                try { cts.Cancel(); } catch (ObjectDisposedException) { }
             });
 
+            System.Threading.CancellationToken token = cts.Token;
             _ = System.Threading.Tasks.Task.Run(async () =>
             {
                 try
                 {
-                    Scene.Image decoded = await ImageLoader.FromUrlAsync(url, cts.Token).ConfigureAwait(false);
-                    if (cts.IsCancellationRequested) return;
+                    Scene.Image decoded = await ImageLoader.FromUrlAsync(url, token).ConfigureAwait(false);
+                    if (System.Threading.Volatile.Read(ref disposed) != 0) return;
                     Action apply = () =>
                     {
-                        if (!cts.IsCancellationRequested) imgSignal.Set(decoded);
+                        if (System.Threading.Volatile.Read(ref disposed) == 0) imgSignal.Set(decoded);
                     };
                     if (ImageLoader.PostToMain is { } post) post(apply);
                     else apply();
@@ -232,7 +237,11 @@ internal static class RichWidgets
                 {
                     // Keep placeholder visible on network/decode error.
                 }
-            }, cts.Token);
+                finally
+                {
+                    cts.Dispose();
+                }
+            });
         });
 
         return el;

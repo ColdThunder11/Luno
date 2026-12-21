@@ -1658,6 +1658,136 @@ internal static class Program
             Assert.True(squeezed.Style.FlexShrink == 1f, "NoEllipsis(false) preserves prior FlexShrink style");
         });
 
+        Test.Run("NumberInput preserves TextInput editing and ShowToast does not block global Commands", () =>
+        {
+            Signal<int> num = Reactive.Reactive.NewSignal(42);
+            int cmdRuns = 0;
+            using var tree = new UiTree(() =>
+                Column(
+                    NumberInput(num, min: 0, max: 100).WithTag("num-box")
+                ).Padding(12f));
+
+            tree.Commands.Bind(new Shortcut(Key.S, Modifiers.Ctrl), new Command("save", () => cmdRuns++));
+            tree.Layout(360f, 160f);
+
+            // Find inner TextInput inside NumberInput
+            Element numBox = tree.FindByTag("num-box")!;
+            Element input = numBox.Children[1];
+            tree.Focus(input);
+
+            // Up arrow still steps value
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Up });
+            Assert.Equal(43, num.Peek(), "NumberInput Up arrow increments value");
+
+            // Backspace must still reach TextInputController (previously overwritten by NumberInput.OnKeyDown!)
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.End });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Backspace });
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.Enter });
+            Assert.Equal(4, num.Peek(), "NumberInput Backspace + Enter edits underlying TextInput");
+
+            // Showing a Toast must NOT disable global Commands shortcuts, and must remove empty stack after exit
+            Overlays.ShowToast(tree, "Saved!", ToastKind.Success, durationSeconds: 0.2);
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.KeyPressed, Key = Key.S, Mods = Modifiers.Ctrl });
+            Assert.Equal(1, cmdRuns, "global Command still executes while Toast is visible");
+
+            var sc = new Luno.Scene.Scene();
+            tree.AdvanceTime(0.3);
+            tree.Paint(sc, 360f, 160f, 1f);
+            tree.AdvanceTime(1.0);
+            tree.Paint(sc, 360f, 160f, 1f);
+            Assert.Equal(0, tree.OverlayRoot.Children.Count, "empty Toast stack removed from OverlayRoot after exit");
+        });
+
+        Test.Run("NoWrap single-line ellipsis truncates mid-word, SelectableText shrinks, and Pass 1 shares space fairly", () =>
+        {
+            using var tree = new UiTree(() =>
+                Column(
+                    Row(
+                        Label("Save Changes").NoWrap().MaxLines(1).Width(75f).WithTag("nowrap-ell")
+                    ),
+                    Row(
+                        Label("Alpha Long Label That Shrinks").WithTag("sib-a"),
+                        Label("Bravo Long Label That Shrinks").WithTag("sib-b")
+                    ).Width(200f),
+                    Row(
+                        SelectableText("Very long selectable paragraph that should not blow up AutoMinSize").WithTag("sel-long"),
+                        Button("OK", () => { }).NoEllipsis()
+                    ).Gap(8f)
+                ).Padding(8f));
+
+            tree.Layout(240f, 200f);
+
+            // NoWrap + MaxLines(1) keeps characters from second word ("Save Cha…") instead of breaking at space ("Save …")
+            Element nowrapEll = tree.FindByTag("nowrap-ell")!;
+            Assert.True(nowrapEll.CachedTextLayout is { IsTruncated: true }, "NoWrap MaxLines(1) truncates");
+            Assert.Greater(nowrapEll.CachedTextLayout!.Lines[0].End, 5, $"NoWrap ellipsis keeps chars past space (End={nowrapEll.CachedTextLayout.Lines[0].End})");
+
+            // Pass 1 must not starve sib-b: both equal-length labels share 200px fairly (~100px each)
+            Element sibA = tree.FindByTag("sib-a")!;
+            Element sibB = tree.FindByTag("sib-b")!;
+            Assert.Near(sibA.LayoutRect.W, sibB.LayoutRect.W, 2f, $"equal shrinkable siblings share space fairly ({sibA.LayoutRect.W} vs {sibB.LayoutRect.W})");
+
+            // SelectableText (~550px unwrapped) must not inflate ComputeMinContentSize past the fixed 200px row + 16px padding
+            (float minW, _) = tree.ComputeMinContentSize(out bool hasNoEllipsis);
+            Assert.True(hasNoEllipsis, "sibling button NoEllipsis detected");
+            Assert.True(minW < 250f, $"SelectableText must not blow up ComputeMinContentSize ({minW})");
+        });
+
+        Test.Run("UiPainter offsets CustomPaintHandler, flushes exiting ghosts on hidden parent, and ScrollView reserves wrapped gutter", () =>
+        {
+            Rect observedRect = default;
+            int externalCounter = 0;
+            int customPaints = 0;
+            Signal<bool> parentVis = Reactive.Reactive.NewSignal(true);
+            Element ghost = Label("Ghost").Exit(e => e.Opacity = 0f).Transition(AnimationSpec.Fast);
+            Element hostBox = Box(ghost).BindStyle(el => el.Visible(parentVis.Get()));
+
+            using var tree = new UiTree(() =>
+                Column(
+                    Box().Size(40f, 20f).Translate(15f, 25f).OnCustomPaint((sc, el, scale, op) =>
+                    {
+                        observedRect = el.LayoutRect;
+                        customPaints++;
+                        sc.Ops.Add(new Luno.Scene.Op
+                        {
+                            Kind = Luno.Scene.OpKind.Fill,
+                            Rect = new Rect(el.LayoutRect.X * scale, el.LayoutRect.Y * scale, el.LayoutRect.W * scale, el.LayoutRect.H * scale),
+                            Color = new Color((byte)(externalCounter * 40), 100, 200, 255),
+                        });
+                    }).WithTag("custom-shifted"),
+                    hostBox,
+                    ScrollView(
+                        Label("Word1 Word2 Word3 Word4 Word5 Word6 Word7 Word8 Word9 Word10 Word11 Word12 Word13 Word14 Word15 Word16").WithTag("wrapped-in-scroll")
+                    ).Width(140f).Height(60f).WithTag("wrap-scroll")
+                ).Padding(0f));
+
+            var s1 = new Luno.Scene.Scene();
+            var s2 = new Luno.Scene.Scene();
+            tree.Paint(s1, 300f, 300f, 1f);
+            Element custom = tree.FindByTag("custom-shifted")!;
+            Assert.Near(custom.LayoutRect.X + 15f, observedRect.X, 0.5f, "CustomPaintHandler receives translated X");
+            Assert.Near(custom.LayoutRect.Y + 25f, observedRect.Y, 0.5f, "CustomPaintHandler receives translated Y");
+
+            // Public OnCustomPaint defaults to volatile so external state changes repaint under Scene.Kept
+            int paintsBefore = customPaints;
+            externalCounter = 2;
+            tree.Paint(s2, 300f, 300f, 1f);
+            Assert.Greater(customPaints, paintsBefore, "public OnCustomPaint repaints as volatile under Scene.Kept");
+
+            // Vertical ScrollView reserves scrollbar gutter even when wrapping is what pushes content past viewport height
+            Element wrapScroll = tree.FindByTag("wrap-scroll")!;
+            Element wrappedLabel = tree.FindByTag("wrapped-in-scroll")!;
+            Assert.Greater(wrapScroll.ScrollContentHeight, wrapScroll.LayoutRect.H, "wrapped label overflows scroll viewport");
+            Assert.True(wrappedLabel.LayoutRect.W <= wrapScroll.LayoutRect.W - LayoutEngine.VerticalScrollbarGutter + 1f,
+                $"wrapped child ({wrappedLabel.LayoutRect.W}) leaves room for scrollbar gutter in {wrapScroll.LayoutRect.W}");
+
+            // Exiting ghost inside a hidden parent is flushed rather than leaked forever
+            ghost.BeginExit(() => hostBox.Remove(ghost));
+            parentVis.Set(false);
+            tree.Paint(s1, 300f, 300f, 1f);
+            Assert.Equal(0, hostBox.Children.Count, "exiting ghost flushed when parent becomes invisible");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }

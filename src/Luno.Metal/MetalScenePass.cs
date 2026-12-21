@@ -35,9 +35,7 @@ internal sealed unsafe class MetalScenePass : IDisposable
     private ulong _colorGen, _colorVer;
 
     private readonly Dictionary<ulong, (nint Tex, int W, int H, ulong Ver)> _imageCache = [];
-
-    private nint _blurA, _blurB;
-    private int _blurW, _blurH;
+    private readonly Dictionary<(nuint Format, int W, int H), (nint A, nint B)> _blurPool = [];
 
     private bool _disposed;
 
@@ -250,9 +248,9 @@ internal sealed unsafe class MetalScenePass : IDisposable
 
     private nint RunBackdropBlurPasses(nint cmdBuffer, nint sourceTarget, nuint format, BackdropSpec spec)
     {
-        EnsureBlurTextures(format, spec.TexWidth, spec.TexHeight);
+        (nint blurA, nint blurB) = GetOrCreateBlurTextures(format, spec.TexWidth, spec.TexHeight);
 
-        // Pass 1: Downsample sourceTarget -> _blurA
+        // Pass 1: Downsample sourceTarget -> blurA
         var downPc = new MTLPassConstants
         {
             OriginX = spec.OriginX,
@@ -262,11 +260,11 @@ internal sealed unsafe class MetalScenePass : IDisposable
             Down = spec.Down,
             Mode = 0,
         };
-        RunFullPass(cmdBuffer, _blurA, format, "down", sourceTarget, spec.TexWidth, spec.TexHeight, in downPc);
+        RunFullPass(cmdBuffer, blurA, format, "down", sourceTarget, spec.TexWidth, spec.TexHeight, in downPc);
 
         if (spec.Radius > 0 && spec.Sigma > 0f)
         {
-            // Pass 2: Horizontal Gaussian blur _blurA -> _blurB
+            // Pass 2: Horizontal Gaussian blur blurA -> blurB
             var blurH = new MTLPassConstants
             {
                 LimitX = spec.TexWidth - 1,
@@ -277,16 +275,16 @@ internal sealed unsafe class MetalScenePass : IDisposable
                 Sigma = spec.Sigma,
                 Mode = 0,
             };
-            RunFullPass(cmdBuffer, _blurB, format, "blur", _blurA, spec.TexWidth, spec.TexHeight, in blurH);
+            RunFullPass(cmdBuffer, blurB, format, "blur", blurA, spec.TexWidth, spec.TexHeight, in blurH);
 
-            // Pass 3: Vertical Gaussian blur _blurB -> _blurA
+            // Pass 3: Vertical Gaussian blur blurB -> blurA
             var blurV = blurH;
             blurV.DirX = 0;
             blurV.DirY = 1;
-            RunFullPass(cmdBuffer, _blurA, format, "blur", _blurB, spec.TexWidth, spec.TexHeight, in blurV);
+            RunFullPass(cmdBuffer, blurA, format, "blur", blurB, spec.TexWidth, spec.TexHeight, in blurV);
         }
 
-        return _blurA;
+        return blurA;
     }
 
     private void RunFullPass(nint cmdBuffer, nint dstTex, nuint format, string fragFunc, nint srcTex, int w, int h, in MTLPassConstants pc)
@@ -400,16 +398,19 @@ internal sealed unsafe class MetalScenePass : IDisposable
         return tex;
     }
 
-    private void EnsureBlurTextures(nuint format, int w, int h)
+    private (nint A, nint B) GetOrCreateBlurTextures(nuint format, int w, int h)
     {
-        if (_blurA != 0 && _blurW >= w && _blurH >= h) return;
-        if (_blurA != 0) MetalObjC.Release(_blurA);
-        if (_blurB != 0) MetalObjC.Release(_blurB);
-        _blurW = Math.Max(w, _blurW);
-        _blurH = Math.Max(h, _blurH);
+        var key = (format, w, h);
+        if (_blurPool.TryGetValue(key, out (nint A, nint B) pair))
+        {
+            return pair;
+        }
         const nuint usage = MtlConst.UsageShaderRead | MtlConst.UsageRenderTarget;
-        _blurA = _device.CreateTexture2D(format, _blurW, _blurH, usage, MtlConst.StorageModePrivate);
-        _blurB = _device.CreateTexture2D(format, _blurW, _blurH, usage, MtlConst.StorageModePrivate);
+        nint a = _device.CreateTexture2D(format, w, h, usage, MtlConst.StorageModePrivate);
+        nint b = _device.CreateTexture2D(format, w, h, usage, MtlConst.StorageModePrivate);
+        pair = (a, b);
+        _blurPool[key] = pair;
+        return pair;
     }
 
     public void Dispose()
@@ -420,8 +421,12 @@ internal sealed unsafe class MetalScenePass : IDisposable
         if (_stopsTex != 0) MetalObjC.Release(_stopsTex);
         if (_maskTex != 0) MetalObjC.Release(_maskTex);
         if (_colorTex != 0) MetalObjC.Release(_colorTex);
-        if (_blurA != 0) MetalObjC.Release(_blurA);
-        if (_blurB != 0) MetalObjC.Release(_blurB);
+        foreach (var pair in _blurPool.Values)
+        {
+            if (pair.A != 0) MetalObjC.Release(pair.A);
+            if (pair.B != 0) MetalObjC.Release(pair.B);
+        }
+        _blurPool.Clear();
         foreach (var kv in _imageCache.Values) MetalObjC.Release(kv.Tex);
         _imageCache.Clear();
     }

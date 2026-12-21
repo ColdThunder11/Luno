@@ -72,8 +72,7 @@ public sealed unsafe class VulkanOffscreenRenderer : IDisposable
         nint fence = _slot!.Fence;
         Loader.Check("vkWaitForFences", _device.Functions.WaitForFences(_device.Handle, 1, &fence, 1, ulong.MaxValue));
         Loader.Check("vkResetCommandPool", _device.Functions.ResetCommandPool(_device.Handle, _slot.CommandPool, 0));
-        Loader.Check("vkResetDescriptorPool", _device.Functions.ResetDescriptorPool(_device.Handle, _slot.DescriptorPool, 0));
-        _slot.ResetForFrame(_allocator!);
+        _slot.ResetForFrame(_device, _allocator!);
 
         var beginInfo = new CommandBufferBeginInfo
         {

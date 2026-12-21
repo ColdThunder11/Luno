@@ -178,35 +178,9 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         el.Dirty &= ~(DirtyFlags.Paint | DirtyFlags.SubtreePaint);
         if (!el.IsVisible)
         {
+            FlushExitingDescendants(el);
             RecordPaintCache(el, curFrame, opStart, 0, el.VolatileCustomPaint, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
             return el.VolatileCustomPaint;
-        }
-
-        // Early viewport culling for elements completely outside an enclosing clip/scroll container.
-        if (clipDip is { } clip && !el.IsExiting && el.TransitionState is null && el.Style.Position != PositionMode.Absolute)
-        {
-            bool canCull = el.Children.Count == 0
-                || (el.Style.Overflow ?? Overflow.Visible) != Overflow.Visible
-                || parentClipsFlow;
-            if (canCull && (el.Style.TranslateX ?? 0f) == 0f && (el.Style.TranslateY ?? 0f) == 0f && (el.Style.Scale ?? 1f) == 1f)
-            {
-                Rect r = el.LayoutRect;
-                float margin = 2f;
-                if (el.Style.Shadow is { Inset: false } cullShadow)
-                {
-                    margin += cullShadow.Blur * 3f + MathF.Max(MathF.Abs(cullShadow.OffsetX), MathF.Abs(cullShadow.OffsetY)) + MathF.Max(0f, cullShadow.Spread);
-                }
-                float left = r.X + offsetX - margin;
-                float top = r.Y + offsetY - margin;
-                float right = r.X + offsetX + r.W + margin;
-                float bottom = r.Y + offsetY + r.H + margin;
-                if (right <= clip.X || left >= clip.X + clip.W || bottom <= clip.Y || top >= clip.Y + clip.H)
-                {
-                    CulledElements++;
-                    RecordPaintCache(el, curFrame, opStart, 0, el.VolatileCustomPaint, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
-                    return el.VolatileCustomPaint;
-                }
-            }
         }
 
         Style baseStyle = el.Style;
@@ -283,6 +257,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         float opacity = Math.Clamp(parentOpacity * visuals.Opacity, 0f, 1f);
         if (opacity <= 0.001f)
         {
+            FlushExitingDescendants(el);
             RecordPaintCache(el, curFrame, opStart, 0, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
             return hasDynamic;
         }
@@ -294,6 +269,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         Overflow overflow = baseStyle.Overflow ?? Overflow.Visible;
         if (!hasArea && (el.Children.Count == 0 || overflow is Overflow.Hidden or Overflow.Scroll))
         {
+            FlushExitingDescendants(el);
             RecordPaintCache(el, curFrame, opStart, 0, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
             return hasDynamic;
         }
@@ -312,6 +288,30 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                 scaledH);
         }
 
+        BoxShadow? shadow = stateOverlay?.Shadow ?? focusOverlay?.Shadow ?? baseStyle.Shadow;
+
+        // Viewport culling after state/transition visuals are resolved; only cull leaves or clipping containers
+        // so Overflow.Visible parents never drop Absolute/shadowed children, and flush any exiting descendants.
+        if (clipDip is { } clip && baseStyle.Position != PositionMode.Absolute && (el.Children.Count == 0 || overflow != Overflow.Visible))
+        {
+            float margin = 2f;
+            if (shadow is { Inset: false } cullShadow)
+            {
+                margin += cullShadow.Blur * 3f + MathF.Max(MathF.Abs(cullShadow.OffsetX), MathF.Abs(cullShadow.OffsetY)) + MathF.Max(0f, cullShadow.Spread);
+            }
+            float left = dipRect.X - margin;
+            float top = dipRect.Y - margin;
+            float right = dipRect.X + dipRect.W + margin;
+            float bottom = dipRect.Y + dipRect.H + margin;
+            if (right <= clip.X || left >= clip.X + clip.W || bottom <= clip.Y || top >= clip.Y + clip.H)
+            {
+                FlushExitingDescendants(el);
+                CulledElements++;
+                RecordPaintCache(el, curFrame, opStart, 0, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
+                return hasDynamic;
+            }
+        }
+
         var pxRect = new Rect(dipRect.X * scale, dipRect.Y * scale, dipRect.W * scale, dipRect.H * scale);
         CornerRadius radius = MathF.Abs(visuals.Radius - baseRadius.TopLeft) > 0.05f
             ? CornerRadius.All(visuals.Radius, baseRadius.Continuous)
@@ -319,7 +319,6 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         Vector4 radiiPx = radius.ToVector4(scale);
 
         // 1. Box shadow (outer)
-        BoxShadow? shadow = stateOverlay?.Shadow ?? focusOverlay?.Shadow ?? baseStyle.Shadow;
         if (hasArea && shadow is { Inset: false } sh && sh.Color.A > 0)
         {
             float spreadPx = sh.Spread * scale;
@@ -525,9 +524,18 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             }
         }
 
-        if (hasArea)
+        if (hasArea && el.CustomPaintHandler is { } customPaint)
         {
-            el.CustomPaintHandler?.Invoke(scene, el, scale, opacity);
+            bool shifted = !SameRect(dipRect, layoutRect);
+            if (shifted) el.LayoutRect = dipRect;
+            try
+            {
+                customPaint(scene, el, scale, opacity);
+            }
+            finally
+            {
+                if (shifted) el.LayoutRect = layoutRect;
+            }
         }
 
         // 6. Vertical scrollbar overlay (ScrollView, VirtualList, TextArea)
@@ -575,6 +583,25 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
 
         RecordPaintCache(el, curFrame, opStart, scene.Ops.Count - opStart, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
         return hasDynamic;
+    }
+
+    private static void FlushExitingDescendants(Element el)
+    {
+        int count = el.Children.Count;
+        if (count == 0) return;
+        for (int i = count - 1; i >= 0; i--)
+        {
+            Element child = el.Children[i];
+            if (child.IsExiting)
+            {
+                child.PaintCacheFrame = 0;
+                child.CompleteExit();
+            }
+            else if (child.Children.Count > 0)
+            {
+                FlushExitingDescendants(child);
+            }
+        }
     }
 
     private static void RecordPaintCache(

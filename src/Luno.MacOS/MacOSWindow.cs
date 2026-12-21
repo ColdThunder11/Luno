@@ -21,6 +21,7 @@ internal sealed unsafe class MacOSWindow : IWindow
     private readonly nint _delegateObj;
     private MacOSSurface? _surface;
     private bool _closed;
+    private bool _released;
 
     internal MacOSWindow(MacOSBackend backend, WindowOptions options, WindowHandler handler)
     {
@@ -225,16 +226,26 @@ internal sealed unsafe class MacOSWindow : IWindow
 
     public void Dispose()
     {
-        if (_closed) return;
-        _closed = true;
-        DelegateMap.TryRemove(_delegateObj, out _);
+        if (!_closed)
+        {
+            _closed = true;
+            DelegateMap.TryRemove(_delegateObj, out _);
+            ObjC.SendVoid(_nsWindow, ObjC.Sel("setDelegate:"), 0);
+            _surface?.Dispose();
+            _surface = null;
+            ObjC.SendVoid(_nsWindow, ObjC.Sel("close"));
+            _backend.RemoveWindow(this);
+        }
+        ReleaseNative();
+    }
+
+    private void ReleaseNative()
+    {
+        if (_released) return;
+        _released = true;
         ObjC.SendVoid(_nsWindow, ObjC.Sel("setDelegate:"), 0);
-        _surface?.Dispose();
-        _surface = null;
-        ObjC.SendVoid(_nsWindow, ObjC.Sel("close"));
         ObjC.Release(_delegateObj);
         ObjC.Release(_nsWindow);
-        _backend.RemoveWindow(this);
     }
 
     private static void EnsureDelegateClass()
@@ -268,6 +279,7 @@ internal sealed unsafe class MacOSWindow : IWindow
             w._surface = null;
             w._backend.RemoveWindow(w);
             w._handler.Closed();
+            w.ReleaseNative();
         }
     }
 
