@@ -1,4 +1,4 @@
-// Replaceable execution backend for CPU band rendering (PLAN.md WebAssembly constraint #2).
+// Replaceable execution backend for CPU band rendering (single-thread or parallel bands).
 
 namespace Luno.Raster;
 
