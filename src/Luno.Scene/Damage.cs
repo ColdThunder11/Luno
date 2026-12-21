@@ -304,6 +304,12 @@ public partial class Differ
     public bool ByKept() => KeptMode;
 
     /// <summary>
+    /// Reports whether the remembered frame already has the same <see cref="Scene.Frame"/>
+    /// as <paramref name="s"/> (for example after a zero-damage identity DiffKept).
+    /// </summary>
+    public bool MatchesLastFrame(Scene s) => Valid && s.Frame != 0 && Frame == s.Frame;
+
+    /// <summary>
     /// Counts returns how many times Diff and Remember were called, which tell
     /// whether the scene Diff was given last follows the one remembered as a
     /// renderer drew it.
@@ -346,7 +352,7 @@ public partial class Differ
                 {
                     continue;
                 }
-                IntRect need = s.BackdropOf(op.Transform.Bounds(op.Rect), fx.Blur, s.Width, s.Height).Area.Union(NextRects[i]);
+                IntRect need = s.BackdropOf(op.Transform.Bounds(op.Rect), MathF.Max(fx.Blur, 1f), s.Width, s.Height).Area.Union(NextRects[i]);
                 // Visit only the original regions. AddRect may append more.
                 int have = damage.Count;
                 for (int j = 0; j < have; j++)

@@ -17,7 +17,8 @@ namespace Luno.Ui;
 /// </summary>
 public sealed class UiWindowHost : WindowHandler
 {
-    private readonly Scene.Scene _scene = new();
+    private readonly Scene.Scene[] _scenes = [new(), new()];
+    private int _sceneIndex;
     private readonly Func<ISurface, ISurfaceRenderer> _rendererFactory;
     private readonly Func<ISurface, ISurfaceRenderer>? _fallbackRendererFactory;
     private readonly Action<Action>? _postToMain;
@@ -144,9 +145,11 @@ public sealed class UiWindowHost : WindowHandler
         }
 
         Tree.Tick();
-        Tree.Paint(_scene, widthDip, heightDip, scale);
+        Scene.Scene scene = _scenes[_sceneIndex];
+        _sceneIndex ^= 1;
+        Tree.Paint(scene, widthDip, heightDip, scale);
 
-        if (RenderWithRecovery(surface))
+        if (RenderWithRecovery(surface, scene))
         {
             surface.MarkPresented();
             FramesDrawn++;
@@ -172,11 +175,11 @@ public sealed class UiWindowHost : WindowHandler
         return false;
     }
 
-    private bool RenderWithRecovery(ISurface surface)
+    private bool RenderWithRecovery(ISurface surface, Scene.Scene scene)
     {
         try
         {
-            return _renderer!.Render(_scene);
+            return _renderer!.Render(scene);
         }
         catch (SurfaceDeviceLostException)
         {
@@ -189,7 +192,7 @@ public sealed class UiWindowHost : WindowHandler
             {
                 _renderer = _rendererFactory(surface);
                 _rendererName = _renderer.Name;
-                return _renderer.Render(_scene);
+                return _renderer.Render(scene);
             }
             catch
             {
@@ -199,7 +202,7 @@ public sealed class UiWindowHost : WindowHandler
                 {
                     _renderer = _fallbackRendererFactory(surface);
                     _rendererName = _renderer.Name;
-                    return _renderer.Render(_scene);
+                    return _renderer.Render(scene);
                 }
                 throw;
             }

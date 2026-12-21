@@ -1388,6 +1388,98 @@ internal static class Program
             Assert.True(foundInputClip, "TextInput PushClip op emitted");
         });
 
+        Test.Run("UiPainter reuses clean subtrees via Scene.Kept + Differ.KeptMode and invalidates cleanly", () =>
+        {
+            Signal<int> counter = Reactive.Reactive.NewSignal(0);
+            int canvasValue = 1;
+            int canvasPaints = 0;
+
+            Func<Element> buildTree = () => Column(
+                Card(
+                    Label("Static Panel A"),
+                    Label("Static Sub-item 1"),
+                    Label("Static Sub-item 2")
+                ).Padding(10f).Gap(4f).WithTag("static-a"),
+                Card(
+                    Label(() => $"Count: {counter.Get()}").WithTag("dyn-label")
+                ).Padding(10f).WithTag("dyn-card"),
+                Card(
+                    Label("Static Panel B"),
+                    Button("Static Btn", () => { })
+                ).Padding(10f).Gap(4f).WithTag("static-b"),
+                Canvas((sc, rect, scale) =>
+                {
+                    canvasPaints++;
+                    byte r = (byte)Math.Clamp(40 + canvasValue * 40, 0, 255);
+                    sc.Ops.Add(new Luno.Scene.Op
+                    {
+                        Kind = Luno.Scene.OpKind.Fill,
+                        Rect = new Rect(rect.X * scale, rect.Y * scale, rect.W * scale, rect.H * scale),
+                        Color = new Color(r, 120, 200, 255),
+                    });
+                }).Height(24f).WithTag("volatile-canvas")
+            ).Padding(12f).Gap(8f);
+
+            using var tree = new UiTree(buildTree);
+            var differ = new Luno.Scene.Differ();
+            var sceneA = new Luno.Scene.Scene();
+            var sceneB = new Luno.Scene.Scene();
+            var raster = new RasterRenderer();
+            var imgInc = new RasterImage(360, 320);
+
+            // Frame 1: initial full paint
+            tree.Paint(sceneA, 360f, 320f, 1f);
+            Assert.True(sceneA.Frame != 0, "frame 1 assigns Scene.Frame");
+            Assert.Equal(0UL, sceneA.KeptFrom, "frame 1 has no KeptFrom");
+            int fullPainted = tree.Painter.PaintedElements;
+            _ = differ.Diff(sceneA);
+            differ.Remember(sceneA);
+            raster.Render(imgInc, sceneA);
+
+            // Frame 2: only counter changes -> static sibling cards must be reused via Scene.Kept & Differ.KeptMode!
+            counter.Set(1);
+            tree.Paint(sceneB, 360f, 320f, 1f);
+            Assert.Equal(sceneA.Frame, sceneB.KeptFrom, "frame 2 references frame 1 via KeptFrom");
+            Assert.Greater(tree.Painter.KeptSubtrees, 0, "static sibling subtrees must be kept");
+            Assert.Greater(tree.Painter.KeptOps, 0, "static sibling ops must be copied");
+            Assert.True(tree.Painter.PaintedElements < fullPainted, $"expected fewer painted elements ({tree.Painter.PaintedElements} < {fullPainted})");
+            (var dmg2, bool ok2) = differ.Diff(sceneB);
+            Assert.True(ok2, "Differ.Diff succeeds on Kept scene");
+            Assert.True(differ.ByKept(), "Differ must run in KeptMode");
+            Assert.Greater(dmg2.Count, 0, "changed counter label produces damage");
+            differ.Remember(sceneB);
+            raster.Render(imgInc, sceneB, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(dmg2));
+
+            // Verify incremental Kept paint + partial raster matches a brand-new fresh UiTree byte-for-byte!
+            using var freshTree = new UiTree(buildTree);
+            var freshScene = new Luno.Scene.Scene();
+            freshTree.Paint(freshScene, 360f, 320f, 1f);
+            var imgFresh = new RasterImage(360, 320);
+            raster.Render(imgFresh, freshScene);
+            Assert.True(imgInc.Pixels.AsSpan().SequenceEqual(imgFresh.Pixels), "Kept incremental render matches fresh full render byte-for-byte");
+
+            // Frame 3..5: multi-frame ping-pong (exercises KeepSame keptSpare reuse + volatile Canvas)
+            int paintsBefore = canvasPaints;
+            canvasValue = 3;
+            tree.Paint(sceneA, 360f, 320f, 1f);
+            Assert.Greater(canvasPaints, paintsBefore, "volatile Views.Canvas must still repaint even when not marked dirty");
+            (var dmg3, bool ok3) = differ.Diff(sceneA);
+            Assert.True(ok3 && differ.ByKept() && dmg3.Count > 0, "volatile Canvas change detected via KeptMode");
+            differ.Remember(sceneA);
+
+            // Frame 4: zero changes -> 0 damage rects in KeptMode!
+            tree.Paint(sceneB, 360f, 320f, 1f);
+            (var dmg4, bool ok4) = differ.Diff(sceneB);
+            Assert.True(ok4 && differ.ByKept(), "idle frame runs in KeptMode");
+            Assert.Equal(0, dmg4.Count, "idle frame has 0 damage rects");
+
+            // Frame 5: theme switch invalidates Kept cache cleanly
+            tree.Theme.Set(Theme.Light);
+            tree.Paint(sceneA, 360f, 320f, 1f);
+            Assert.Equal(0UL, sceneA.KeptFrom, "theme switch forces clean full paint without stale Kept");
+            Assert.Equal(0, tree.Painter.KeptSubtrees, "no subtrees reused across theme switch");
+        });
+
         FluentTests.Run();
         return Test.Exit();
     }

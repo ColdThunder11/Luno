@@ -444,6 +444,76 @@ internal static class PixelParityTests
         Console.WriteLine($"  parity [multi-rect damage x{multiRects.Count}]: gpuMaxDiff={gpuMultiMax}/255, cpuMaxDiff={cpuMultiMax}/255");
         Assert.Equal(0, gpuMultiMax, "Vulkan multi-rect incremental == full frame ");
         Assert.Equal(0, cpuMultiMax, "CPU multi-rect incremental == full frame ");
+
+        // BackdropBlur local dirty-rect parity:
+        // Case A: change far away from frosted glass card -> AddBackdrops keeps damage localized (glass NOT redrawn)
+        // Case B: change behind frosted glass card -> AddBackdrops expands to glass + blur apron (still partial, NOT full frame!)
+        // Case C: both change simultaneously -> 2 disjoint regions (glass apron + far corner), 0px diff vs full frame!
+        Scene.Scene MakeBackdropScene(Color behindStripe, Color farCornerBadge)
+        {
+            var s = new Scene.Scene { Width = 400, Height = 300, Clear = new Color(18, 22, 34, 255) };
+            s.Effects.Add(new EffectOp { Effect = Effect.BackdropBlur, Blur = 12f });
+            // Rich background card + colored stripe behind the frosted glass
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 380, 280), Radii = new Vector4(12), Color = new Color(28, 36, 54, 255) });
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(50, 50, 90, 70), Radii = new Vector4(10), Color = behindStripe });
+            // Frosted glass panel in upper-left (30,30)-(150,130)
+            s.Ops.Add(new Op { Kind = OpKind.Effect, Rect = new Rect(30, 30, 120, 100), Radii = new Vector4(14), Continuous = true, Start = 0, Opacity = 1f });
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(30, 30, 120, 100), Radii = new Vector4(14), Continuous = true, Color = new Color(255, 255, 255, 38), Border = new Vector4(1.5f), BorderColor = new Color(255, 255, 255, 110) });
+            // Small badge far away in bottom-right corner (340,250)-(376,274)
+            s.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(340, 250, 36, 24), Radii = new Vector4(6), Color = farCornerBadge });
+            return s;
+        }
+
+        Scene.Scene bdBase = MakeBackdropScene(new Color(235, 90, 110, 255), new Color(80, 180, 255, 255));
+        Scene.Scene bdFarOnly = MakeBackdropScene(new Color(235, 90, 110, 255), new Color(90, 235, 130, 255));
+        Scene.Scene bdBoth = MakeBackdropScene(new Color(250, 195, 65, 255), new Color(220, 110, 255, 255));
+
+        var dBd = new Differ();
+        _ = dBd.Diff(bdBase);
+        dBd.Remember(bdBase);
+
+        // Case A: far corner only -> must NOT expand to glass card
+        (var bdDmgA, bool bdOkA) = dBd.Diff(bdFarOnly);
+        Assert.True(bdOkA && bdDmgA.Count == 1, "far-corner change produces 1 damage rect");
+        bdDmgA = dBd.AddBackdrops(bdFarOnly, bdDmgA);
+        Assert.Equal(1, bdDmgA.Count, "AddBackdrops must not expand damage far from glass card ");
+        Assert.True(!bdDmgA[0].Overlaps(IntRect.Rect(30, 30, 150, 130)), "far-corner damage stays disjoint from glass card");
+
+        _ = gpu.RenderToPremulRgba(bdBase);
+        byte[] gpuBdAInc = gpu.RenderToPremulRgba(bdFarOnly, CollectionsMarshal.AsSpan(bdDmgA));
+        byte[] gpuBdAFull = gpu.RenderToPremulRgba(bdFarOnly);
+        int gpuBdAMax = MaxDiff(gpuBdAInc, gpuBdAFull);
+
+        var cpuBdImg = new RasterImage(400, 300);
+        cpu.Render(cpuBdImg, bdBase);
+        cpu.Render(cpuBdImg, bdFarOnly, CollectionsMarshal.AsSpan(bdDmgA));
+        var cpuBdAFresh = new RasterImage(400, 300);
+        cpu.Render(cpuBdAFresh, bdFarOnly);
+        int cpuBdAMax = MaxDiff(cpuBdImg.ToPremulRgba(), cpuBdAFresh.ToPremulRgba());
+        Console.WriteLine($"  parity [backdrop-blur far-corner partial]: gpuMaxDiff={gpuBdAMax}/255, cpuMaxDiff={cpuBdAMax}/255");
+        Assert.Equal(0, gpuBdAMax, "Vulkan backdrop far-corner partial == full ");
+        Assert.Equal(0, cpuBdAMax, "CPU backdrop far-corner partial == full ");
+        dBd.Remember(bdFarOnly);
+
+        // Case C: both behind glass AND far corner change -> AddBackdrops expands glass apron + keeps 2 disjoint rects (< 65% area)
+        (var bdDmgC, bool bdOkC) = dBd.Diff(bdBoth);
+        Assert.True(bdOkC && bdDmgC.Count == 2, $"expected 2 damage rects before AddBackdrops, got {bdDmgC.Count}");
+        bdDmgC = dBd.AddBackdrops(bdBoth, bdDmgC);
+        Assert.Equal(2, bdDmgC.Count, "AddBackdrops keeps glass apron and far corner as 2 disjoint rects ");
+        Assert.False(DamageRects.ExceedsAreaThreshold(CollectionsMarshal.AsSpan(bdDmgC), 400, 300), "backdrop partial area must stay below 65% full-frame threshold");
+
+        _ = gpu.RenderToPremulRgba(bdFarOnly);
+        byte[] gpuBdCInc = gpu.RenderToPremulRgba(bdBoth, CollectionsMarshal.AsSpan(bdDmgC));
+        byte[] gpuBdCFull = gpu.RenderToPremulRgba(bdBoth);
+        int gpuBdCMax = MaxDiff(gpuBdCInc, gpuBdCFull);
+
+        cpu.Render(cpuBdImg, bdBoth, CollectionsMarshal.AsSpan(bdDmgC));
+        var cpuBdCFresh = new RasterImage(400, 300);
+        cpu.Render(cpuBdCFresh, bdBoth);
+        int cpuBdCMax = MaxDiff(cpuBdImg.ToPremulRgba(), cpuBdCFresh.ToPremulRgba());
+        Console.WriteLine($"  parity [backdrop-blur behind+far multi-rect x{bdDmgC.Count}]: gpuMaxDiff={gpuBdCMax}/255, cpuMaxDiff={cpuBdCMax}/255");
+        Assert.Equal(0, gpuBdCMax, "Vulkan backdrop behind+far partial == full ");
+        Assert.Equal(0, cpuBdCMax, "CPU backdrop behind+far partial == full ");
     }
 
     private static int MaxDiff(byte[] a, byte[] b)

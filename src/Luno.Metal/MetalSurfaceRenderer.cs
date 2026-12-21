@@ -81,12 +81,20 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
             (List<IntRect> damageRects, bool ok) = _differ.Diff(scene);
             if (!resized && ok && damageRects.Count == 0)
             {
+                if (!_differ.MatchesLastFrame(scene))
+                {
+                    _differ.Remember(scene);
+                }
                 return true; // Static frame: 0 GPU draw!
             }
 
             ReadOnlySpan<IntRect> damageSpan = default;
-            if (!resized && ok && damageRects.Count > 0 && scene.Effects.Count == 0)
+            if (!resized && ok && damageRects.Count > 0)
             {
+                if (scene.Effects.Count > 0)
+                {
+                    damageRects = _differ.AddBackdrops(scene, damageRects);
+                }
                 ReadOnlySpan<IntRect> candidate = CollectionsMarshal.AsSpan(damageRects);
                 if (!DamageRects.ExceedsAreaThreshold(candidate, scene.Width, scene.Height))
                 {

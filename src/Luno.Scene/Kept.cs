@@ -7,6 +7,112 @@ namespace Luno.Scene;
 public partial class Scene
 {
     /// <summary>
+    /// CopyOps appends <paramref name="count"/> ops starting at <paramref name="from"/> from
+    /// <paramref name="prev"/> into this scene, copying any referenced glyphs, stops, effects,
+    /// words, and wide colors, and records the resulting kept run via <see cref="Keep"/>.
+    /// </summary>
+    public void CopyOps(Scene prev, int from, int count)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+        int destStart = Ops.Count;
+        ReadOnlySpan<Op> srcOps = CollectionsMarshal.AsSpan(prev.Ops);
+        ReadOnlySpan<Glyph> srcGlyphs = CollectionsMarshal.AsSpan(prev.Glyphs);
+        ReadOnlySpan<Stop> srcStops = CollectionsMarshal.AsSpan(prev.Stops);
+        ReadOnlySpan<EffectOp> srcEffects = CollectionsMarshal.AsSpan(prev.Effects);
+        ReadOnlySpan<WideColors> srcWide = CollectionsMarshal.AsSpan(prev.Wide);
+
+        for (int i = 0; i < count; i++)
+        {
+            Op op = srcOps[from + i];
+
+            if (op.Kind == OpKind.Glyphs)
+            {
+                int gStart = Glyphs.Count;
+                int s0 = Math.Max(0, op.Start);
+                int s1 = Math.Min(srcGlyphs.Length, op.End);
+                for (int gi = s0; gi < s1; gi++)
+                {
+                    Glyph g = srcGlyphs[gi];
+                    if (g.Wide != 0 && g.Wide <= srcWide.Length)
+                    {
+                        Wide.Add(srcWide[g.Wide - 1]);
+                        g.Wide = (ushort)Wide.Count;
+                    }
+                    Glyphs.Add(g);
+                }
+                op.Start = gStart;
+                op.End = Glyphs.Count;
+            }
+            else if (op.Kind == OpKind.Effect && op.Start >= 0 && op.Start < srcEffects.Length)
+            {
+                EffectOp fx = srcEffects[op.Start];
+                if (fx.Glyphs.Y > fx.Glyphs.X)
+                {
+                    int gStart = Glyphs.Count;
+                    int s0 = Math.Max(0, fx.Glyphs.X);
+                    int s1 = Math.Min(srcGlyphs.Length, fx.Glyphs.Y);
+                    for (int gi = s0; gi < s1; gi++)
+                    {
+                        Glyph g = srcGlyphs[gi];
+                        if (g.Wide != 0 && g.Wide <= srcWide.Length)
+                        {
+                            Wide.Add(srcWide[g.Wide - 1]);
+                            g.Wide = (ushort)Wide.Count;
+                        }
+                        Glyphs.Add(g);
+                    }
+                    fx.Glyphs = new IntPoint(gStart, Glyphs.Count);
+                }
+                if (fx.Uniforms.Count > 0)
+                {
+                    int wStart = Words.Count;
+                    for (int wi = 0; wi < fx.Uniforms.Count; wi++) Words.Add(fx.Uniforms[wi]);
+                    fx.Uniforms = new ListSlice<uint>(Words, wStart, fx.Uniforms.Count);
+                }
+                if (fx.WideUniforms.List != null)
+                {
+                    int wStart = Words.Count;
+                    for (int wi = 0; wi < fx.WideUniforms.Count; wi++) Words.Add(fx.WideUniforms[wi]);
+                    fx.WideUniforms = new ListSlice<uint>(Words, wStart, fx.WideUniforms.Count);
+                }
+                if (fx.Instances.List != null)
+                {
+                    int wStart = Words.Count;
+                    for (int wi = 0; wi < fx.Instances.Count; wi++) Words.Add(fx.Instances[wi]);
+                    fx.Instances = new ListSlice<uint>(Words, wStart, fx.Instances.Count);
+                }
+                op.Start = Effects.Count;
+                Effects.Add(fx);
+            }
+
+            if (op.Stops.Y > op.Stops.X)
+            {
+                int stStart = Stops.Count;
+                int s0 = Math.Max(0, op.Stops.X);
+                int s1 = Math.Min(srcStops.Length, op.Stops.Y);
+                for (int si = s0; si < s1; si++)
+                {
+                    Stops.Add(srcStops[si]);
+                }
+                op.Stops = new IntPoint(stStart, Stops.Count);
+            }
+
+            if (op.Wide != 0 && op.Wide <= srcWide.Length)
+            {
+                Wide.Add(srcWide[op.Wide - 1]);
+                op.Wide = (ushort)Wide.Count;
+            }
+
+            Ops.Add(op);
+        }
+
+        Keep(destStart, from, count);
+    }
+
+    /// <summary>
     /// KeepSame adds to the Kept runs of s the ops it painted anew that are
     /// the same as the ones of prev, the scene painted before it, they took
     /// the place of: between two runs of ops copied, the ops of each scene
@@ -30,6 +136,7 @@ public partial class Scene
         }
         List<KeptRun> runs = ValidKept(prev.Ops.Count);
         List<KeptRun> outRuns = keptSpare;
+        outRuns.Clear();
         int at = 0, from = 0;
         KeptRun end = new KeptRun { At = Ops.Count, From = prev.Ops.Count };
         for (int k = 0; k <= runs.Count; k++)

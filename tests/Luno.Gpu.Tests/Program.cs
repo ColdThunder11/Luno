@@ -211,6 +211,28 @@ internal static class Program
             Assert.Equal(new IntRect(new IntPoint(10, 10), new IntPoint(90, 90)), norm[0], "merged bounds ");
         });
 
+        Test.Run("Damage-rect culling skips untouched BackdropBlur effects and keeps intersecting ones", () =>
+        {
+            var scene = new Scene.Scene { Width = 400, Height = 300 };
+            scene.Effects.Add(new EffectOp { Effect = Effect.BackdropBlur, Blur = 12f });
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(0, 0, 400, 300), Color = new Color(30, 40, 60, 255) });
+            scene.Ops.Add(new Op { Kind = OpKind.Effect, Rect = new Rect(40, 40, 120, 90), Radii = new Vector4(12), Start = 0, Opacity = 1f });
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(340, 250, 40, 30), Color = new Color(255, 80, 90, 255) });
+
+            var builder = new SceneBuilder();
+            // Damage strictly in bottom-right corner: BackdropBlur batch must NOT be emitted!
+            builder.Build(scene, resolveImage: null, [new IntRect(new IntPoint(335, 245), new IntPoint(385, 285))]);
+            int blurBatchesOff = 0;
+            foreach (Batch b in builder.Batches) if (b.Class == BatchClass.BackdropBlur) blurBatchesOff++;
+            Assert.Equal(0, blurBatchesOff, "off-damage BackdropBlur must be culled ");
+
+            // Damage overlapping the glass card: BackdropBlur batch MUST be emitted!
+            builder.Build(scene, resolveImage: null, [new IntRect(new IntPoint(20, 20), new IntPoint(180, 150))]);
+            int blurBatchesOn = 0;
+            foreach (Batch b in builder.Batches) if (b.Class == BatchClass.BackdropBlur) blurBatchesOn++;
+            Assert.Equal(1, blurBatchesOn, "intersecting BackdropBlur must be emitted ");
+        });
+
         return Test.Exit();
     }
 }

@@ -98,7 +98,27 @@ public sealed class RasterRenderer
     {
         if (rx0 >= rx1 || ry0 >= ry1) return;
 
-        if (!hasBackdropEffect)
+        bool regionHasBackdrop = false;
+        if (hasBackdropEffect)
+        {
+            ReadOnlySpan<Op> checkOps = CollectionsMarshal.AsSpan(active.Ops);
+            for (int i = 0; i < checkOps.Length; i++)
+            {
+                ref readonly Op op = ref checkOps[i];
+                if (op.Kind != OpKind.Effect || op.Rect.Empty()) continue;
+                int ex0 = (int)MathF.Floor(op.Rect.X) - 1;
+                int ey0 = (int)MathF.Floor(op.Rect.Y) - 1;
+                int ex1 = (int)MathF.Ceiling(op.Rect.X + op.Rect.W) + 1;
+                int ey1 = (int)MathF.Ceiling(op.Rect.Y + op.Rect.H) + 1;
+                if (ex1 > rx0 && ex0 < rx1 && ey1 > ry0 && ey0 < ry1)
+                {
+                    regionHasBackdrop = true;
+                    break;
+                }
+            }
+        }
+
+        if (!regionHasBackdrop)
         {
             int regH = ry1 - ry0;
             int bandCount = (regH + BandRows - 1) / BandRows;
@@ -212,6 +232,12 @@ public sealed class RasterRenderer
         EffectOp eop = scene.Effects[op.Start];
         if (eop.Effect?.Backdrop != true || eop.Blur <= 0.1f) return;
 
+        int x0 = Math.Max(bx0, (int)MathF.Floor(op.Rect.X) - 1);
+        int y0 = Math.Max(by0, (int)MathF.Floor(op.Rect.Y) - 1);
+        int x1 = Math.Min(bx1, (int)MathF.Ceiling(op.Rect.X + op.Rect.W) + 1);
+        int y1 = Math.Min(by1, (int)MathF.Ceiling(op.Rect.Y + op.Rect.H) + 1);
+        if (x0 >= x1 || y0 >= y1) return;
+
         int frameW = target.Width, frameH = target.Height;
         int down = eop.Blur >= 12f ? 2 : 1;
         float sigma = MathF.Max(0.5f, (eop.Blur * 0.5f) / down);
@@ -300,12 +326,6 @@ public sealed class RasterRenderer
         }
 
         // Composite blurred backdrop onto target masked by rounded-rect SDF and clip stack
-        int x0 = Math.Max(bx0, (int)MathF.Floor(op.Rect.X) - 1);
-        int y0 = Math.Max(by0, (int)MathF.Floor(op.Rect.Y) - 1);
-        int x1 = Math.Min(bx1, (int)MathF.Ceiling(op.Rect.X + op.Rect.W) + 1);
-        int y1 = Math.Min(by1, (int)MathF.Ceiling(op.Rect.Y + op.Rect.H) + 1);
-        if (x0 >= x1 || y0 >= y1) return;
-
         Vector4 radii = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
         float opAlpha = op.Opacity == 0f ? 1f : Math.Clamp(op.Opacity, 0f, 1f);
         float invDown = 1f / down;

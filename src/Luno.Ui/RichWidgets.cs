@@ -269,11 +269,13 @@ internal static class RichWidgets
 
     public static Element CreateCanvas(Action<Scene.Scene, Rect, float> draw)
     {
-        return new Element(ElementKind.Box)
+        var el = new Element(ElementKind.Box)
             .Overflow(Overflow.Hidden)
-            .OnCustomPaint((scene, el, scale, _) =>
+            .OnCustomPaint((scene, node, scale, _) =>
             {
-                draw(scene, el.LayoutRect, scale);
+                draw(scene, node.LayoutRect, scale);
             });
+        el.VolatileCustomPaint = true;
+        return el;
     }
 }

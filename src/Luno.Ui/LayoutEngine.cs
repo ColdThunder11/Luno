@@ -291,6 +291,10 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             return;
         }
 
+        if (!SameRect(el.LayoutRect, bounds))
+        {
+            el.Dirty |= DirtyFlags.Paint;
+        }
         el.LayoutRect = bounds;
         el.Dirty &= ~(DirtyFlags.Layout | DirtyFlags.SubtreeLayout);
         el.HasArrangeCache = true;
@@ -354,6 +358,10 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             Element ch = el.Children[i];
             if (!ch.IsVisible)
             {
+                if (!SameRect(ch.LayoutRect, default))
+                {
+                    ch.Dirty |= DirtyFlags.Paint;
+                }
                 ch.LayoutRect = default;
             }
             else if (ch.IsExiting)

@@ -10,7 +10,18 @@ namespace Luno.Ui;
 
 internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
 {
+    private readonly Scene.Scene _swapScene = new();
+    private Scene.Scene? _prevScene;
+    private ulong _lastFrame;
+    private int _lastOpCount;
+    private Theme? _lastTheme;
+    private ulong _lastMaskAtlasGen;
+    private ulong _lastColorAtlasGen;
+
     internal int CulledElements { get; private set; }
+    internal int KeptSubtrees { get; private set; }
+    internal int KeptOps { get; private set; }
+    internal int PaintedElements { get; private set; }
 
     public void Paint(
         Scene.Scene scene,
@@ -20,26 +31,156 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         float viewportHeightDip,
         float scale,
         Color clearColor,
+        InheritedText rootText,
+        Theme? theme = null)
+    {
+        int widthPx = Math.Max(1, (int)MathF.Round(viewportWidthDip * scale));
+        int heightPx = Math.Max(1, (int)MathF.Round(viewportHeightDip * scale));
+
+        Scene.Scene? prev = _prevScene;
+        if (ReferenceEquals(scene, prev))
+        {
+            // Single-Scene caller (e.g. headless test reusing one Scene): O(1) swap storage
+            // so the previous frame's ops stay intact while we paint into scene.
+            _swapScene.SwapStorage(scene);
+            prev = _swapScene;
+        }
+
+        ulong maskGenBefore = textSystem.MaskAtlas.Generation();
+        ulong colorGenBefore = textSystem.ColorAtlas.Generation();
+
+        bool canKeep = prev is not null
+            && prev.Frame != 0
+            && prev.Frame == _lastFrame
+            && prev.Ops.Count == _lastOpCount
+            && prev.Width == widthPx
+            && prev.Height == heightPx
+            && MathF.Abs(prev.Scale - scale) < 1e-5f
+            && prev.Clear == clearColor
+            && ReferenceEquals(_lastTheme, theme)
+            && maskGenBefore == _lastMaskAtlasGen
+            && colorGenBefore == _lastColorAtlasGen;
+
+        PaintPass(scene, canKeep ? prev : null, root, overlayRoot, widthPx, heightPx, scale, clearColor, rootText);
+
+        // If a dirty text element caused a glyph atlas reset/repack mid-frame, any glyphs copied
+        // from prev before the reset have stale UVs — cleanly redo once without Kept reuse.
+        ulong maskGenAfter = textSystem.MaskAtlas.Generation();
+        ulong colorGenAfter = textSystem.ColorAtlas.Generation();
+        if (canKeep && (maskGenAfter != maskGenBefore || colorGenAfter != colorGenBefore))
+        {
+            PaintPass(scene, prev: null, root, overlayRoot, widthPx, heightPx, scale, clearColor, rootText);
+            canKeep = false;
+        }
+
+        if (canKeep)
+        {
+            scene.KeepSame(prev);
+        }
+
+        _prevScene = scene;
+        _lastFrame = scene.Frame;
+        _lastOpCount = scene.Ops.Count;
+        _lastTheme = theme;
+        _lastMaskAtlasGen = textSystem.MaskAtlas.Generation();
+        _lastColorAtlasGen = textSystem.ColorAtlas.Generation();
+    }
+
+    private void PaintPass(
+        Scene.Scene scene,
+        Scene.Scene? prev,
+        Element root,
+        Element? overlayRoot,
+        int widthPx,
+        int heightPx,
+        float scale,
+        Color clearColor,
         InheritedText rootText)
     {
         CulledElements = 0;
-        int widthPx = Math.Max(1, (int)MathF.Round(viewportWidthDip * scale));
-        int heightPx = Math.Max(1, (int)MathF.Round(viewportHeightDip * scale));
+        KeptSubtrees = 0;
+        KeptOps = 0;
+        PaintedElements = 0;
+
         scene.Reset(widthPx, heightPx, clearColor);
         scene.Scale = scale;
         scene.Background = clearColor;
 
-        PaintElement(scene, root, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText, clipDip: null, parentClipsFlow: false);
+        ulong curFrame = Scene.Scene.NewFrame();
+        scene.Frame = curFrame;
+        ulong prevFrame = 0;
+        if (prev is not null)
+        {
+            prevFrame = prev.Frame;
+            scene.KeptFrom = prevFrame;
+            // Inherit atlas references and text params so frames where all text subtrees
+            // are reused still expose valid atlases to Differ and GPU/CPU renderers.
+            if (prev.MaskAtlas is not null) scene.MaskAtlas = prev.MaskAtlas;
+            if (prev.ColorAtlas is not null) scene.ColorAtlas = prev.ColorAtlas;
+            scene.Text = prev.Text;
+        }
+
+        PaintElement(scene, prev, prevFrame, curFrame, root, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText, clipDip: null, parentClipsFlow: false);
         if (overlayRoot is not null && overlayRoot.Children.Count > 0)
         {
-            PaintElement(scene, overlayRoot, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText, clipDip: null, parentClipsFlow: false);
+            PaintElement(scene, prev, prevFrame, curFrame, overlayRoot, scale, parentOpacity: 1f, offsetX: 0f, offsetY: 0f, rootText, clipDip: null, parentClipsFlow: false);
         }
     }
 
-    private void PaintElement(Scene.Scene scene, Element el, float scale, float parentOpacity, float offsetX, float offsetY, InheritedText inherited, Rect? clipDip, bool parentClipsFlow)
+    private bool PaintElement(
+        Scene.Scene scene,
+        Scene.Scene? prev,
+        ulong prevFrame,
+        ulong curFrame,
+        Element el,
+        float scale,
+        float parentOpacity,
+        float offsetX,
+        float offsetY,
+        InheritedText inherited,
+        Rect? clipDip,
+        bool parentClipsFlow)
     {
+        bool hasClip = clipDip.HasValue;
+        Rect clipVal = clipDip.GetValueOrDefault();
+
+        if (prev is not null
+            && (el.Dirty & (DirtyFlags.Paint | DirtyFlags.SubtreePaint)) == 0
+            && el.PaintCacheFrame == prevFrame
+            && !el.PaintCacheHasDynamic
+            && !el.VolatileCustomPaint
+            && !el.IsExiting
+            && el.TransitionState is not { IsActive: true }
+            && SameRect(el.PaintCacheLayoutRect, el.LayoutRect)
+            && el.PaintCacheOpacity == parentOpacity
+            && el.PaintCacheOffX == offsetX
+            && el.PaintCacheOffY == offsetY
+            && el.PaintCacheText == inherited
+            && el.PaintCacheHasClip == hasClip
+            && (!hasClip || SameRect(el.PaintCacheClipDip, clipVal))
+            && el.PaintCacheClipsFlow == parentClipsFlow)
+        {
+            int dstStart = scene.Ops.Count;
+            int opCount = el.PaintCacheOpCount;
+            if (opCount > 0)
+            {
+                scene.CopyOps(prev, el.PaintCacheOpStart, opCount);
+                KeptOps += opCount;
+            }
+            el.PaintCacheFrame = curFrame;
+            el.PaintCacheOpStart = dstStart;
+            KeptSubtrees++;
+            return false;
+        }
+
+        int opStart = scene.Ops.Count;
+        PaintedElements++;
         el.Dirty &= ~(DirtyFlags.Paint | DirtyFlags.SubtreePaint);
-        if (!el.IsVisible) return;
+        if (!el.IsVisible)
+        {
+            RecordPaintCache(el, curFrame, opStart, 0, el.VolatileCustomPaint, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
+            return el.VolatileCustomPaint;
+        }
 
         // Early viewport culling for elements completely outside an enclosing clip/scroll container.
         if (clipDip is { } clip && !el.IsExiting && el.TransitionState is null && el.Style.Position != PositionMode.Absolute)
@@ -62,7 +203,8 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                 if (right <= clip.X || left >= clip.X + clip.W || bottom <= clip.Y || top >= clip.Y + clip.H)
                 {
                     CulledElements++;
-                    return;
+                    RecordPaintCache(el, curFrame, opStart, 0, el.VolatileCustomPaint, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
+                    return el.VolatileCustomPaint;
                 }
             }
         }
@@ -124,18 +266,26 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             visuals = el.TransitionState.Resolve(in visuals, in transition, enter, el.Tree);
             if (el.IsExiting && !el.TransitionState.IsActive)
             {
+                el.PaintCacheFrame = 0;
                 el.CompleteExit();
-                return;
+                return true;
             }
         }
         else if (el.IsExiting)
         {
+            el.PaintCacheFrame = 0;
             el.CompleteExit();
-            return;
+            return true;
         }
 
+        bool hasDynamic = el.VolatileCustomPaint || el.IsExiting || el.TransitionState is { IsActive: true };
+
         float opacity = Math.Clamp(parentOpacity * visuals.Opacity, 0f, 1f);
-        if (opacity <= 0.001f) return;
+        if (opacity <= 0.001f)
+        {
+            RecordPaintCache(el, curFrame, opStart, 0, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
+            return hasDynamic;
+        }
 
         textProps = textProps with { Color = visuals.TextColor };
 
@@ -144,7 +294,8 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         Overflow overflow = baseStyle.Overflow ?? Overflow.Visible;
         if (!hasArea && (el.Children.Count == 0 || overflow is Overflow.Hidden or Overflow.Scroll))
         {
-            return;
+            RecordPaintCache(el, curFrame, opStart, 0, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
+            return hasDynamic;
         }
 
         float totalOffX = offsetX + visuals.TranslateX;
@@ -340,14 +491,14 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                         for (int i = 0; i < childCount; i++) snapshot[i] = el.Children[i];
                         for (int i = 0; i < snapshot.Length; i++)
                         {
-                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                     else
                     {
                         for (int i = 0; i < childCount; i++)
                         {
-                            PaintElement(scene, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, el.Children[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                 }
@@ -360,14 +511,14 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                         for (int i = 0; i < order.Length; i++) snapshot[i] = el.Children[order[i]];
                         for (int i = 0; i < snapshot.Length; i++)
                         {
-                            PaintElement(scene, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                     else
                     {
                         for (int i = 0; i < order.Length; i++)
                         {
-                            PaintElement(scene, el.Children[order[i]], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, el.Children[order[i]], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                         }
                     }
                 }
@@ -421,7 +572,41 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         {
             scene.Ops.Add(new Op { Kind = OpKind.PopClip });
         }
+
+        RecordPaintCache(el, curFrame, opStart, scene.Ops.Count - opStart, hasDynamic, parentOpacity, offsetX, offsetY, inherited, hasClip, clipVal, parentClipsFlow);
+        return hasDynamic;
     }
+
+    private static void RecordPaintCache(
+        Element el,
+        ulong frame,
+        int opStart,
+        int opCount,
+        bool hasDynamic,
+        float parentOpacity,
+        float offsetX,
+        float offsetY,
+        in InheritedText inherited,
+        bool hasClip,
+        in Rect clipVal,
+        bool parentClipsFlow)
+    {
+        el.PaintCacheFrame = frame;
+        el.PaintCacheOpStart = opStart;
+        el.PaintCacheOpCount = opCount;
+        el.PaintCacheHasDynamic = hasDynamic;
+        el.PaintCacheLayoutRect = el.LayoutRect;
+        el.PaintCacheOpacity = parentOpacity;
+        el.PaintCacheOffX = offsetX;
+        el.PaintCacheOffY = offsetY;
+        el.PaintCacheText = inherited;
+        el.PaintCacheHasClip = hasClip;
+        el.PaintCacheClipDip = clipVal;
+        el.PaintCacheClipsFlow = parentClipsFlow;
+    }
+
+    private static bool SameRect(in Rect a, in Rect b) =>
+        a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H;
 
     private static Vector4 ComputeLinearGradientEndpoints(Rect r, float angleDeg)
     {

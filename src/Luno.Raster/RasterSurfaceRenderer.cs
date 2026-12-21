@@ -39,14 +39,22 @@ public sealed class RasterSurfaceRenderer(ISurface surface) : ISurfaceRenderer
             (List<IntRect> rects, bool ok) = _differ.Diff(scene);
             if (ok && rects.Count == 0)
             {
+                if (!_differ.MatchesLastFrame(scene))
+                {
+                    _differ.Remember(scene);
+                }
                 return true; // Static frame: 0 rasterization and 0 PresentPixels upload!
             }
-            if (!ok || scene.Effects.Count > 0)
+            if (!ok)
             {
                 _raster.Render(_image!, scene);
             }
             else
             {
+                if (scene.Effects.Count > 0)
+                {
+                    rects = _differ.AddBackdrops(scene, rects);
+                }
                 ReadOnlySpan<IntRect> span = CollectionsMarshal.AsSpan(rects);
                 if (DamageRects.ExceedsAreaThreshold(span, scene.Width, scene.Height))
                     _raster.Render(_image!, scene);

@@ -806,6 +806,35 @@ public partial class Scene
     }
 
     /// <summary>
+    /// SwapStorage exchanges all backing lists and frame state with <paramref name="other"/> in O(1),
+    /// enabling zero-copy double-buffering even when callers reuse a single <see cref="Scene"/> instance.
+    /// </summary>
+    public void SwapStorage(Scene other)
+    {
+        (Width, other.Width) = (other.Width, Width);
+        (Height, other.Height) = (other.Height, Height);
+        (Scale, other.Scale) = (other.Scale, Scale);
+        (Zoom, other.Zoom) = (other.Zoom, Zoom);
+        (Clear, other.Clear) = (other.Clear, Clear);
+        (Background, other.Background) = (other.Background, Background);
+        (Ops, other.Ops) = (other.Ops, Ops);
+        (Glyphs, other.Glyphs) = (other.Glyphs, Glyphs);
+        (Stops, other.Stops) = (other.Stops, Stops);
+        (Effects, other.Effects) = (other.Effects, Effects);
+        (Words, other.Words) = (other.Words, Words);
+        (Wide, other.Wide) = (other.Wide, Wide);
+        (Text, other.Text) = (other.Text, Text);
+        (MaskAtlas, other.MaskAtlas) = (other.MaskAtlas, MaskAtlas);
+        (ColorAtlas, other.ColorAtlas) = (other.ColorAtlas, ColorAtlas);
+        (Canvases, other.Canvases) = (other.Canvases, Canvases);
+        (Drawn, other.Drawn) = (other.Drawn, Drawn);
+        (Frame, other.Frame) = (other.Frame, Frame);
+        (KeptFrom, other.KeptFrom) = (other.KeptFrom, KeptFrom);
+        (Kept, other.Kept) = (other.Kept, Kept);
+        (keptSpare, other.keptSpare) = (other.keptSpare, keptSpare);
+    }
+
+    /// <summary>
     /// CopyTo copies the scene's fields into dst for use by TranslationFolder.
     /// </summary>
     internal void CopyTo(Scene dst)

@@ -90,8 +90,12 @@ public static class VirtualizingPanel
             controller.Columns = columns;
             controller.CellWidth = fullWidth / columns;
             controller.Resize(width, height, fullWidth, Height(columns));
-            viewport.ScrollY = controller.Y;
-            viewport.ScrollX = controller.X;
+            if (viewport.ScrollY != controller.Y || viewport.ScrollX != controller.X)
+            {
+                viewport.ScrollY = controller.Y;
+                viewport.ScrollX = controller.X;
+                viewport.MarkPaintDirty();
+            }
             geometry.Set((columns, controller.CellWidth));
             int first = Math.Max(0, (int)(controller.Y / rowHeight) - overscan) * columns;
             int end = Math.Min(list.Count, ((int)MathF.Ceiling((controller.Y + height) / rowHeight) + overscan) * columns);

@@ -302,7 +302,7 @@ public sealed class UiTree : IDisposable
         Layout(widthDip, heightDip);
         Theme t = Theme.Peek();
         InheritedText rootText = InheritedText.Default with { Color = t.Text };
-        _painter.Paint(scene, Root, OverlayRoot, widthDip, heightDip, scale, t.WindowBackground, rootText);
+        _painter.Paint(scene, Root, OverlayRoot, widthDip, heightDip, scale, t.WindowBackground, rootText, t);
         _needsFrame = false;
         SyncTextInputState();
     }

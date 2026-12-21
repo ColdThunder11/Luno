@@ -116,6 +116,10 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
             diffComputed = true;
             if (diffOk && diffRects.Count == 0)
             {
+                if (!_differ.MatchesLastFrame(scene))
+                {
+                    _differ.Remember(scene);
+                }
                 return true;
             }
         }
@@ -165,16 +169,18 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
             {
                 (diffRects, diffOk) = _differ.Diff(scene);
             }
-            if (diffOk && diffRects is { Count: > 0 } && scene.Effects.Count == 0)
+            if (diffOk && diffRects is { Count: > 0 })
             {
+                if (scene.Effects.Count > 0)
+                {
+                    diffRects = _differ.AddBackdrops(scene, diffRects);
+                }
                 ReadOnlySpan<IntRect> candidate = CollectionsMarshal.AsSpan(diffRects);
                 if (!DamageRects.ExceedsAreaThreshold(candidate, width, height))
                 {
                     damageSpan = candidate;
                 }
             }
-            // When backdrop effects (e.g. BackdropBlur) are active and anything changed,
-            // redraw the full frame so blur kernels never sample stale pixels across a partial boundary.
         }
 
         _pass.RecordScene(slot, _swapchain.Backing, scene, damageSpan);

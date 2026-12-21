@@ -114,6 +114,21 @@ public sealed partial class Element
     internal Rect CachedArrangeRect;
     internal InheritedText CachedArrangeText;
 
+    // Subtree Scene.Kept paint cache (records this element's op range in the previous painted Scene).
+    internal ulong PaintCacheFrame;
+    internal int PaintCacheOpStart;
+    internal int PaintCacheOpCount;
+    internal bool PaintCacheHasDynamic;
+    internal Rect PaintCacheLayoutRect;
+    internal float PaintCacheOpacity;
+    internal float PaintCacheOffX;
+    internal float PaintCacheOffY;
+    internal InheritedText PaintCacheText;
+    internal bool PaintCacheHasClip;
+    internal Rect PaintCacheClipDip;
+    internal bool PaintCacheClipsFlow;
+    internal bool VolatileCustomPaint;
+
     /// <summary>Scroll state in DIPs for containers with <see cref="Overflow.Scroll"/>.</summary>
     public float ScrollX { get; internal set; }
     public float ScrollY { get; internal set; }
@@ -290,6 +305,7 @@ public sealed partial class Element
         IsHovered = false;
         IsPressed = false;
         IsFocused = false;
+        PaintCacheFrame = 0;
         OwnedScope?.Dispose();
         OwnedScope = null;
         for (int i = 0; i < _children.Count; i++)
@@ -446,6 +462,7 @@ public sealed partial class Element
         IsHovered = false;
         IsPressed = false;
         IsFocused = false;
+        PaintCacheFrame = 0;
         ExitCompleteCallback = onComplete;
         MarkLayoutDirty();
     }

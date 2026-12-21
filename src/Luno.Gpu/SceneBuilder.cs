@@ -397,6 +397,10 @@ public sealed class SceneBuilder
 
         ClipEntry clip = _clipStack[^1];
         if (clip.Scissor.IsEmpty) return;
+        if (_hasDamageFilter && !IntersectsInstanceDamage(op.Rect, pad: 2f, in op.Transform, clip.Scissor))
+        {
+            return;
+        }
 
         BackdropSpec spec = BackdropSpec.Compute(op.Rect, eop.Blur, scene.Width, scene.Height);
         float bw = spec.TexWidth * spec.Down;
