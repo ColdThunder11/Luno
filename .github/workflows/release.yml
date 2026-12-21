@@ -11,7 +11,7 @@ on:
         required: false
         default: ''
       publish_nuget:
-        description: 'Push packages to nuget.org (requires NUGET_API_KEY secret)'
+        description: 'Push packages to nuget.org (uses Trusted Publishing via NUGET_USER variable, or NUGET_API_KEY fallback)'
         type: boolean
         required: false
         default: false
@@ -147,6 +147,7 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/setup-dotnet@v5
         with:
@@ -157,12 +158,19 @@ jobs:
           name: luno-nuget-${{ needs.pack-and-verify.outputs.version }}
           path: artifacts/nupkg
 
+      - name: NuGet login (Trusted Publishing OIDC)
+        id: nuget-login
+        if: vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       - name: Push packages to NuGet.org
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY || secrets.NUGET_API_KEY }}
         run: |
           if [ -z "$NUGET_API_KEY" ]; then
-            echo "::warning::NUGET_API_KEY secret is not configured; skipping nuget.org push."
+            echo "::warning::Neither Trusted Publishing (NUGET_USER variable) nor NUGET_API_KEY secret is configured; skipping nuget.org push."
             exit 0
           fi
           dotnet nuget push "artifacts/nupkg/*.nupkg" \

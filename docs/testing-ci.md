@@ -69,4 +69,4 @@ LUNO_X11_INPUT=1 sh tools/verify/test.sh
 
 macOS 工作流还会检查 ARM64 架构和 `otool -L` 列出的直接依赖，发现非系统库时构建失败。成功后可在运行页下载 `Luno.Example-osx-arm64`（包含保留执行权限的 `tar.gz` 压缩包和 `dependencies.txt`，保留 14 天）。
 
-- **[Pack and release NuGet packages](../.github/workflows/release.yml)**：推送 `v*` 标签或手动触发时，自动执行测试、打包全部 14 个 NuGet 包、执行消费端冒烟验证（含 `LUNO001` 分析器与 NativeAOT 发布），并在配置 `NUGET_API_KEY` 密钥后推送到 nuget.org。
+- **[Pack and release NuGet packages](../.github/workflows/release.yml)**：推送 `v*` 标签或手动触发时，自动执行测试、打包全部 14 个 NuGet 包、执行消费端冒烟验证（含 `LUNO001` 分析器与 NativeAOT 发布），并通过 NuGet Trusted Publishing（`NUGET_USER` 变量 + `NuGet/login@v1`，或 `NUGET_API_KEY` 回退）推送到 nuget.org。

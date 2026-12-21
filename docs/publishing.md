@@ -10,7 +10,7 @@
 dotnet pack Luno.slnx -c Release -o artifacts/nupkg
 ```
 
-推送 `v*` 标签（如 `v0.1.0-preview.1`）或在 GitHub Actions 手动触发 [Pack and release NuGet packages](../.github/workflows/release.yml) 会自动完成测试、打包、消费端冒烟验证（含 `LUNO001` 分析器与 NativeAOT 发布）并在配置 `NUGET_API_KEY` 后发布到 nuget.org。
+推送 `v*` 标签（如 `v0.1.0-preview.1`）或在 GitHub Actions 手动触发 [Pack and release NuGet packages](../.github/workflows/release.yml) 会自动完成测试、打包、消费端冒烟验证（含 `LUNO001` 分析器与 NativeAOT 发布），并通过 **NuGet Trusted Publishing（OIDC，`NuGet/login@v1`）** 换取一次性临时令牌推送到 nuget.org（需在 nuget.org 配置 Trusted Publisher 策略指向 `release.yml`，并在 GitHub 仓库变量中配置 `NUGET_USER`；同时保留 `NUGET_API_KEY` Secret 作为回退）。
 
 ## NativeAOT 发布
 
