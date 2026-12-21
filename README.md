@@ -1,21 +1,21 @@
 # Luno
 
-Luno 是用 C# 和 .NET 10 编写的桌面 UI 框架，支持 Windows、macOS 和 Linux，可通过 NativeAOT 发布原生可执行文件。界面用 C# 声明，组件挂载时构建元素树，之后通过 `Signal<T>` 和 `Memo<T>` 更新绑定的节点。
+Luno 是使用 C# 编写的纯 .NET 响应式桌面 UI 框架，支持 Windows、macOS 和 Linux（X11，实验性），完整支持NativeAOT。界面使用 C# 声明，组件挂载时构建元素树，之后通过 `Signal<T>` 和 `Memo<T>` 更新绑定的节点。
 
 | 平台 | 窗口与输入 | 默认 GPU 后端 | 文本 | 图片 |
 | --- | --- | --- | --- | --- |
 | Windows | Win32、IMM32 | Vulkan 1.3 | DirectWrite | WIC |
 | macOS | AppKit、NSTextInputClient | Metal | CoreText、CoreGraphics | ImageIO |
-| Linux | X11、XKB、XIM | Vulkan 1.3 | FreeType、Fontconfig | 内置 PNG 解码器、可选 gdk-pixbuf |
+| Linux（实验性） | X11、XKB、XIM | Vulkan 1.3 | FreeType、Fontconfig | 内置 PNG 解码器、可选 gdk-pixbuf |
 
-框架的响应式架构和渲染设计参考了 [MyGo](https://github.com/egoist/mygo)。三个平台共用 `Luno.Raster` CPU 光栅后端。默认配置下，GPU 后端不可用时自动回退到 CPU。Luno 手写原生 API 绑定，无需第三方 C# 绑定库。各平台仍需相应的系统库和图形环境。
+Luno 手写原生 API 绑定，无需第三方 C# 绑定库。各平台运行时仍需相应的系统库，在GPU不可用时也提供了纯CPU渲染的方式。
 
 ## 核心功能
 
 - **渲染**　支持 Oklab 渐变、连续圆角、内外阴影、背景模糊和脏矩形重绘。
 - **布局与控件**　支持 Flex、Grid、Stack、绝对定位和滚动。内置按钮、表单控件、文本编辑器、虚拟列表、弹窗和浮层。
 - **动画**　支持缓动曲线、弹簧动画、样式过渡和进出场动画，可通过 `ReduceMotion` 减少动态效果。
-- **桌面集成**　提供剪贴板、文件对话框、拖放、通知和托盘接口。macOS 支持菜单栏图标和 Dock 角标，Linux 的可用功能取决于桌面环境。
+- **桌面集成**　提供剪贴板、文件对话框、拖放、通知和托盘接口。macOS 支持菜单栏图标和 Dock 角标。
 
 ## 快速开始
 
@@ -119,143 +119,10 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 | LUNO003 | 在 NewEffect 的 Lambda 内构造视图 |
 | LUNO004 | 列表使用 Guid.NewGuid() 或 Random.Next 系列方法生成键 |
 
-## 测试与持续集成
+## 测试、持续集成与发布
 
-仓库使用自定义测试程序。脚本会先构建 Debug 版本，再运行当前平台适用的测试项目。
-
-| 平台 | 命令 | 测试项目数 |
-| --- | --- | ---: |
-| Windows | `powershell -ExecutionPolicy Bypass -File tools/verify/test.ps1` | 11 |
-| macOS | `sh tools/verify/test.sh` | 8 |
-| Linux | `sh tools/verify/test.sh` | 9 |
-
-三个工作流都在推送到 `master` 或 `main`、向这两个分支提交 PR 时运行，也可在 GitHub Actions 页面手动触发。
-
-- [Windows build and test](.github/workflows/windows.yml) 在 Windows Server 2022 x64 上运行测试、构建 Release 并发布 `win-x64` NativeAOT 示例。没有兼容 Vulkan 设备时跳过需要设备的测试。
-- [Linux build and test](.github/workflows/linux.yml) 在 Ubuntu 22.04 x64 上使用 Xvfb 运行测试，再发布 `linux-x64` NativeAOT 示例。默认跳过会接管鼠标和键盘的真实输入测试。
-- [macOS build and test](.github/workflows/macos.yml) 在 macOS 15 ARM64 上构建 Debug 和 Release，运行测试及 JIT、NativeAOT 窗口检查。没有 Metal 设备时会发出警告并跳过 GPU 检查，仍运行 CoreText 和 CPU 测试。
-
-macOS 工作流还会检查 ARM64 架构和 `otool -L` 列出的直接依赖。发现非系统库时构建失败。成功后可在运行页下载 `Luno.Example-osx-arm64`，其中包含保留执行权限的 tar.gz 压缩包和 `dependencies.txt`，保留 14 天。
-
-### 本地打包与 NuGet 发布
-
-仓库根目录运行以下命令即可一次打包全部 14 个 NuGet 包及其 `.snupkg` 符号包（版本号定义在 [src/Directory.Build.props](src/Directory.Build.props)，可通过 `-p:Version=...` 覆盖）：
-
-```sh
-dotnet pack Luno.slnx -c Release -o artifacts/nupkg
-```
-
-推送 `v*` 标签（如 `v0.1.0-preview.1`）或在 GitHub Actions 手动触发 [Pack and release NuGet packages](.github/workflows/release.yml) 会自动执行测试、打包、消费端冒烟验证（含 `LUNO001` 分析器与 NativeAOT 发布），并在配置 `NUGET_API_KEY` 密钥后推送到 nuget.org。
-
-## NativeAOT 发布
-
-在目标系统上安装对应工具链，选择该平台的命令执行。
-
-| 平台 | 工具链 | 发布命令 |
-| --- | --- | --- |
-| Windows x64 | Visual Studio 的 C++ 桌面开发工具 | `dotnet publish examples/Luno.Example -c Release -r win-x64 -p:PublishAot=true` |
-| macOS ARM64 | Xcode 命令行工具 | `dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true` |
-| Ubuntu x64 | clang、zlib1g-dev | `dotnet publish examples/Luno.Example -c Release -r linux-x64 -p:PublishAot=true` |
-
-发布目录为 `examples/Luno.Example/bin/Release/net10.0/<RID>/publish/`。NativeAOT 应用无需用户安装 .NET 运行时，分发时仍需检查原生动态库依赖。
-
-只使用 GPU 的应用可通过窗口配置 `.UseGpu()`、`.UseVulkan()` 或 `.UseMetal()` 指定后端。要关闭自动选择渲染器时的 CPU 回退，可在应用项目中加入以下配置。若应用还直接使用 CPU 渲染功能（如示例的光栅快照），相关代码仍会保留。
-
-```xml
-<ItemGroup>
-  <RuntimeHostConfigurationOption Include="Luno.EnableCpuFallback" Value="false" Trim="true" />
-</ItemGroup>
-```
-
-若希望进一步压缩 NativeAOT 可执行文件体积（Luno 文本排版不依赖 .NET ICU 文化表），可在应用项目中添加官方体积优先开关：
-
-```xml
-<PropertyGroup>
-  <OptimizationPreference>Size</OptimizationPreference>
-  <InvariantGlobalization>true</InvariantGlobalization>
-  <StackTraceSupport>false</StackTraceSupport>
-  <EventSourceSupport>false</EventSourceSupport>
-  <DebuggerSupport>false</DebuggerSupport>
-  <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
-  <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
-</PropertyGroup>
-```
-
-> 如需通过 `ImageLoader.FromUrlAsync` 或 `Views.Image("https://...")` 加载远程网络图片，请在应用启动时注册 `ImageLoader.UrlFetcher = (url, ct) => httpClient.GetByteArrayAsync(url, ct)`；默认不内置 `HttpClient`，离线应用发布 NativeAOT 时不会引入 `System.Net.Http` / TLS / 加密库。
-
-## macOS（Apple Silicon）
-
-在已登录的图形桌面中运行。若同时安装了 Homebrew Formula 和微软官方 SDK，请用 `dotnet --info` 确认实际使用的 SDK 路径。微软安装包通常位于 `/usr/local/share/dotnet`。
-
-```sh
-# 使用微软安装包的默认路径时，可在当前终端优先使用该 SDK
-export DOTNET_ROOT=/usr/local/share/dotnet
-export PATH="$DOTNET_ROOT:$PATH"
-dotnet --info
-
-sh tools/verify/test.sh
-dotnet build Luno.slnx -c Release
-sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/Luno.Example
-
-dotnet publish examples/Luno.Example -c Release -r osx-arm64 -p:PublishAot=true
-sh tools/verify/macos-smoke.sh examples/Luno.Example/bin/Release/net10.0/osx-arm64/publish/Luno.Example
-```
-
-在 Apple M5、macOS 26.7.3、微软 .NET SDK 10.0.405 上，8 个测试项目共 210 项通过。Metal 离屏渐变及毛玻璃场景与 CPU 的最大通道差为 1/255。示例的 JIT 和 NativeAOT 版本均通过 Metal 与 CPU 两种模式的窗口检查。
-
-脚本检查 AppKit 窗口可见性、内容尺寸、实际渲染器、模拟中文输入提交、四个页面的光栅快照及自动退出。快照由 CPU 绘制，不能用来判断屏幕实际显示效果。系统输入法候选窗、拖放、文件对话框和通知仍需交互验证。
-
-推荐用微软官方 SDK 分发 macOS 版本。实测 Homebrew Formula `dotnet@10` 10.0.404 的发布产物依赖 Homebrew OpenSSL 和 Brotli。设置 `LIBRARY_PATH` 可以帮助链接器找到库，但不会消除运行时依赖。可用以下命令检查发布文件。
-
-```sh
-app=examples/Luno.Example/bin/Release/net10.0/osx-arm64/publish/Luno.Example
-lipo "$app" -verify_arch arm64
-otool -L "$app"
-```
-
-## Linux（X11）
-
-桌面会话需要 X11，Wayland 用户可通过 XWayland 运行。以下库和工具的可用性取决于发行版及已安装的软件包。
-
-| 能力 | 实现 |
-| --- | --- |
-| 窗口 / 事件循环 / 上屏 | `libX11` + `libXext`（MIT-SHM 共享内存上屏，不可用时回退 `XPutImage`）；ICCCM / EWMH 窗口管理器协议 |
-| 键盘 / 输入法 | XKB 键盘布局、`XIM` 输入法（支持死键与候选窗定位） |
-| 文本 | FreeType + Fontconfig；HarfBuzz 整形与逐字形字体回退、FriBidi 双向解析均为软依赖，缺失时退回内建实现 |
-| GPU | Vulkan 1.3（`VK_KHR_xlib_surface` 交换链）；无硬件 GPU 时自动回退 CPU 光栅 |
-| 图片 | PNG 始终由 Luno 自带解码器解码；JPEG / WebP / GIF / BMP / ICO / TIFF 经 gdk-pixbuf（软依赖） |
-| 桌面集成 | X11 selection 剪贴板（含 INCR 分块）、XDND 文件拖放、XEmbed 系统托盘、`zenity` / `kdialog` 文件对话框、`notify-send` 通知 |
-
-```bash
-# Debian / Ubuntu 的运行依赖（包含可选的文本整形、图片解码和 Vulkan 支持）
-sudo apt-get install -y libx11-6 libxext6 libxcursor1 libxrandr2 libxtst6 \
-    libfreetype6 libfontconfig1 libharfbuzz0b libfribidi0 libgdk-pixbuf-2.0-0 libvulkan1
-
-dotnet run --project examples/Luno.Example/Luno.Example.csproj            # Vulkan，无 GPU 时回退 CPU
-dotnet run --project examples/Luno.Example/Luno.Example.csproj -- --cpu   # 强制 CPU 光栅
-
-# 在有显示服务的 Linux 会话中运行测试，包括 Luno.Linux.Tests
-bash tools/verify/test.sh
-
-# 在 WSL 里：从 Windows 侧把源码同步到 Linux 文件系统、构建并测试（WSLg 提供显示）
-bash tools/verify/wsl.sh test
-```
-
-完整测试还需要 C 编译器、开发头文件和字体，安装清单见 [Linux 工作流](.github/workflows/linux.yml)。真实输入测试会移动鼠标并发送按键，默认跳过。若要运行，请在专用桌面会话执行 `LUNO_X11_INPUT=1 sh tools/verify/test.sh`。
-
-`LUNO_GPU=1` 允许使用 CPU 设备上的 Vulkan（如 lavapipe）。
-
-`LUNO_SCALE` 覆盖缩放比例；`LUNO_X11_TRACE=1` 打印 X 事件轨迹。
-
-`LUNO_TEXT_HEADERS` 指向 `tools/verify/headers.sh` 取回的头文件目录（布局测试用本机 C 编译器对照系统头文件核对结构体布局）。
-
-**已知限制**
-
-- 仅支持 X11；原生 Wayland 不在本轮范围，Wayland 会话请通过 XWayland 运行。
-- 文本只做灰度抗锯齿（无 ClearType / LCD 子像素渲染）；桌面设置的“完整 hinting”按轻度 hinting 处理；输入法的预编辑由输入法服务自己绘制，不是行内预编辑。
-- 系统托盘走 XEmbed 协议（不支持 StatusNotifierItem / D-Bus），图标画在主题背景色上（无 alpha 通道），没有原生弹出菜单与角标。
-- 文件对话框和通知依赖桌面已安装 `zenity` / `kdialog` / `notify-send`；没有则分别返回 `null` 与 `IsSupported = false`。
-- 触摸板平滑滚动、触摸与笔输入不在支持范围。
+- **测试与持续集成**：Windows / macOS / Linux（含 WSL）本地测试脚本、调试环境变量与 GitHub Actions 工作流说明见 [测试与持续集成](docs/testing-ci.md)。
+- **打包与各平台发布**：NuGet 打包发布、Windows / macOS / Linux NativeAOT 发布与体积裁剪配置，以及 macOS 分发校验与 Linux（X11）依赖和限制见 [打包与各平台发布指南](docs/publishing.md)。
 
 ## 模块结构
 
@@ -277,9 +144,11 @@ bash tools/verify/wsl.sh test
 | `src/Luno.Ui` | 保留式 UI 框架、Flex / Grid / Stack 布局、动画引擎、浮层与全套桌面控件 |
 | `src/Luno` | 应用入口与静态门面（`App.Run`、`App.NewWindow`、`App.FileDialogs` 等） |
 
-## 设计与许可
+## 文档与许可
 
 - [控件使用指南](docs/controls.md)
+- [测试与持续集成](docs/testing-ci.md)
+- [打包与各平台发布指南](docs/publishing.md)
 - [架构与实现记录](docs/PLAN.md)
 - [MyGo 算法移植说明](docs/PORTING.md)
 
