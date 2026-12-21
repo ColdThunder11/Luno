@@ -10,6 +10,7 @@ try {
 
     $projects = @(
         "tests/Luno.Analyzers.Tests/Luno.Analyzers.Tests.csproj",
+        "tests/Luno.E2E.Tests/Luno.E2E.Tests.csproj",
         "tests/Luno.Gpu.Tests/Luno.Gpu.Tests.csproj",
         "tests/Luno.MacOS.Tests/Luno.MacOS.Tests.csproj",
         # Its live tests need a Linux display, and say they skip themselves here.

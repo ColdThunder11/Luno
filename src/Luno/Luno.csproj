@@ -9,6 +9,9 @@
     <DefineConstants>$(DefineConstants);LUNO_WINDOWS;LUNO_MACOS;LUNO_LINUX</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Luno.Headless" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
     <ProjectReference Include="../Luno.Reactive/Luno.Reactive.csproj" />
     <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />

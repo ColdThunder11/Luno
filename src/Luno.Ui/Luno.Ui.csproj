@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Luno.Ui.Tests" />
+    <InternalsVisibleTo Include="Luno.Headless" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />

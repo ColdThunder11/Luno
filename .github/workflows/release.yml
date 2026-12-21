@@ -64,8 +64,8 @@ jobs:
           $snupkgs = @(Get-ChildItem artifacts/nupkg -Filter '*.snupkg')
           Write-Host "Packed $($nupkgs.Count) .nupkg and $($snupkgs.Count) .snupkg files:"
           $nupkgs | ForEach-Object { Write-Host "  $($_.Name) ($($_.Length) bytes)" }
-          if ($nupkgs.Count -ne 14 -or $snupkgs.Count -ne 14) {
-            throw "Expected 14 .nupkg and 14 .snupkg packages, got $($nupkgs.Count) / $($snupkgs.Count)."
+          if ($nupkgs.Count -ne 15 -or $snupkgs.Count -ne 15) {
+            throw "Expected 15 .nupkg and 15 .snupkg packages, got $($nupkgs.Count) / $($snupkgs.Count)."
           }
 
       - name: Verify package contents and consumer smoke test (JIT + LUNO001 + NativeAOT)
@@ -118,12 +118,14 @@ jobs:
             </PropertyGroup>
             <ItemGroup>
               <PackageReference Include="LunoUI" Version="$ver" />
+              <PackageReference Include="LunoUI.Testing" Version="$ver" />
             </ItemGroup>
           </Project>
           "@ | Set-Content (Join-Path $tmp 'Smoke.csproj') -Encoding utf8
 
           @"
           using Luno;
+          using Luno.Headless;
           using Luno.Ui;
           using static Luno.Ui.Views;
 
@@ -133,6 +135,12 @@ jobs:
           {
               LunoApp.Run("Smoke", BuildBad);
           }
+          using (var app = LunoTestApp.LaunchView(() => Column(Button("OK", () => count.Value++)).Padding(12f)))
+          {
+              app.AssertNoLayoutIssues();
+              app.ClickText("OK");
+              if (count.Peek() != 1) throw new Exception("Headless click failed");
+          }
           Console.WriteLine("smoke ok");
           "@ | Set-Content (Join-Path $tmp 'Program.cs') -Encoding utf8
 
@@ -140,6 +148,8 @@ jobs:
           Write-Host $buildOut
           if ($LASTEXITCODE -ne 0) { throw "Consumer build failed" }
           if ($buildOut -notmatch 'LUNO001') { throw "Expected bundled Luno.Analyzers to emit LUNO001 warning" }
+          dotnet run --project (Join-Path $tmp 'Smoke.csproj') -c Release --no-build
+          if ($LASTEXITCODE -ne 0) { throw "Consumer headless E2E smoke run failed" }
 
           dotnet publish (Join-Path $tmp 'Smoke.csproj') -c Release -r win-x64 -p:PublishAot=true --nologo
           if ($LASTEXITCODE -ne 0) { throw "Consumer NativeAOT publish failed" }

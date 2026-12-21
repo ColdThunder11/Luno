@@ -7,7 +7,35 @@ permissions:
   contents: read
 
 jobs:
-  linux-x64:
+  linux-headless-e2e:
+    name: Linux Headless E2E (zero X11 / zero Xvfb)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install headless font libraries only (no X11, no Xvfb)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfreetype6 libharfbuzz0b libfontconfig1 libfribidi0 \
+            fonts-dejavu fonts-noto-cjk
+
+      - name: Run completely offscreen unit & E2E tests (no DISPLAY)
+        env:
+          DISPLAY: ''
+          LUNO_SKIP_X11: '1'
+        run: bash tools/verify/test.sh
+
+  linux-x11-platform:
+    name: Linux X11 Platform & NativeAOT
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -42,7 +70,7 @@ jobs:
       - name: Build Release solution
         run: dotnet build Luno.slnx -c Release --nologo
 
-      - name: Run cross-platform & Linux tests under Xvfb
+      - name: Run cross-platform & Linux X11 tests under Xvfb
         # Xvfb has no window manager and no clipboard manager, so the live tests
         # take the paths a bare X server leaves open (a paste falls back to what
         # the pointer selected). Only the live input tests, which lead the

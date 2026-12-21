@@ -14,7 +14,7 @@ internal sealed class TodoPage(AppState state) : Component
         ScrollView(
             ForEach(state.FilteredTodos, key: item => item.Id, render: TodoRow,
                 empty: () => EmptyState("没有符合当前筛选条件的任务"), gap: 8)
-        ).Grow().MinHeight(180)
+        ).Grow().MinHeight(80)
     ).Grow();
 
     private Element InputBar() => Row(

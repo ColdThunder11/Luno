@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>LunoUI.Testing</PackageId>
+    <RootNamespace>Luno.Headless</RootNamespace>
+    <AssemblyName>Luno.Headless</AssemblyName>
+    <Description>Offscreen headless E2E UI testing harness, deterministic input/clock driver, layout auditor, and PNG visual snapshot comparison for Luno applications (Windows, Linux without X11/Xvfb, macOS).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luno/Luno.csproj" />
+  </ItemGroup>
+</Project>

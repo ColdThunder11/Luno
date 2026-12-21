@@ -44,13 +44,13 @@ internal sealed class MainView(AppState state) : Component
             .NoEllipsis()
             .WithTooltip("一键切换深色 / 浅色主题")
             .WithTag("theme-toggle")
-    ).Gap(10);
+    ).Gap(10).NoShrink();
 
     private Element Navigation() => Row(
         Tabs(state.ActiveTab, "任务清单 (IME)", "控件与桌面集成", "多行编辑与万行列表", "图形与弹簧动画", "桌面控件").WithTag("main-tabs"),
         Spacer(),
         Label("右键弹出菜单").Caption().NoWrap().NoShrink()
-    ).Gap(12);
+    ).Gap(12).NoShrink();
 
     private Element CurrentPage() => Match(state.ActiveTab, tab => tab switch
     {

@@ -390,10 +390,13 @@ public sealed class AppBuilder
             configure(w);
         });
 
+    private readonly List<LunoWindow> _createdWindows = [];
+    internal IReadOnlyList<LunoWindow> CreatedWindows => _createdWindows;
     internal AppOptions Options => _options;
 
     internal void Start()
     {
+        _createdWindows.Clear();
         ImageLoader.NativeDecoder ??= App.ImageDecoder;
         ImageLoader.PostToMain ??= App.Post;
         if (_menuBar is { Length: > 0 } menus)
@@ -411,7 +414,8 @@ public sealed class AppBuilder
         foreach (WindowBuilder wb in _windows)
         {
             _openWindows++;
-            wb.CreateAndShow(resolvedDefault, followSystem, _systemThemeSignals, OnWindowClosed);
+            LunoWindow win = wb.CreateAndShow(resolvedDefault, followSystem, _systemThemeSignals, OnWindowClosed);
+            _createdWindows.Add(win);
         }
     }
 
@@ -473,27 +477,41 @@ public static class LunoApp
             }));
     }
 
-    /// <summary>Creates the best available native <see cref="ITextEngine"/> for the current OS.</summary>
+    internal static Func<ITextEngine>? TextEngineFactoryOverride;
+
+    /// <summary>Creates the best available native <see cref="ITextEngine"/> for the current OS,
+    /// falling back gracefully to <see cref="StubTextEngine"/> when native text libraries are unavailable.</summary>
     public static ITextEngine CreateDefaultTextEngine()
     {
-#if LUNO_WINDOWS
-        if (OperatingSystem.IsWindows())
+        if (TextEngineFactoryOverride is { } factory)
         {
-            return new Luno.Windows.Text.DirectWriteEngine();
+            return factory();
         }
+        try
+        {
+#if LUNO_WINDOWS
+            if (OperatingSystem.IsWindows())
+            {
+                return new Luno.Windows.Text.DirectWriteEngine();
+            }
 #endif
 #if LUNO_MACOS
-        if (OperatingSystem.IsMacOS())
-        {
-            return new Luno.MacOS.Text.CoreTextEngine();
-        }
+            if (OperatingSystem.IsMacOS())
+            {
+                return new Luno.MacOS.Text.CoreTextEngine();
+            }
 #endif
 #if LUNO_LINUX
-        if (OperatingSystem.IsLinux())
-        {
-            return new Luno.Linux.Text.FreeTypeEngine();
-        }
+            if (OperatingSystem.IsLinux())
+            {
+                return new Luno.Linux.Text.FreeTypeEngine();
+            }
 #endif
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException or InvalidOperationException)
+        {
+            // Minimal headless containers without native font stacks fall back cleanly to StubTextEngine.
+        }
         return new StubTextEngine();
     }
 
@@ -556,6 +574,11 @@ public static class LunoApp
     /// <summary>Creates the default native GPU renderer (Vulkan on Windows and Linux, Metal on macOS), or <see langword="null"/> if unavailable.</summary>
     public static ISurfaceRenderer? TryCreateDefaultGpuRenderer(ISurface surface)
     {
+        SurfaceNative native = surface.Native;
+        if (native.Hwnd == 0 && native.MetalLayer == 0 && native.XlibWindow == 0)
+        {
+            return null;
+        }
         if (OperatingSystem.IsMacOS()) return TryCreateMetal(surface);
         if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) return TryCreateVulkan(surface);
         return null;

@@ -62,7 +62,7 @@ internal sealed class DesktopPage : Component
         var toolbar = Row(
             Breadcrumb<string,string>(() => ["工作区", _folder.Get()], f => f, f => f,
                 f => Open(f == "工作区" ? "设计稿" : f)),
-            Spacer(), Tabs(_mode, "列表", "网格").WithTag("desktop-modes")).Gap(8).Height(40);
+            Spacer(), Tabs(_mode, "列表", "网格").WithTag("desktop-modes")).Gap(8).NoShrink();
         var tabs = TabView(_tabs, f => f, f => f, _folder, _ =>
             Match(_mode, mode => mode == 0 ? Table() : Tiles()).Grow(),
             add: () => Open(_locations.FirstOrDefault(f => !_tabs.Peek().Contains(f)) ?? "设计稿"),
@@ -71,7 +71,7 @@ internal sealed class DesktopPage : Component
             SplitView(Column(Label("位置").Caption().Muted().Padding(6), sidebar.Grow()).Padding(6).Surface(),
                 tabs, new SplitViewState(154), min: 105, max: 250, otherMin: 320).Grow(),
             Row(Label(() => $"{Items().Count:N0} 项 · 已选 {_selection.Selected.Count} 项").Caption(),
-                Spacer(), Label(_status).Caption().Muted()).Height(24))
+                Spacer(), Label(_status).Caption().Muted()).Height(24).NoShrink())
             .Gap(8).Grow().BindCommand(Shortcut.Primary(Key.D1), toggle);
     }
 

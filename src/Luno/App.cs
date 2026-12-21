@@ -30,6 +30,44 @@ public static class App
         }
     }
 
+    /// <summary>
+    /// Temporarily replaces the active <see cref="IBackend"/> (for headless E2E tests),
+    /// restoring the previous backend when the returned scope is disposed.
+    /// </summary>
+    public static IDisposable UseBackend(IBackend backend)
+    {
+        ArgumentNullException.ThrowIfNull(backend);
+        IBackend? prevBackend;
+        Func<IBackend> prevFactory;
+        ITrayIcon? prevTray;
+        lock (BackendGate)
+        {
+            prevBackend = _backend;
+            prevFactory = BackendFactory;
+            prevTray = Tray;
+            _backend = backend;
+            BackendFactory = () => backend;
+            Tray = null;
+        }
+        return new BackendScope(prevBackend, prevFactory, prevTray);
+    }
+
+    private sealed class BackendScope(IBackend? prevBackend, Func<IBackend> prevFactory, ITrayIcon? prevTray) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            lock (BackendGate)
+            {
+                _backend = prevBackend;
+                BackendFactory = prevFactory;
+                Tray = prevTray;
+            }
+        }
+    }
+
     /// <summary>Query on the main thread from OnReady onwards. Device probes
     /// are cached. Desktop services are sampled on each call.</summary>
     public static PlatformCapabilities Capabilities
@@ -184,6 +222,17 @@ public static class App
 
     private static IBackend DefaultBackend()
     {
+        string? headless = Environment.GetEnvironmentVariable("LUNO_HEADLESS");
+        if (string.Equals(headless, "1", StringComparison.Ordinal)
+            || string.Equals(headless, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            double scale = 1.0;
+            if (double.TryParse(Environment.GetEnvironmentVariable("LUNO_SCALE"), System.Globalization.CultureInfo.InvariantCulture, out double parsed) && parsed > 0)
+            {
+                scale = parsed;
+            }
+            return new HeadlessBackend(defaultScale: scale, darkTheme: true, nonBlockingRun: false);
+        }
 #if LUNO_WINDOWS
         if (OperatingSystem.IsWindows())
         {

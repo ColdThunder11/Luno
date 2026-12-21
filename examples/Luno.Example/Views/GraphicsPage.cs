@@ -10,7 +10,7 @@ namespace Luno.Example.Views;
 
 internal sealed class GraphicsPage(AppState state) : Component
 {
-    public override Element Build() => Column(
+    public override Element Build() => ScrollView(Column(
         Row(
             Column(
                 Label("Oklab 感知均匀渐变 · 连续曲率圆角 · 原生系统图片解码")
@@ -38,7 +38,7 @@ internal sealed class GraphicsPage(AppState state) : Component
                     Label("阻尼弹簧动画（Spring.Bouncy）与自定义 Canvas").FontSize(15).SemiBold(),
                     Label("支持中途打断并保留动量；右侧为 Views.Canvas 直接绘制的场景条形图").FontSize(12.5f).Muted()
                 ).Gap(2).Grow(),
-                PrimaryButton("切换弹簧位置", () => state.SpringRight.Value = !state.SpringRight.Value).WithTag("spring-btn")
+                PrimaryButton("切换弹簧位置", () => state.SpringRight.Value = !state.SpringRight.Value).WithTag("spring-btn").NoShrink()
             ).Gap(12),
 
             Row(
@@ -60,7 +60,7 @@ internal sealed class GraphicsPage(AppState state) : Component
                 .Radius(22)
                 .Surface(),
 
-                Canvas(DrawBarChart).Size(180, 48).Radius(10).Surface(border: false)
+                Canvas(DrawBarChart).Size(180, 48).Radius(10).Surface(border: false).NoShrink()
             ).Gap(14),
 
             Divider(),
@@ -69,14 +69,13 @@ internal sealed class GraphicsPage(AppState state) : Component
                 Column(
                     Label("响应式微型计数器").FontSize(14.5f).SemiBold(),
                     Label("视图函数仅运行一次，点击仅通过脏矩形重绘数字区域").FontSize(12).Muted()
-                ).Gap(2),
-                Spacer(),
-                Label(state.Counter).FontSize(32).Bold().NoWrap().Accent(),
-                Button("−", () => state.Counter.Value--).MinWidth(44),
-                PrimaryButton("+", () => state.Counter.Value++).MinWidth(44)
+                ).Gap(2).Grow(),
+                Label(state.Counter).FontSize(32).Bold().NoWrap().NoShrink().Accent(),
+                Button("−", () => state.Counter.Value--).MinWidth(44).NoShrink(),
+                PrimaryButton("+", () => state.Counter.Value++).MinWidth(44).NoShrink()
             ).Gap(12)
         )
-    ).Gap(14).Grow();
+    ).Gap(14)).Grow();
 
     private static void DrawBarChart(Scene.Scene scene, Rect rect, float scale)
     {

@@ -7,6 +7,9 @@
     <Product>Luno</Product>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Luno.E2E.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Luno\Luno.csproj" />
     <ProjectReference Include="../../src/Luno.Analyzers/Luno.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Condition="'$(PublishAot)' != 'true'" />
     <Compile Include="..\DemoPng.cs" Link="DemoPng.cs" />
