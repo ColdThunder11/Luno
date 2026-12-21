@@ -30,6 +30,7 @@ public sealed class ViewAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterOperationAction(AnalyzeCall, OperationKind.Invocation);
         context.RegisterSyntaxNodeAction(AnalyzeIf, SyntaxKind.IfStatement);
+        context.RegisterSyntaxNodeAction(AnalyzeConditional, SyntaxKind.ConditionalExpression);
     }
 
     private static bool IsViewBuilder(ISymbol? symbol) =>
@@ -54,6 +55,18 @@ public sealed class ViewAnalyzer : DiagnosticAnalyzer
         if (IsViewBuilder(context.SemanticModel.GetEnclosingSymbol(condition.SpanStart, context.CancellationToken))
             && ReadsSignal(condition, context.SemanticModel, context.CancellationToken))
             context.ReportDiagnostic(Diagnostic.Create(Branch, condition.GetLocation()));
+    }
+
+    private static void AnalyzeConditional(SyntaxNodeAnalysisContext context)
+    {
+        var ternary = (ConditionalExpressionSyntax)context.Node;
+        var model = context.SemanticModel;
+        var token = context.CancellationToken;
+        if (model.GetTypeInfo(ternary, token).Type?.ToDisplayString() != "Luno.Ui.Element") return;
+        var enclosing = model.GetEnclosingSymbol(ternary.SpanStart, token);
+        if (enclosing is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }) return;
+        if (IsViewBuilder(enclosing) && ReadsSignal(ternary.Condition, model, token))
+            context.ReportDiagnostic(Diagnostic.Create(Branch, ternary.Condition.GetLocation()));
     }
 
     private static void AnalyzeCall(OperationAnalysisContext context)
@@ -84,9 +97,18 @@ public sealed class ViewAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        if (method.Name is not ("Text" or "Label" or "Badge" or "Button" or "PrimaryButton" or "Width" or "Height"
-            or "FontSize" or "Color" or "Background" or "Visible" or "Disabled" or "Opacity" or "Gap")) return;
-        var arg = call.Arguments.FirstOrDefault(a => !a.IsImplicit && a.Parameter?.Ordinal == 0);
+        if (method.Name is not ("Text" or "Label" or "Badge" or "Button" or "PrimaryButton"
+            or "Width" or "Height" or "MinWidth" or "MaxWidth" or "MinHeight" or "MaxHeight"
+            or "Size" or "Padding" or "Margin" or "Radius" or "Gap" or "Grow"
+            or "FontSize" or "LineHeight" or "Color" or "Background" or "Visible" or "Disabled"
+            or "Opacity" or "Scale" or "Muted" or "Strikethrough" or "NoWrap" or "NoEllipsis" or "Italic" or "Wrap")) return;
+        if (method.Name is "Size" or "Padding" or "Margin")
+        {
+            int explicitArgs = call.Arguments.Count(a => !a.IsImplicit && (!method.IsExtensionMethod || a.Parameter?.Ordinal > 0));
+            if (explicitArgs != 1) return;
+        }
+        int targetOrdinal = method.IsExtensionMethod ? 1 : 0;
+        var arg = call.Arguments.FirstOrDefault(a => !a.IsImplicit && a.Parameter?.Ordinal == targetOrdinal);
         if (arg?.Syntax is not ArgumentSyntax { NameColon: null } syntax || arg.Parameter?.Type.TypeKind == TypeKind.Delegate
             || arg.Parameter?.Type is INamedTypeSymbol { IsGenericType: true }) return;
         var model = call.SemanticModel!;
