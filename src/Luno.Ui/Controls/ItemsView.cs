@@ -8,17 +8,19 @@ public static partial class Views
     /// <summary>Responsive virtual grid. The application supplies all cell content.</summary>
     public static Element VirtualGrid<T, TKey>(Func<IReadOnlyList<T>> items, Func<T, TKey> key,
         SelectionModel<TKey> selection, Func<T, Element> render, float cellWidth = 112, float cellHeight = 108,
-        Action<T>? activate = null, ScrollController? scroll = null, int overscan = 2) where TKey : notnull
+        Action<T>? activate = null, ScrollController? scroll = null, int overscan = 2,
+        Action<T, float, float>? secondaryClick = null) where TKey : notnull
     {
         if (!float.IsFinite(cellWidth) || cellWidth <= 0) throw new ArgumentOutOfRangeException(nameof(cellWidth));
         return ItemsView(items, key, selection, render, cellHeight, cellWidth, activate,
-            scroll ?? new(), overscan: overscan);
+            scroll ?? new(), overscan: overscan, secondaryClick: secondaryClick);
     }
 
     private static Element ItemsView<T, TKey>(Func<IReadOnlyList<T>> items, Func<T, TKey> key,
         SelectionModel<TKey> selection, Func<T, Element> render, float height, float width,
         Action<T>? activate, ScrollController scroll, Func<float>? fullWidth = null,
-        Func<KeyEvent, IReadOnlyList<T>, int, bool>? navigate = null, int overscan = 2) where TKey : notnull
+        Func<KeyEvent, IReadOnlyList<T>, int, bool>? navigate = null, int overscan = 2,
+        Action<T, float, float>? secondaryClick = null) where TKey : notnull
     {
         Element viewport = null!;
         Element Cell(T item, int index)
@@ -40,6 +42,15 @@ public static partial class Views
                     if (collapseOnRelease) selection.Select(id);
                     collapseOnRelease = false;
                 });
+            if (secondaryClick != null)
+            {
+                cell.OnSecondaryClick(e =>
+                {
+                    if (!selection.Contains(id)) selection.Select(id);
+                    secondaryClick(item, e.X, e.Y);
+                    e.Handled = true;
+                });
+            }
             cell.ItemPressed = (target, e) =>
             {
                 if (!selection.Contains(id) || e.Mods != 0) selection.Choose(items(), index, key, e.Mods);

@@ -53,6 +53,10 @@ internal sealed unsafe class Window : IWindow
         backend.Windows.Add(Hwnd, this);
         Win32.DragAcceptFiles(Hwnd, 1);
         backend.ActiveAppIcon?.ApplyToWindow(Hwnd);
+        if (Captionless)
+        {
+            ApplyFramelessDwm();
+        }
         PlaceInitially();
         if (!options.Closable)
         {
@@ -265,6 +269,15 @@ internal sealed unsafe class Window : IWindow
     {
         int on = dark ? 1 : 0;
         Win32.DwmSetWindowAttribute(Hwnd, Dwm.AttributeUseImmersiveDarkMode, &on, 4);
+    }
+
+    private void ApplyFramelessDwm()
+    {
+        // Enable Windows 11 rounded corners and native DWM drop shadow on captionless windows.
+        int round = Dwm.CornerRound;
+        Win32.DwmSetWindowAttribute(Hwnd, Dwm.AttributeWindowCornerPreference, &round, 4);
+        var margins = new MARGINS { Top = 1 };
+        Win32.DwmExtendFrameIntoClientArea(Hwnd, &margins);
     }
 
     public void Show()
@@ -513,6 +526,18 @@ internal sealed unsafe class Window : IWindow
             case Msg.GetMinMaxInfo:
                 {
                     var info = (MINMAXINFO*)lParam;
+                    if (Captionless)
+                    {
+                        nint monitor = Win32.MonitorFromWindow(Hwnd, MonitorDefault.ToNearest);
+                        if (monitor != 0)
+                        {
+                            var mi = Win32.MonitorInfo(monitor);
+                            info->MaxPosition.X = mi.Work.Left - mi.Monitor.Left;
+                            info->MaxPosition.Y = mi.Work.Top - mi.Monitor.Top;
+                            info->MaxSize.X = mi.Work.Width;
+                            info->MaxSize.Y = mi.Work.Height;
+                        }
+                    }
                     int dpi = Dpi.Of(Hwnd);
                     if (_minW > 0 || _minH > 0)
                     {

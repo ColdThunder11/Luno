@@ -3,6 +3,7 @@
 // 100% headless-testable without a window.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using Luno.Core;
 using Luno.Platform;
@@ -138,6 +139,7 @@ public sealed class UiTree : IDisposable
             {
                 _ = Theme.Get();
                 Root.MarkPaintDirty();
+                OverlayRoot.MarkPaintDirty();
             });
         });
     }
@@ -390,6 +392,10 @@ public sealed class UiTree : IDisposable
                 }
                 else if (e.Button == 1)
                 {
+                    if (DispatchSecondaryClick(e))
+                    {
+                        return true;
+                    }
                     SecondaryClick?.Invoke(_hovered, _pointerX, _pointerY);
                     return true;
                 }
@@ -623,18 +629,60 @@ public sealed class UiTree : IDisposable
             }
             else
             {
-                int[] order = UiPainter.SortedChildOrder(node.Children);
-                for (int i = order.Length - 1; i >= 0; i--)
-                {
-                    Element? hit = HitTestNode(node.Children[order[i]], x, y);
-                    if (hit is not null) return hit;
-                }
+                Element? hit = HitTestOrderedChildren(node.Children, x, y);
+                if (hit is not null) return hit;
             }
         }
 
         if (inside && node.IsInteractive)
         {
             return node;
+        }
+        return null;
+    }
+
+    private static Element? HitTestOrderedChildren(IReadOnlyList<Element> children, float x, float y)
+    {
+        int n = children.Count;
+        int[]? rented = n > 32 ? ArrayPool<int>.Shared.Rent(n) : null;
+        Span<int> order = rented is not null ? rented.AsSpan(0, n) : stackalloc int[n];
+        try
+        {
+            UiPainter.FillSortedChildOrder(children, order);
+            for (int i = n - 1; i >= 0; i--)
+            {
+                Element? hit = HitTestNode(children[order[i]], x, y);
+                if (hit is not null) return hit;
+            }
+            return null;
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<int>.Shared.Return(rented);
+        }
+    }
+
+    private bool DispatchSecondaryClick(SurfaceEvent e)
+    {
+        Element? target = HitTestOverlayForSecondaryClick(_pointerX, _pointerY)
+            ?? (HasBlockingOverlay() ? null : HitTestAny(Root, _pointerX, _pointerY));
+        for (Element? cur = target; cur is not null; cur = cur.Parent)
+        {
+            if (cur.IsDisabled || cur.SecondaryClickHandler is not { } handler) continue;
+            var pe = MakePointerEvent(cur, e);
+            handler(pe);
+            if (pe.Handled) return true;
+        }
+        return false;
+    }
+
+    private Element? HitTestOverlayForSecondaryClick(float x, float y)
+    {
+        for (int i = OverlayRoot.Children.Count - 1; i >= 0; i--)
+        {
+            Element child = OverlayRoot.Children[i];
+            if (child.NonBlockingOverlay) continue;
+            if (HitTestAny(child, x, y) is { } hit) return hit;
         }
         return null;
     }
@@ -889,6 +937,23 @@ internal static class UiBuildScope
         try
         {
             action();
+        }
+        finally
+        {
+            Context = previousContext;
+            _current = prev;
+        }
+    }
+
+    internal static T Run<T>(UiTree tree, ViewContext? context, Func<T> func)
+    {
+        UiTree? prev = _current;
+        var previousContext = Context;
+        Context = context;
+        _current = tree;
+        try
+        {
+            return func();
         }
         finally
         {

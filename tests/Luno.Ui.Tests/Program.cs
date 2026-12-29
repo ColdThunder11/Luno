@@ -1789,6 +1789,7 @@ internal static class Program
         });
 
         FluentTests.Run();
+        PerfOptimizationTests.Run();
         return Test.Exit();
     }
 

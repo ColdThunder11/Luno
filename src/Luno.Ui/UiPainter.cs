@@ -1,6 +1,7 @@
 // Paints a laid-out Element tree into a Luno.Scene.Scene in device pixels.
 
 using System;
+using System.Buffers;
 using System.Numerics;
 using Luno.Core;
 using Luno.Scene;
@@ -486,11 +487,18 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                 {
                     if (anyExiting)
                     {
-                        Element[] snapshot = new Element[childCount];
-                        for (int i = 0; i < childCount; i++) snapshot[i] = el.Children[i];
-                        for (int i = 0; i < snapshot.Length; i++)
+                        Element[] snapshot = ArrayPool<Element>.Shared.Rent(childCount);
+                        try
                         {
-                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                            for (int i = 0; i < childCount; i++) snapshot[i] = el.Children[i];
+                            for (int i = 0; i < childCount; i++)
+                            {
+                                hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                            }
+                        }
+                        finally
+                        {
+                            ArrayPool<Element>.Shared.Return(snapshot, clearArray: true);
                         }
                     }
                     else
@@ -503,23 +511,7 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
                 }
                 else
                 {
-                    int[] order = SortedChildOrder(el.Children);
-                    if (anyExiting)
-                    {
-                        Element[] snapshot = new Element[order.Length];
-                        for (int i = 0; i < order.Length; i++) snapshot[i] = el.Children[order[i]];
-                        for (int i = 0; i < snapshot.Length; i++)
-                        {
-                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
-                        }
-                    }
-                    else
-                    {
-                        for (int i = 0; i < order.Length; i++)
-                        {
-                            hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, el.Children[order[i]], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
-                        }
-                    }
+                    hasDynamic |= PaintOrderedChildren(scene, prev, prevFrame, curFrame, el.Children, anyExiting, scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
                 }
             }
         }
@@ -650,6 +642,59 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             cy + dy * halfLen);
     }
 
+    private bool PaintOrderedChildren(
+        Scene.Scene scene,
+        Scene.Scene? prev,
+        ulong prevFrame,
+        ulong curFrame,
+        System.Collections.Generic.IReadOnlyList<Element> children,
+        bool anyExiting,
+        float scale,
+        float opacity,
+        float totalOffX,
+        float totalOffY,
+        InheritedText textProps,
+        Rect? childClipDip,
+        bool childParentClipsFlow)
+    {
+        int n = children.Count;
+        int[]? rentedOrder = n > 32 ? ArrayPool<int>.Shared.Rent(n) : null;
+        Span<int> order = rentedOrder is not null ? rentedOrder.AsSpan(0, n) : stackalloc int[n];
+        bool hasDynamic = false;
+        try
+        {
+            FillSortedChildOrder(children, order);
+            if (anyExiting)
+            {
+                Element[] snapshot = ArrayPool<Element>.Shared.Rent(n);
+                try
+                {
+                    for (int i = 0; i < n; i++) snapshot[i] = children[order[i]];
+                    for (int i = 0; i < n; i++)
+                    {
+                        hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, snapshot[i], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<Element>.Shared.Return(snapshot, clearArray: true);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    hasDynamic |= PaintElement(scene, prev, prevFrame, curFrame, children[order[i]], scale, opacity, totalOffX, totalOffY, textProps, childClipDip, childParentClipsFlow);
+                }
+            }
+            return hasDynamic;
+        }
+        finally
+        {
+            if (rentedOrder is not null) ArrayPool<int>.Shared.Return(rentedOrder);
+        }
+    }
+
     internal static bool HasCustomZIndex(System.Collections.Generic.IReadOnlyList<Element> children)
     {
         for (int i = 0; i < children.Count; i++)
@@ -659,10 +704,9 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
         return false;
     }
 
-    internal static int[] SortedChildOrder(System.Collections.Generic.IReadOnlyList<Element> children)
+    internal static void FillSortedChildOrder(System.Collections.Generic.IReadOnlyList<Element> children, Span<int> order)
     {
         int n = children.Count;
-        int[] order = new int[n];
         for (int i = 0; i < n; i++) order[i] = i;
         // Stable insertion sort by ZIndex (preserving tree order on equal ZIndex).
         for (int i = 1; i < n; i++)
@@ -677,7 +721,6 @@ internal sealed class UiPainter(TextSystem textSystem, LayoutEngine layout)
             }
             order[j + 1] = idx;
         }
-        return order;
     }
 
     private static Rect IntersectRect(in Rect a, in Rect b)

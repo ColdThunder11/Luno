@@ -122,12 +122,13 @@ frameVer.Set(liveImg.Version());
   - `ForEach` / `ForEachLive`：按稳定键最小化更新列表；`ForEachLive` 在同键数据替换后保留节点焦点与行内状态。
 - **虚拟化与大数据控件**：
   - `VirtualList<T>` / `VirtualGrid<T, TKey>` / `VirtualizingPanel.Create<T, TKey>`：仅挂载可视区与缓冲区行，配合 `ScrollController.ScrollIntoView(index)` 定位、`CollectionView<T>` 过滤排序分组。
-  - `DataGrid<T, TKey>`：固定表头、拖拽列宽、拖动表头重排、点击/Shift 多列排序与 `SelectionModel<TKey>` 多选。
-  - `TreeView<T, TKey>`：按展开状态懒加载子节点，异步场景可配合 `AsyncChildren<T>`。
+  - `DataGrid<T, TKey>`：固定表头、拖拽列宽、拖动表头重排、点击/Shift 多列排序、`SelectionModel<TKey>` 多选以及行级右键回调 `secondaryClick`（右键未选中行自动选中，右键已选中的多选行保留多选）。
+  - `TreeView<T, TKey>`：按展开状态懒加载子节点，异步场景可配合 `AsyncChildren<T>`，支持行级右键回调 `secondaryClick`。
 - **导航**：
   - `Tabs(Signal<int> activeIndex, params string[] labels)`：分段标签栏；宽度不足时自动切换为带省略号与左右按钮（`‹ …` / `… ›`）的横向滚动交互（支持滚轮与激活项自动滚入视野），标注 `.NoEllipsis()` 时改为保持全宽并约束窗口最小宽度。
   - `TabView<T, TKey>`：可关闭、可重排的完整标签页控件。
   - `Breadcrumb<T, TKey>`：层级面包屑路径导航。
+  - `TitleBar(...)` / `WindowBuilder.CustomTitleBar(...)`：框架风格统一的自绘窗口顶栏（Windows 11 自动启用原生圆角、DWM 阴影与工作区最大化约束），支持左侧/居中（如搜索框）/右侧自定义插槽、空白区拖拽移动、双击最大化与矢量绘制的最小化/最大化/关闭按钮。
 
 ---
 
@@ -136,7 +137,7 @@ frameVer.Set(liveImg.Version());
 - **`Dialog(open, title, body, footer?, maxWidth?)`**：模态毛玻璃弹窗，挂载到 `UiTree.OverlayRoot`，支持 `Esc` / 遮罩关闭与进退场动画。
 - **`el.WithTooltip(text / Func<string?>)`**：悬停延迟提示气泡。
 - **`Overlays.ShowToast(tree, message, kind, durationSeconds)`**（或 `window.Toast(...)`）：自动消失通知条。
-- **`ContextMenu`**：配合 `UiTree.SecondaryClick` 弹出右键菜单。
+- **`ContextMenu`**：支持元素级 `.OnSecondaryClick(...)` / `.OnContextMenu(() => [...])`（按命中元素向上冒泡，设置 `e.Handled = true` 阻止回退到全局）、列表控件（`DataGrid`/`VirtualGrid`/`TreeView`）的 `secondaryClick` 回调，以及全局 `UiTree.SecondaryClick` / `WindowBuilder.OnContextMenu`。
 - **`Draggable` / `DropTarget`**：跨元素拖放数据或文件，拖动时自动在浮层渲染跟随指针的预览幽灵。
 - **`Command` / `BindCommand`**：在按钮、菜单与快捷键间复用动作，优先匹配焦点所在局部范围。
 - **常用样式与交互修饰**：

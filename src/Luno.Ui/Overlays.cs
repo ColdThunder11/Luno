@@ -64,6 +64,7 @@ public static class Overlays
             .Absolute(left: 0f, top: 0f, right: 0f, bottom: 0f)
             .ZIndex(900)
             .OnPointerDown(_ => DismissContextMenu(tree))
+            .OnSecondaryClick(e => { DismissContextMenu(tree); e.Handled = true; })
             .OnKeyDown(e =>
             {
                 if (e.Key == Key.Escape)
@@ -384,9 +385,12 @@ public static class Overlays
                                 .Padding(4f, 10f)
                                 .AccessibleName("Close")
                                 .WithTag("dialog-close")
-                        ).Gap(10f),
-                        Views.Divider(),
-                        body()
+                        ).Gap(10f).NoShrink(),
+                        Views.Divider().NoShrink(),
+                        Views.ScrollView(body())
+                            .FlexShrink(1f)
+                            .MinHeight(0f)
+                            .WithTag("dialog-body")
                     )
                     .Width(maxWidth)
                     .AccessibleRole(AccessibilityRole.Dialog)
@@ -400,8 +404,8 @@ public static class Overlays
 
                     if (footer is not null)
                     {
-                        card.Add(Views.Divider());
-                        card.Add(footer());
+                        card.Add(Views.Divider().NoShrink());
+                        card.Add(footer().NoShrink());
                     }
 
                     overlay = Views.Column(card)

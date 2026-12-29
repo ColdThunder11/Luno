@@ -4,6 +4,29 @@ using Luno.Core;
 
 namespace Luno.Ui;
 
+internal enum ThemeColor : byte
+{
+    None = 0,
+    WindowBackground,
+    CardBackground,
+    Surface,
+    SurfaceHover,
+    SurfacePressed,
+    Border,
+    BorderSubtle,
+    Text,
+    TextMuted,
+    Accent,
+    AccentHover,
+    AccentPressed,
+    AccentText,
+    BadgeBackground,
+    BadgeText,
+    Success,
+    Danger,
+    Shadow,
+}
+
 public sealed record Theme
 {
     public required bool IsDark { get; init; }
@@ -25,6 +48,29 @@ public sealed record Theme
     public required Color Success { get; init; }
     public required Color Danger { get; init; }
     public required Color Shadow { get; init; }
+
+    internal Color Resolve(ThemeColor token) => token switch
+    {
+        ThemeColor.WindowBackground => WindowBackground,
+        ThemeColor.CardBackground => CardBackground,
+        ThemeColor.Surface => Surface,
+        ThemeColor.SurfaceHover => SurfaceHover,
+        ThemeColor.SurfacePressed => SurfacePressed,
+        ThemeColor.Border => Border,
+        ThemeColor.BorderSubtle => BorderSubtle,
+        ThemeColor.Text => Text,
+        ThemeColor.TextMuted => TextMuted,
+        ThemeColor.Accent => Accent,
+        ThemeColor.AccentHover => AccentHover,
+        ThemeColor.AccentPressed => AccentPressed,
+        ThemeColor.AccentText => AccentText,
+        ThemeColor.BadgeBackground => BadgeBackground,
+        ThemeColor.BadgeText => BadgeText,
+        ThemeColor.Success => Success,
+        ThemeColor.Danger => Danger,
+        ThemeColor.Shadow => Shadow,
+        _ => default,
+    };
 
     public static Theme Dark { get; } = new()
     {

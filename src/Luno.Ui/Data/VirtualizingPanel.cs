@@ -53,6 +53,8 @@ public static class VirtualizingPanel
 {
     private readonly record struct Cell<T>(T Item, int Index);
 
+    private readonly record struct VisibleWindow<T>(IReadOnlyList<T>? Source, ulong Version, int First, int End);
+
     public static Element Create<T, TKey>(Func<IReadOnlyList<T>> items, Func<T, TKey> key,
         Func<T, int, Element> render, float rowHeight, ScrollController? scroll = null,
         float minCellWidth = 0, int overscan = 2, Func<float>? contentWidth = null) where TKey : notnull =>
@@ -76,41 +78,77 @@ public static class VirtualizingPanel
             viewport.ScrollContentHeight = controller.ContentHeight;
         };
         var geometry = State((Columns: 1, Width: 0f)).OwnedWrite();
+        var window = State(new VisibleWindow<T>(null, 0, 0, 0)).OwnedWrite();
+        var visibleCells = new List<Cell<T>>();
 
         IReadOnlyList<Cell<T>> Visible()
         {
-            var list = items();
-            var (width, height) = size.Get();
-            if (width <= 0 || height <= 0) return [];
-            int Columns(float w) => minCellWidth > 0 ? Math.Max(1, (int)(w / minCellWidth)) : 1;
-            float Height(int count) => MathF.Ceiling(list.Count / (float)count) * rowHeight;
-            if (Height(Columns(width)) > height) width = Math.Max(1, width - 14);
-            int columns = Columns(width);
-            float fullWidth = Math.Max(width, contentWidth?.Invoke() ?? 0);
-            controller.Columns = columns;
-            controller.CellWidth = fullWidth / columns;
-            controller.Resize(width, height, fullWidth, Height(columns));
-            if (viewport.ScrollY != controller.Y || viewport.ScrollX != controller.X)
+            var win = window.Get();
+            visibleCells.Clear();
+            if (win.Source is null || win.End <= win.First) return visibleCells;
+            int count = win.End - win.First;
+            if (visibleCells.Capacity < count) visibleCells.Capacity = count;
+            for (int i = win.First; i < win.End; i++)
             {
-                viewport.ScrollY = controller.Y;
-                viewport.ScrollX = controller.X;
-                viewport.MarkPaintDirty();
+                visibleCells.Add(new Cell<T>(win.Source[i], i));
             }
-            geometry.Set((columns, controller.CellWidth));
-            int first = Math.Max(0, (int)(controller.Y / rowHeight) - overscan) * columns;
-            int end = Math.Min(list.Count, ((int)MathF.Ceiling((controller.Y + height) / rowHeight) + overscan) * columns);
-            var cells = new Cell<T>[Math.Max(0, end - first)];
-            for (int i = first; i < end; i++) cells[i - first] = new(list[i], i);
-            return cells;
+            return visibleCells;
         }
 
+        // Scroll offset is applied once on the content container so sub-row scrolling never fires
+        // per-row BindStyle effects or re-runs ForEach reconciliation until [first, end) changes.
         var content = ForEach<Cell<T>, TKey>(Visible, c => key(c.Item, c.Index), c =>
             render(c.Item, c.Index).Height(rowHeight).BindStyle(el =>
             {
                 var (columns, width) = geometry.Get();
-                el.Width(width).Absolute(c.Index % columns * width - controller.X,
-                    c.Index / columns * rowHeight - controller.Y);
-            })).Absolute(0, 0, 0, 0);
+                el.Width(width).Absolute(c.Index % columns * width, c.Index / columns * rowHeight);
+            })).Absolute(0, 0);
+
+        viewport.RunInScope(_ =>
+        {
+            // Track source changes independently so pure scroll updates never re-invoke items()
+            // while in-place/reused list mutations still bump Version and refresh visible rows.
+            ulong dataVersion = 0;
+            var dataSnap = Reactive.Reactive.NewMemoFunc(
+                () => (List: items(), Version: ++dataVersion),
+                static (a, b) => a.Version == b.Version);
+
+            Reactive.Reactive.NewEffect(() =>
+            {
+                var (list, version) = dataSnap.Get();
+                var (width, height) = size.Get();
+                float sx = controller.X;
+                float sy = controller.Y;
+                if (width <= 0 || height <= 0)
+                {
+                    window.Set(new VisibleWindow<T>(null, version, 0, 0));
+                    return;
+                }
+                int Columns(float w) => minCellWidth > 0 ? Math.Max(1, (int)(w / minCellWidth)) : 1;
+                float Height(int count) => MathF.Ceiling(list.Count / (float)count) * rowHeight;
+                if (Height(Columns(width)) > height) width = Math.Max(1, width - 14);
+                int columns = Columns(width);
+                float fullWidth = Math.Max(width, contentWidth?.Invoke() ?? 0);
+                float totalHeight = Height(columns);
+                controller.Columns = columns;
+                controller.CellWidth = fullWidth / columns;
+                controller.Resize(width, height, fullWidth, totalHeight);
+                sx = controller.X;
+                sy = controller.Y;
+                if (viewport.ScrollY != sy || viewport.ScrollX != sx)
+                {
+                    viewport.ScrollY = sy;
+                    viewport.ScrollX = sx;
+                    viewport.MarkPaintDirty();
+                }
+                geometry.Set((columns, controller.CellWidth));
+                content.Size(fullWidth, MathF.Max(height, totalHeight)).Absolute(-sx, -sy);
+                int first = Math.Max(0, (int)(sy / rowHeight) - overscan) * columns;
+                int end = Math.Min(list.Count, ((int)MathF.Ceiling((sy + height) / rowHeight) + overscan) * columns);
+                window.Set(new VisibleWindow<T>(list, version, first, end));
+            });
+        });
+
         viewport.Add(content);
         viewport.ScrollbarMetricsProvider = () => (controller.ContentHeight, controller.ViewHeight, controller.Y);
         viewport.ScrollToYHandler = y => controller.ScrollTo(controller.X, y);

@@ -332,6 +332,9 @@ internal static unsafe partial class Win32
     internal static partial int DwmSetWindowAttribute(nint hwnd, int attribute, void* value, int size);
 
     [LibraryImport("dwmapi.dll")]
+    internal static partial int DwmExtendFrameIntoClientArea(nint hwnd, MARGINS* margins);
+
+    [LibraryImport("dwmapi.dll")]
     internal static partial int DwmFlush();
 
     [LibraryImport("shcore.dll")]

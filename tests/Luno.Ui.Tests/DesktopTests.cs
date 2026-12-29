@@ -553,6 +553,275 @@ internal static class DesktopTests
             Assert.True((tab0.State & AccessibilityState.Selected) != 0, "tab0 selected");
             Assert.False((tab1.State & AccessibilityState.Selected) != 0, "tab1 unselected");
         });
+
+        Test.Run("Element OnSecondaryClick and OnContextMenu bubble and suppress tree fallback when handled", () =>
+        {
+            int childHits = 0, parentHits = 0, treeFallbackHits = 0, menuClicks = 0;
+            using var tree = new UiTree(() =>
+                Box(
+                    Box(Label("inner")).Size(80, 40)
+                        .OnSecondaryClick(e => { childHits++; e.Handled = true; }),
+                    Box(Label("menu-target")).Size(80, 40)
+                        .OnContextMenu(() => [new MenuItem("Delete", () => menuClicks++)]),
+                    Box(Label("passthrough")).Size(80, 40)
+                ).Direction(Direction.Row).Size(240, 40)
+                 .OnSecondaryClick(_ => parentHits++));
+            tree.SecondaryClick += (_, _, _) => treeFallbackHits++;
+            tree.Layout(300, 120);
+
+            // Child handles -> stops bubbling and skips tree fallback
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 20, Y = 20, Button = 1 });
+            Assert.Equal(1, childHits);
+            Assert.Equal(0, parentHits);
+            Assert.Equal(0, treeFallbackHits);
+
+            // OnContextMenu opens overlay menu and suppresses fallback
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 120, Y = 20, Button = 1 });
+            Assert.Equal(1, tree.OverlayRoot.Children.Count);
+            Assert.Equal(0, treeFallbackHits);
+            tree.Layout(300, 120);
+            // Right-clicking outside dismisses active context menu without falling through
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 280, Y = 100, Button = 1 });
+            Assert.Equal(0, tree.OverlayRoot.Children.Count);
+            Assert.Equal(0, treeFallbackHits);
+
+            // Unhandled child bubbles to parent (which leaves Handled=false) -> falls through to tree fallback
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 200, Y = 20, Button = 1 });
+            Assert.Equal(1, parentHits);
+            Assert.Equal(1, treeFallbackHits);
+            Assert.Equal(0, menuClicks);
+        });
+
+        Test.Run("DataGrid, VirtualGrid and TreeView invoke secondaryClick with item selection semantics", () =>
+        {
+            var col = new DataColumn<int>("Item", 180, i => Label($"Row {i}"));
+            var gridState = new DataGridState<int>(col);
+            var sel = new SelectionModel<int>();
+            int[] rows = [10, 20, 30];
+            int rightClickedItem = -1;
+            float rx = -1, ry = -1;
+            int fallback = 0;
+
+            using var tree = new UiTree(() => DataGrid(() => rows, i => i, sel, gridState,
+                rowHeight: 32,
+                secondaryClick: (item, x, y) => { rightClickedItem = item; rx = x; ry = y; }));
+            tree.SecondaryClick += (_, _, _) => fallback++;
+            tree.Layout(240, 240);
+
+            // Right-click row 1 (Y = 32 header + 16 = 48 -> item 10; Y = 32 + 32 + 6 = 70 -> item 20 near top padding)
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 40, Y = 70, Button = 1 });
+            Assert.Equal(20, rightClickedItem);
+            Assert.Near(40f, rx);
+            Assert.Near(70f, ry);
+            Assert.True(sel.Selected.SetEquals([20]), "unselected row auto-selected on right-click");
+            Assert.Equal(0, fallback, "row secondaryClick suppresses fallback");
+
+            // Multi-select rows 10 and 20, then right-click row 20 -> preserves multi-selection
+            sel.SelectAll([10, 20]);
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 40, Y = 70, Button = 1 });
+            Assert.True(sel.Selected.SetEquals([10, 20]), "multi-selection preserved when right-clicking selected row");
+
+            // Right-click empty area below all 3 rows (Y = 32 + 96 + 40 = 168) -> falls through to tree fallback
+            rightClickedItem = -1;
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 40, Y = 168, Button = 1 });
+            Assert.Equal(-1, rightClickedItem);
+            Assert.Equal(1, fallback, "empty space falls through to tree fallback");
+
+            // TreeView secondaryClick passes unwrapped node item
+            var treeSel = new SelectionModel<string>();
+            string? treeHit = null;
+            using var tTree = new UiTree(() => TreeView<string, string>(
+                () => ["root"], s => s, _ => [], _ => false, s => Label(s), treeSel,
+                rowHeight: 30, secondaryClick: (item, _, _) => treeHit = item));
+            tTree.Layout(200, 120);
+            tTree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 30, Y = 15, Button = 1 });
+            Assert.Equal("root", treeHit);
+            Assert.True(treeSel.Contains("root"));
+
+            // VirtualGrid secondaryClick selects tile and fires callback
+            var vgSel = new SelectionModel<int>();
+            int vgHit = -1;
+            using var vgTree = new UiTree(() => VirtualGrid(() => rows, i => i, vgSel,
+                i => Label(i.ToString()), cellWidth: 80, cellHeight: 60,
+                secondaryClick: (item, _, _) => vgHit = item));
+            vgTree.Layout(260, 140);
+            vgTree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerDown, X = 110, Y = 30, Button = 1 });
+            Assert.Equal(20, vgHit);
+            Assert.True(vgSel.Contains(20));
+        });
+
+        Test.Run("DataColumn defaultDescending sorts descending on first click and ascending on second click", () =>
+        {
+            var col = new DataColumn<int>("CPU", 160, i => Label(i.ToString()).WithTag($"r{i}"),
+                (a, b) => a.CompareTo(b), defaultDescending: true);
+            var gridState = new DataGridState<int>(col);
+            var sel = new SelectionModel<int>();
+            int[] rows = [5, 42, 18];
+
+            using var tree = new UiTree(() => DataGrid(() => rows, i => i, sel, gridState));
+            tree.Layout(200, 160);
+
+            // First click -> descending (42 at top)
+            Click(tree, 40, 12);
+            tree.Layout(200, 160);
+            Assert.True(gridState.Order.Peek()[0].Descending);
+            Assert.True(tree.FindByTag("r42")!.LayoutRect.Y < tree.FindByTag("r5")!.LayoutRect.Y);
+
+            // Second click -> ascending (5 at top)
+            Click(tree, 40, 12);
+            tree.Layout(200, 160);
+            Assert.False(gridState.Order.Peek()[0].Descending);
+            Assert.True(tree.FindByTag("r5")!.LayoutRect.Y < tree.FindByTag("r42")!.LayoutRect.Y);
+        });
+
+        Test.Run("TitleBar supports drag-move, double-click maximize, center slot and caption buttons", () =>
+        {
+            int drags = 0, mins = 0, maxes = 0, closes = 0;
+            var isMax = State(false);
+            var isAct = State(true);
+            var query = State("");
+
+            using var tree = new UiTree(() => Column(
+                TitleBar(
+                    title: "任务管理器",
+                    center: TextInput(query, placeholder: "搜索").Width(200).WithTag("tb-search"),
+                    onDragMove: () => drags++,
+                    onMinimize: () => mins++,
+                    onToggleMaximize: () => { maxes++; isMax.Set(!isMax.Peek()); },
+                    onClose: () => closes++,
+                    isMaximized: isMax,
+                    isActive: isAct,
+                    height: 40f),
+                Box().Grow()
+            ));
+            tree.Layout(800, 500);
+
+            // Click on empty drag spacer -> BeginDragMove
+            Pointer(tree, SurfaceEventKind.PointerDown, 200, 20, clicks: 1);
+            Assert.Equal(1, drags);
+            Assert.Equal(0, maxes);
+
+            // Double-click on drag spacer -> ToggleMaximize
+            Pointer(tree, SurfaceEventKind.PointerDown, 200, 20, clicks: 2);
+            Assert.Equal(1, maxes);
+            Assert.True(isMax.Peek());
+
+            // Click center TextInput -> focuses input without triggering window drag
+            Element search = tree.FindByTag("tb-search")!;
+            float sx = search.LayoutRect.X + search.LayoutRect.W * 0.5f;
+            Click(tree, sx, 20);
+            Assert.Equal(1, drags);
+
+            // Click caption buttons: Minimize (800 - 46*2.5 = 685), Maximize (800 - 46*1.5 = 731), Close (800 - 23 = 777)
+            Click(tree, 685, 20);
+            Click(tree, 731, 20);
+            Click(tree, 777, 20);
+            Assert.Equal(1, mins);
+            Assert.Equal(2, maxes);
+            Assert.False(isMax.Peek());
+            Assert.Equal(1, closes);
+
+            // Paints cleanly in both maximized/restored and inactive states
+            isAct.Set(false);
+            isMax.Set(true);
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 800, 500, 1f);
+            Assert.Greater(scene.Ops.Count, 5);
+        });
+
+        Test.Run("Dialog scrolls tall body instead of shrinking/overlapping children when viewport height is short", () =>
+        {
+            var open = State(true);
+            using var tree = new UiTree(() => Box(
+                Dialog(
+                    open,
+                    "进程属性",
+                    body: () => Column(
+                        Grid(2, Enumerable.Range(0, 12).Select(i =>
+                            Column(Label($"Key {i}"), Label($"Value {i}")).Padding(8f).Height(50f).WithTag($"cell-{i}")).ToArray()).Gap(8f),
+                        Box(Label("Executable Path")).Height(48f).WithTag("after-grid")
+                    ).Gap(10f),
+                    footer: () => Row(Spacer(), Button("关闭", () => open.Set(false))).WithTag("dlg-footer"),
+                    maxWidth: 520f)));
+
+            // Short viewport: natural dialog height (~560px) exceeds viewport height (420px)
+            tree.Layout(700, 420);
+
+            Element card = tree.FindByTag("dialog-card")!;
+            Element body = tree.FindByTag("dialog-body")!;
+            Element lastCell = tree.FindByTag("cell-11")!;
+            Element afterGrid = tree.FindByTag("after-grid")!;
+            Element footer = tree.FindByTag("dlg-footer")!;
+
+            Assert.True(card.LayoutRect.H <= 420f - 48f + 0.5f, "dialog card fits within backdrop padding");
+            Assert.Greater(body.ScrollContentHeight, body.LayoutRect.H + 10f, "dialog body overflows and becomes scrollable");
+            Assert.True(afterGrid.LayoutRect.Y >= lastCell.LayoutRect.Y + lastCell.LayoutRect.H - 0.5f,
+                "element after Grid must not overlap last Grid row");
+            Assert.Greater(footer.LayoutRect.H, 20f, "dialog footer preserves full height");
+
+            // Wheel scrolling advances ScrollY inside dialog body
+            float bx = body.LayoutRect.X + body.LayoutRect.W * 0.5f;
+            float by = body.LayoutRect.Y + body.LayoutRect.H * 0.5f;
+            tree.DispatchEvent(new SurfaceEvent { Kind = SurfaceEventKind.PointerScroll, X = bx, Y = by, DY = 80f });
+            Assert.Greater(body.ScrollY, 0f, "dialog body scrolls on mouse wheel");
+        });
+
+        Test.Run("DataGrid externalSort updates state.Order without flat-resorting caller items", () =>
+        {
+            var col = new DataColumn<int>("Val", 160, i => Label(i.ToString()).WithTag($"e{i}"),
+                (a, b) => a.CompareTo(b), defaultDescending: true);
+            var gridState = new DataGridState<int>(col);
+            var sel = new SelectionModel<int>();
+            // Deliberately non-monotonic tree-like order (parent 10, child 2, sibling 30)
+            int[] rows = [10, 2, 30];
+
+            using var tree = new UiTree(() => DataGrid(() => rows, i => i, sel, gridState, externalSort: true));
+            tree.Layout(200, 160);
+
+            Click(tree, 40, 12);
+            tree.Layout(200, 160);
+            Assert.Equal(1, gridState.Order.Peek().Count);
+            Assert.True(gridState.Order.Peek()[0].Descending);
+            // Order preserved verbatim because caller owns hierarchical sorting
+            Assert.True(tree.FindByTag("e10")!.LayoutRect.Y < tree.FindByTag("e2")!.LayoutRect.Y);
+            Assert.True(tree.FindByTag("e2")!.LayoutRect.Y < tree.FindByTag("e30")!.LayoutRect.Y);
+        });
+
+        Test.Run("Tabs accepts reactive label getters and updates text in place", () =>
+        {
+            var active = State(0);
+            var count = State(12);
+            using var tree = new UiTree(() => Tabs(active, () => $"All ({count.Get()})", () => "Apps (3)"));
+            tree.Layout(300, 48);
+            Assert.True(CollectAllText(tree.Root).Contains("All (12)"));
+            count.Set(45);
+            Assert.True(CollectAllText(tree.Root).Contains("All (45)"));
+        });
+
+        Test.Run("Row re-measures wrapped height of shrunk text siblings so they do not overlap next Column row", () =>
+        {
+            using var tree = new UiTree(() => Column(
+                Row(
+                    Label("vEthernet (WSL (Hyper-V firewall))-Npcap Packet Driver (NPCAP)-0000").FontSize(13.5f).WithTag("long-name"),
+                    Badge("已连接"),
+                    Spacer(),
+                    Label("↓ 0 Kbps  ↑ 3 Kbps").FontSize(12.5f).WithTag("speed")
+                ).Gap(8f).WithTag("header-row"),
+                Label("Hyper-V Virtual Ethernet Adapter").FontSize(12f).WithTag("desc-line")
+            ).Gap(4f).Padding(10f, 12f).Width(360f));
+
+            tree.Layout(400, 300);
+
+            Element longName = tree.FindByTag("long-name")!;
+            Element headerRow = tree.FindByTag("header-row")!;
+            Element descLine = tree.FindByTag("desc-line")!;
+
+            Assert.Greater(longName.LayoutRect.H, 24f, "long name wrapped to multiple lines");
+            Assert.True(headerRow.LayoutRect.H >= longName.LayoutRect.H - 0.5f,
+                "Row height grows to encompass wrapped text child");
+            Assert.True(descLine.LayoutRect.Y >= longName.LayoutRect.Y + longName.LayoutRect.H - 0.5f,
+                "next sibling below Row must not overlap wrapped text");
+        });
     }
 
     private static Element? FindInteractive(Element root)

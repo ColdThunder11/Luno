@@ -229,6 +229,8 @@ internal static class Dwm
 {
     public const int AttributeCloak = 13;
     public const int AttributeUseImmersiveDarkMode = 20;
+    public const int AttributeWindowCornerPreference = 33;
+    public const int CornerRound = 2;
 }
 
 /// <summary>Miscellaneous Win32 values.</summary>
@@ -429,6 +431,12 @@ internal unsafe struct PAINTSTRUCT
     public int Restore;
     public int IncUpdate;
     private fixed byte Reserved[32];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct MARGINS
+{
+    public int Left, Right, Top, Bottom;
 }
 
 [StructLayout(LayoutKind.Sequential)]

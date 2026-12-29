@@ -32,7 +32,8 @@ public static partial class Views
         var fixedPane = Box((trailing ? second : first).Grow()).NoShrink().Overflow(Overflow.Hidden);
         var flexPane = Box((trailing ? first : second).Grow()).Grow().Overflow(Overflow.Hidden);
         var handle = Box().NoShrink().Cursor(row ? Cursor.ResizeEW : Cursor.ResizeNS)
-            .ThemeStyle((el, t) => el.Background(t.BorderSubtle).Hover(h => h.Background = t.Accent))
+            .BackgroundToken(ThemeColor.BorderSubtle)
+            .Hover(static h => h.SetBackgroundToken(ThemeColor.Accent))
             .OnPointerDown(e =>
             {
                 if (e.Clicks == 2) state.Reset();
@@ -129,11 +130,13 @@ public static partial class Views
             Button(label(item), () => navigate(item)).Padding(4, 8)).NoShrink(),
             direction: Direction.Row).Scrollable();
 
-    /// <summary>Controlled tab strip with a distinct content subtree for the active key.</summary>
+    /// <summary>Controlled tab strip with a distinct content subtree for the active key. Set <paramref name="keepAlive"/> &gt; 0 to retain up to that many open tabs in an LRU cache (closed tabs are always disposed immediately).</summary>
     public static Element TabView<T, TKey>(Signal<IReadOnlyList<T>> tabs, Func<T, TKey> key,
         Func<T, string> title, Signal<TKey> active, Func<T, Element> content,
-        Action? add = null, Func<T, bool>? canClose = null, Func<Element>? empty = null) where TKey : notnull
+        Action? add = null, Func<T, bool>? canClose = null, Func<Element>? empty = null,
+        int keepAlive = 0) where TKey : notnull
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(keepAlive);
         Element? strip = null;
         bool Selected(T item) => EqualityComparer<TKey>.Default.Equals(key(item), active.Get());
         int Find(T item) => tabs.Peek().ToList().FindIndex(t => EqualityComparer<TKey>.Default.Equals(key(t), key(item)));
@@ -153,7 +156,7 @@ public static partial class Views
             Label(title(item)).MaxLines(1).Grow(),
             IconButton("×", () => Close(item)).BindVisible(() => canClose?.Invoke(item) ?? true))
             .Width(158).NoShrink().Padding(2, 6).Radius(6).Focusable()
-            .ThemeStyle((el, t) => el.Background(Selected(item) ? t.BadgeBackground : t.Surface))
+            .BindValue(() => Selected(item), static (el, sel) => el.BackgroundToken(sel ? ThemeColor.BadgeBackground : ThemeColor.Surface))
             .OnClick(() => active.Set(key(item)))
             .OnKeyDown(e =>
             {
@@ -181,12 +184,189 @@ public static partial class Views
             }, e => e.Data.Value is TabDrag<T> drag && drag.Owner == tabs ? DropOperation.Move : DropOperation.None);
 
         strip = ForEach(tabs, key, Tab, gap: 4, direction: Direction.Row).Grow().Scrollable();
-        var body = Match(() =>
+        Element body;
+        if (keepAlive == 0)
         {
-            foreach (var item in tabs.Get()) if (Selected(item)) return (Found: true, Item: item);
-            return (Found: false, Item: default(T)!);
-        }, value => value.Found ? content(value.Item).Grow() : empty?.Invoke());
+            body = Match(() =>
+            {
+                foreach (var item in tabs.Get()) if (Selected(item)) return (Found: true, Item: item);
+                return (Found: false, Item: default(T)!);
+            }, value => value.Found ? content(value.Item).Grow() : empty?.Invoke());
+        }
+        else
+        {
+            body = BuildKeepAliveTabBody(tabs, key, active, content, empty, keepAlive);
+        }
         return Column(Row(strip, add == null ? null : IconButton("+", add)).Height(38).NoShrink(), body.Grow());
+    }
+
+    private static Element BuildKeepAliveTabBody<T, TKey>(
+        Signal<IReadOnlyList<T>> tabs,
+        Func<T, TKey> key,
+        Signal<TKey> active,
+        Func<T, Element> content,
+        Func<Element>? empty,
+        int keepAlive) where TKey : notnull
+    {
+        var host = new Element(ElementKind.Box);
+        var cache = new LruBranchCache<TKey>(keepAlive);
+        var aliveKeys = new HashSet<TKey>();
+        var keyComparer = EqualityComparer<TKey>.Default;
+        LruBranchCache<TKey>.Entry? activeEntry = null;
+        Owner? emptyOwner = null;
+        Element? emptyNode = null;
+
+        void DisposeEntry(LruBranchCache<TKey>.Entry entry)
+        {
+            if (ReferenceEquals(entry.Node.Parent, host)) host.Remove(entry.Node);
+            else entry.Node.DetachFromTree();
+            entry.Owner.Dispose();
+        }
+
+        void ClearEmpty()
+        {
+            if (emptyNode is not null)
+            {
+                host.Remove(emptyNode);
+                emptyNode = null;
+            }
+            emptyOwner?.Dispose();
+            emptyOwner = null;
+        }
+
+        host.RunInScope(scope =>
+        {
+            Reactive.Reactive.OnCleanup(() =>
+            {
+                activeEntry = null;
+                cache.Clear(DisposeEntry);
+                ClearEmpty();
+            });
+
+            Reactive.Reactive.NewEffect(() =>
+            {
+                IReadOnlyList<T> list = tabs.Get();
+                TKey activeKey = active.Get();
+
+                aliveKeys.Clear();
+                bool found = false;
+                T activeItem = default!;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    T item = list[i];
+                    TKey k = key(item);
+                    aliveKeys.Add(k);
+                    if (!found && keyComparer.Equals(k, activeKey))
+                    {
+                        found = true;
+                        activeItem = item;
+                    }
+                }
+
+                // Immediately evict and dispose any tabs that were closed/removed from the tab list.
+                if (activeEntry is not null && !aliveKeys.Contains(activeEntry.Key))
+                {
+                    var closed = activeEntry;
+                    activeEntry = null;
+                    cache.Evict(closed.Key, DisposeEntry);
+                }
+                cache.RetainOnly(aliveKeys, DisposeEntry);
+
+                if (!found)
+                {
+                    if (activeEntry is not null)
+                    {
+                        host.SuspendChild(activeEntry.Node);
+                        activeEntry = null;
+                    }
+                    if (empty is not null && emptyNode is null)
+                    {
+                        Owner branch = null!;
+                        scope.Run(() => branch = Reactive.Reactive.NewOwner());
+                        Element? built = null;
+                        UiTree? tree = host.Tree;
+                        try
+                        {
+                            if (tree is not null) UiBuildScope.Run(tree, host.Context, () => branch.Run(() => built = empty()));
+                            else branch.Run(() => built = empty());
+                        }
+                        catch
+                        {
+                            branch.Dispose();
+                            throw;
+                        }
+                        if (built is not null)
+                        {
+                            emptyOwner = branch;
+                            emptyNode = built;
+                            host.Visible(true);
+                            host.Add(built);
+                        }
+                        else
+                        {
+                            branch.Dispose();
+                            host.Visible(false);
+                        }
+                    }
+                    else if (empty is null)
+                    {
+                        host.Visible(false);
+                    }
+                    return;
+                }
+
+                ClearEmpty();
+
+                if (activeEntry is not null && keyComparer.Equals(activeEntry.Key, activeKey))
+                {
+                    cache.TryTouch(activeKey, out _);
+                    return;
+                }
+
+                if (activeEntry is not null)
+                {
+                    host.SuspendChild(activeEntry.Node);
+                    activeEntry = null;
+                }
+
+                if (cache.TryTouch(activeKey, out var hit))
+                {
+                    activeEntry = hit;
+                    host.Visible(true);
+                    host.ResumeChild(hit.Node);
+                    return;
+                }
+
+                Owner tabOwner = null!;
+                scope.Run(() => tabOwner = Reactive.Reactive.NewOwner());
+                Element tabNode = null!;
+                UiTree? uiTree = host.Tree;
+                try
+                {
+                    if (uiTree is not null)
+                    {
+                        UiBuildScope.Run(uiTree, host.Context, () => tabOwner.Run(() => tabNode = content(activeItem).Grow()));
+                    }
+                    else
+                    {
+                        tabOwner.Run(() => tabNode = content(activeItem).Grow());
+                    }
+                }
+                catch
+                {
+                    tabOwner.Dispose();
+                    throw;
+                }
+
+                var entry = new LruBranchCache<TKey>.Entry(activeKey, tabNode, tabOwner);
+                activeEntry = entry;
+                host.Visible(true);
+                host.Add(tabNode);
+                cache.Put(entry, DisposeEntry);
+            });
+        });
+
+        return host;
     }
 
     private sealed record TabDrag<T>(object Owner, T Item);

@@ -89,7 +89,8 @@ public static partial class Views
         Func<T, IReadOnlyList<T>> children, Func<T, bool> hasChildren, Func<T, Element> render,
         SelectionModel<TKey> selection, TreeViewState<TKey>? state = null,
         Action<T>? activate = null, Action<T, bool>? expansionChanged = null,
-        float rowHeight = 30, float indent = 18) where TKey : notnull
+        float rowHeight = 30, float indent = 18,
+        Action<T, float, float>? secondaryClick = null) where TKey : notnull
     {
         state ??= new();
         var flat = Computed<IReadOnlyList<Branch<T>>>(() =>
@@ -148,6 +149,7 @@ public static partial class Views
         }
         return ItemsView(flat.Get, node => key(node.Item), selection, RowFor, rowHeight, 0,
             node => { if (node.CanExpand) Toggle(node); else activate?.Invoke(node.Item); },
-            state.Scroll, navigate: Navigate);
+            state.Scroll, navigate: Navigate,
+            secondaryClick: secondaryClick is null ? null : (node, x, y) => secondaryClick(node.Item, x, y));
     }
 }

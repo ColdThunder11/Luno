@@ -4,12 +4,13 @@ using Luno.Reactive;
 namespace Luno.Ui;
 
 public sealed class DataColumn<T>(string title, float width, Func<T, Element> cell,
-    Comparison<T>? compare = null, float minWidth = 48)
+    Comparison<T>? compare = null, float minWidth = 48, bool defaultDescending = false)
 {
     public string Title { get; } = title;
     public Signal<float> Width { get; } = Views.State(Math.Max(width, minWidth));
     public Signal<bool> Visible { get; } = Views.State(true);
     public float MinWidth { get; } = minWidth;
+    public bool DefaultDescending { get; } = defaultDescending;
     public Func<T, Element> Cell { get; } = cell;
     public Comparison<T>? Compare { get; } = compare;
 }
@@ -29,7 +30,7 @@ public sealed class DataGridState<T>
         if (column.Compare == null) return;
         var order = Order.Peek().ToList();
         int index = order.FindIndex(x => x.Column == column);
-        bool descending = index >= 0 && !order[index].Descending;
+        bool descending = index >= 0 ? !order[index].Descending : column.DefaultDescending;
         if (!extend) order.Clear();
         else if (index >= 0) order.RemoveAt(index);
         order.Insert(extend && index >= 0 ? index : order.Count, (column, descending));
@@ -49,12 +50,14 @@ public static partial class Views
 {
     public static Element DataGrid<T, TKey>(Func<IReadOnlyList<T>> items, Func<T, TKey> key,
         SelectionModel<TKey> selection, DataGridState<T> state, Action<T>? activate = null,
-        float rowHeight = 32) where TKey : notnull
+        float rowHeight = 32, Action<T, float, float>? secondaryClick = null,
+        bool externalSort = false) where TKey : notnull
     {
         var rows = Computed<IReadOnlyList<T>>(() =>
         {
-            var order = state.Order.Get();
             var list = items();
+            if (externalSort) return list;
+            var order = state.Order.Get();
             if (order.Count == 0) return list;
             return list.Order(Comparer<T>.Create((a, b) =>
             {
@@ -78,7 +81,7 @@ public static partial class Views
         {
             float start = 0, initial = 0;
             var grip = Box().Width(6).AlignSelf(Align.Stretch).Cursor(Cursor.ResizeColumn)
-                .ThemeStyle((el, t) => el.Background(t.BorderSubtle))
+                .BackgroundToken(ThemeColor.BorderSubtle)
                 .OnPointerDown(e => { start = e.X; initial = column.Width.Peek(); })
                 .OnPointerMove(e => column.Width.Set(Math.Max(column.MinWidth, initial + e.X - start)));
             var label = Label(() =>
@@ -100,11 +103,11 @@ public static partial class Views
         }
 
         var header = Box(Strip(Header).BindStyle(el => el.Width(Total()).Height(32).Absolute(-state.Scroll.X, 0)))
-            .Height(32).NoShrink().Overflow(Overflow.Hidden).ThemeStyle((el, t) => el.Background(t.Surface));
+            .Height(32).NoShrink().Overflow(Overflow.Hidden).BackgroundToken(ThemeColor.Surface);
         header.ScrollWheelHandler = (dx, _) => state.Scroll.ScrollBy(dx, 0);
         var body = ItemsView(rows.Get, key, selection,
             item => Strip(col => Box(col.Cell(item)).Justify(Justify.Center).Padding(0, 8)),
-            rowHeight, 0, activate, state.Scroll, Total);
+            rowHeight, 0, activate, state.Scroll, Total, secondaryClick: secondaryClick);
         return Column(header, body.Grow(), HorizontalTrack(state.Scroll));
     }
 

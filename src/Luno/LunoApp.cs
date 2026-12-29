@@ -103,8 +103,23 @@ public sealed class LunoWindow
         }
     }
 
+    /// <summary>Reactive signal tracking whether this window is maximized.</summary>
+    public IReader<bool> Maximized => Host.MaximizedState;
+
+    /// <summary>Reactive signal tracking whether this window is active/focused.</summary>
+    public IReader<bool> Active => Host.ActiveState;
+
     /// <summary>Posts an action onto the main UI thread.</summary>
     public void Post(Action action) => App.Post(action);
+
+    /// <summary>Starts a native OS window drag-move from the current pointer position (for custom title bars).</summary>
+    public void BeginDragMove() => _native?.BeginDragMove();
+
+    /// <summary>Minimizes this window.</summary>
+    public void Minimize() => _native?.Minimize();
+
+    /// <summary>Toggles between maximized and restored states.</summary>
+    public void ToggleMaximize() => _native?.ToggleMaximize();
 
     /// <summary>Closes this window.</summary>
     public void Close() => _native?.Close();
@@ -128,6 +143,13 @@ public sealed class WindowBuilder
     private bool _hideOnClose;
     private bool _explicitRenderer;
     private bool? _autoMinSize;
+    private bool _customTitleBar;
+    private float _titleBarHeight = 40f;
+    private bool _titleBarShowTitle = true;
+    private bool _titleBarBorder = true;
+    private Func<LunoWindow, Element?>? _titleBarLeading;
+    private Func<LunoWindow, Element?>? _titleBarCenter;
+    private Func<LunoWindow, Element?>? _titleBarTrailing;
 
     public WindowBuilder Title(string title) { _options.Title = title; return this; }
     public WindowBuilder Size(int width, int height) { _options.Width = width; _options.Height = height; return this; }
@@ -137,6 +159,40 @@ public sealed class WindowBuilder
     public WindowBuilder Center(bool center = true) { _options.Center = center; return this; }
     public WindowBuilder Resizable(bool resizable = true) { _options.Resizable = resizable; return this; }
     public WindowBuilder Frameless(bool frameless = true) { _options.Frameless = frameless; return this; }
+
+    /// <summary>
+    /// Enables Luno's theme-unified custom window title bar (automatically switches the window to <see cref="Frameless"/>
+    /// with native rounded corners/shadow on Windows 11, drag-to-move, double-click maximize, and crisp caption buttons).
+    /// </summary>
+    public WindowBuilder CustomTitleBar(bool enabled = true)
+    {
+        _customTitleBar = enabled;
+        if (enabled) _options.Frameless = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Enables Luno's theme-unified custom window title bar with optional leading, center (e.g. search bar),
+    /// and trailing content slots.
+    /// </summary>
+    public WindowBuilder CustomTitleBar(
+        Func<LunoWindow, Element?>? leading = null,
+        Func<LunoWindow, Element?>? center = null,
+        Func<LunoWindow, Element?>? trailing = null,
+        float height = 40f,
+        bool showTitle = true,
+        bool border = true)
+    {
+        _customTitleBar = true;
+        _options.Frameless = true;
+        _titleBarLeading = leading;
+        _titleBarCenter = center;
+        _titleBarTrailing = trailing;
+        _titleBarHeight = height;
+        _titleBarShowTitle = showTitle;
+        _titleBarBorder = border;
+        return this;
+    }
     public WindowBuilder AlwaysOnTop(bool topMost = true) { _options.AlwaysOnTop = topMost; return this; }
     public WindowBuilder Maximized(bool maximized = true) { _options.Maximized = maximized; return this; }
     public WindowBuilder Options(Action<WindowOptions> configure) { configure(_options); return this; }
@@ -218,14 +274,49 @@ public sealed class WindowBuilder
             ? LunoApp.CreateCpuRenderer
             : null;
 
+        Signal<bool> maximizedState = Views.State(_options.Maximized);
+        Signal<bool> activeState = Views.State(true);
+
         var host = new UiWindowHost(
-            buildView: () => Views.Provide(win, () => content(win)),
+            buildView: () => Views.Provide(win, () =>
+            {
+                Element body = content(win);
+                if (!_customTitleBar) return body;
+
+                Element bar = Views.TitleBar(
+                    title: _titleBarShowTitle ? _options.Title : null,
+                    leading: _titleBarLeading?.Invoke(win),
+                    center: _titleBarCenter?.Invoke(win),
+                    trailing: _titleBarTrailing?.Invoke(win),
+                    onDragMove: _options.Movable ? win.BeginDragMove : null,
+                    onMinimize: _options.Minimizable ? win.Minimize : null,
+                    onToggleMaximize: _options.Maximizable && _options.Resizable ? win.ToggleMaximize : null,
+                    onClose: _options.Closable ? win.Close : null,
+                    isMaximized: maximizedState,
+                    isActive: activeState,
+                    showMinimize: _options.Minimizable,
+                    showMaximize: _options.Maximizable && _options.Resizable,
+                    showClose: _options.Closable,
+                    height: _titleBarHeight,
+                    border: _titleBarBorder);
+
+                return Views.Column(bar, body.Grow().MinHeight(0f))
+                    .Grow()
+                    .MinHeight(0f)
+                    .ThemeStyle((el, t) =>
+                    {
+                        bool max = maximizedState.Get();
+                        el.Border(max ? 0f : 1f, t.Border);
+                    });
+            }),
             rendererFactory: rendererFactory,
             textEngine: textEngine,
             themeSignal: theme,
             clipboard: App.Clipboard,
             postToMain: App.Post,
-            fallbackRendererFactory: fallbackFactory)
+            fallbackRendererFactory: fallbackFactory,
+            maximizedState: maximizedState,
+            activeState: activeState)
         {
             AutoMinSize = _autoMinSize,
         };

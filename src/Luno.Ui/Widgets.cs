@@ -88,11 +88,7 @@ public static partial class Views
     public static Element Divider() =>
         new Element(ElementKind.Box)
             .Height(1f)
-            .BindStyle(el =>
-            {
-                Theme t = ThemeOf(el);
-                el.Background(t.BorderSubtle);
-            });
+            .BackgroundToken(ThemeColor.BorderSubtle);
 
     public static Element Text(string content) =>
         new Element(ElementKind.Text) { TextContent = content };
@@ -118,13 +114,9 @@ public static partial class Views
             .Padding(22f)
             .Gap(14f)
             .Radius(16f)
-            .BindStyle(el =>
-            {
-                Theme t = ThemeOf(el);
-                el.Background(t.CardBackground)
-                  .Border(1f, t.Border)
-                  .Shadow(0f, 10f, 28f, t.Shadow);
-            });
+            .BackgroundToken(ThemeColor.CardBackground)
+            .BorderToken(1f, ThemeColor.Border)
+            .ShadowToken(0f, 10f, 28f, ThemeColor.Shadow);
 
     public static Element Badge(string text) =>
         CreateBadge(Text(text));
@@ -144,12 +136,8 @@ public static partial class Views
             .Justify(Justify.Center)
             .Overflow(Overflow.Hidden)
             .FlexShrink(0f)
-            .BindStyle(el =>
-            {
-                Theme t = ThemeOf(el);
-                el.Background(t.BadgeBackground)
-                  .Color(t.BadgeText);
-            });
+            .BackgroundToken(ThemeColor.BadgeBackground)
+            .TextColorToken(ThemeColor.BadgeText);
     }
 
     public static Element Button(string label, Action? onClick = null) =>
@@ -182,45 +170,42 @@ public static partial class Views
             .Radius(10f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
-            .Transition(AnimationSpec.Fast, TransitionProperties.Colors | TransitionProperties.Transform)
-            .BindStyle(el =>
-            {
-                Theme t = ThemeOf(el);
-                if (primary)
-                {
-                    el.Background(t.Accent)
-                      .Border(0f, default)
-                      .Color(t.AccentText)
-                      .Hover(h => h.Background = t.AccentHover)
-                      .Pressed(p =>
-                      {
-                          p.Background = t.AccentPressed;
-                          p.Scale = 0.97f;
-                      })
-                      .Focused(f =>
-                      {
-                          f.BorderWidth = 2f;
-                          f.BorderColor = new Color(255, 255, 255, 190);
-                      });
-                }
-                else
-                {
-                    el.Background(t.Surface)
-                      .Border(1f, t.Border)
-                      .Color(t.Text)
-                      .Hover(h => h.Background = t.SurfaceHover)
-                      .Pressed(p =>
-                      {
-                          p.Background = t.SurfacePressed;
-                          p.Scale = 0.97f;
-                      })
-                      .Focused(f =>
-                      {
-                          f.BorderWidth = 1.5f;
-                          f.BorderColor = t.Accent;
-                      });
-                }
-            });
+            .Transition(AnimationSpec.Fast, TransitionProperties.Colors | TransitionProperties.Transform);
+
+        if (primary)
+        {
+            btn.BackgroundToken(ThemeColor.Accent)
+               .Border(0f, default)
+               .TextColorToken(ThemeColor.AccentText)
+               .Hover(static h => h.SetBackgroundToken(ThemeColor.AccentHover))
+               .Pressed(static p =>
+               {
+                   p.SetBackgroundToken(ThemeColor.AccentPressed);
+                   p.Scale = 0.97f;
+               })
+               .Focused(static f =>
+               {
+                   f.BorderWidth = 2f;
+                   f.BorderColor = new Color(255, 255, 255, 190);
+               });
+        }
+        else
+        {
+            btn.BackgroundToken(ThemeColor.Surface)
+               .BorderToken(1f, ThemeColor.Border)
+               .TextColorToken(ThemeColor.Text)
+               .Hover(static h => h.SetBackgroundToken(ThemeColor.SurfaceHover))
+               .Pressed(static p =>
+               {
+                   p.SetBackgroundToken(ThemeColor.SurfacePressed);
+                   p.Scale = 0.97f;
+               })
+               .Focused(static f =>
+               {
+                   f.BorderWidth = 1.5f;
+                   f.SetBorderColorToken(ThemeColor.Accent);
+               });
+        }
 
         if (onClick is not null)
         {
@@ -245,27 +230,24 @@ public static partial class Views
             .Radius(6f)
             .FlexShrink(0f)
             .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
-            .BindStyle(el =>
+            .TextColorToken(ThemeColor.AccentText)
+            .BindValue(value.Get, static (el, on) =>
             {
-                Theme t = ThemeOf(el);
-                bool on = value.Get();
                 if (on)
                 {
-                    el.Background(t.Accent)
-                      .Border(1.5f, default)
-                      .Color(t.AccentText);
+                    el.BackgroundToken(ThemeColor.Accent)
+                      .Border(1.5f, default);
                 }
                 else
                 {
-                    el.Background(t.Surface)
-                      .Border(1.5f, t.Border)
-                      .Color(t.AccentText);
+                    el.BackgroundToken(ThemeColor.Surface)
+                      .BorderToken(1.5f, ThemeColor.Border);
                 }
             });
 
         Element container = string.IsNullOrEmpty(label)
             ? Row(box)
-            : Row(box, Text(label).FontSize(14f).NoWrap().BindStyle(el => el.Color(ThemeOf(el).Text)));
+            : Row(box, Text(label).FontSize(14f).NoWrap().TextColorToken(ThemeColor.Text));
 
         return container
             .Gap(8f)
@@ -275,16 +257,12 @@ public static partial class Views
             .FlexShrink(0f)
             .Cursor(Cursor.Pointer)
             .Focusable(true)
-            .BindStyle(el =>
+            .Hover(static h => h.SetBackgroundToken(ThemeColor.Surface))
+            .Pressed(static p => p.SetBackgroundToken(ThemeColor.SurfacePressed))
+            .Focused(static f =>
             {
-                Theme t = ThemeOf(el);
-                el.Hover(h => h.Background = t.Surface)
-                  .Pressed(p => p.Background = t.SurfacePressed)
-                  .Focused(f =>
-                  {
-                      f.BorderWidth = 1.5f;
-                      f.BorderColor = t.Accent;
-                  });
+                f.BorderWidth = 1.5f;
+                f.SetBorderColorToken(ThemeColor.Accent);
             })
             .OnClick(() => value.Update(v => !v))
             .AccessibleRole(AccessibilityRole.CheckBox, leaf: true)
@@ -317,12 +295,18 @@ public static partial class Views
             }
         });
 
-        track.BindStyle(el =>
+        track.BindValue(value.Get, static (el, on) =>
         {
-            Theme t = ThemeOf(el);
-            bool on = value.Get();
-            el.Background(on ? t.Accent : t.SurfaceHover)
-              .Border(1f, on ? default : t.Border);
+            if (on)
+            {
+                el.BackgroundToken(ThemeColor.Accent)
+                  .Border(1f, default);
+            }
+            else
+            {
+                el.BackgroundToken(ThemeColor.SurfaceHover)
+                  .BorderToken(1f, ThemeColor.Border);
+            }
         })
         .OnCustomPaint((scene, el, scale, opacity) =>
         {
@@ -357,7 +341,7 @@ public static partial class Views
 
         Element container = string.IsNullOrEmpty(label)
             ? Row(track)
-            : Row(track, Text(label).FontSize(14f).NoWrap().BindStyle(el => el.Color(ThemeOf(el).Text)));
+            : Row(track, Text(label).FontSize(14f).NoWrap().TextColorToken(ThemeColor.Text));
 
         return container
             .Gap(10f)
@@ -368,15 +352,11 @@ public static partial class Views
             .Cursor(Cursor.Pointer)
             .Focusable(true)
             .Transition(AnimationSpec.Fast, TransitionProperties.Colors)
-            .BindStyle(el =>
+            .Hover(static h => h.SetBackgroundToken(ThemeColor.Surface))
+            .Focused(static f =>
             {
-                Theme t = ThemeOf(el);
-                el.Hover(h => h.Background = t.Surface)
-                  .Focused(f =>
-                  {
-                      f.BorderWidth = 1.5f;
-                      f.BorderColor = t.Accent;
-                  });
+                f.BorderWidth = 1.5f;
+                f.SetBorderColorToken(ThemeColor.Accent);
             })
             .OnClick(() => value.Update(v => !v))
             .AccessibleRole(AccessibilityRole.Switch, leaf: true)
@@ -416,12 +396,7 @@ public static partial class Views
                 else if (e.Key == Key.Home) { value.Set(min); e.Handled = true; }
                 else if (e.Key == Key.End) { value.Set(max); e.Handled = true; }
             })
-            .BindStyle(el =>
-            {
-                _ = value.Get();
-                _ = ThemeOf(el);
-                el.MarkPaintDirty();
-            })
+            .BindValue(value.Get, static (el, _) => el.MarkPaintDirty())
             .OnCustomPaint((scene, el, scale, opacity) =>
             {
                 Theme t = el.Tree?.Theme.Peek() ?? Theme.Dark;
@@ -521,11 +496,6 @@ public static partial class Views
         });
 
         return bar
-            .BindStyle(el =>
-            {
-                _ = ThemeOf(el);
-                el.MarkPaintDirty();
-            })
             .OnCustomPaint((scene, el, scale, opacity) =>
             {
                 Theme t = el.Tree?.Theme.Peek() ?? Theme.Dark;
@@ -659,7 +629,14 @@ public static partial class Views
     /// (<c>‹ …</c> / <c>… ›</c>) when the available width is narrower than the tabs, unless the
     /// developer opts out via <see cref="Element.NoEllipsis"/> to enforce window minimum width instead.
     /// </summary>
-    public static Element Tabs(Signal<int> activeIndex, params string[] labels)
+    public static Element Tabs(Signal<int> activeIndex, params string[] labels) =>
+        CreateTabs(activeIndex, labels.Length, i => Text(labels[i]));
+
+    /// <summary>Creates a segmented tab bar whose labels update reactively (e.g. live item counts).</summary>
+    public static Element Tabs(Signal<int> activeIndex, params Func<string>[] labels) =>
+        CreateTabs(activeIndex, labels.Length, i => Text(labels[i]));
+
+    private static Element CreateTabs(Signal<int> activeIndex, int count, Func<int, Element> createLabel)
     {
         const float tabGap = 4f;
         const float basePad = 4f;
@@ -668,11 +645,11 @@ public static partial class Views
         Signal<bool> canLeft = State(false);
         Signal<bool> canRight = State(false);
 
-        var items = new Element[labels.Length];
-        for (int i = 0; i < labels.Length; i++)
+        var items = new Element[count];
+        for (int i = 0; i < count; i++)
         {
             int idx = i;
-            Element tabLabel = Text(labels[i]).FontSize(13.5f).NoWrap();
+            Element tabLabel = createLabel(i).FontSize(13.5f).NoWrap();
             items[i] = Row(tabLabel)
                 .Padding(7f, 14f)
                 .Radius(8f)
@@ -853,14 +830,10 @@ public static partial class Views
             .Radius(11f)
             .AlignItems(Align.Center)
             .Overflow(Overflow.Hidden)
-            .MinWidth(MathF.Min(150f, MathF.Max(96f, labels.Length * 48f)))
+            .MinWidth(MathF.Min(150f, MathF.Max(96f, count * 48f)))
             .AccessibleRole(AccessibilityRole.TabList)
-            .BindStyle(el =>
-            {
-                Theme t = ThemeOf(el);
-                el.Background(t.Surface)
-                  .Border(1f, t.BorderSubtle);
-            });
+            .BackgroundToken(ThemeColor.Surface)
+            .BorderToken(1f, ThemeColor.BorderSubtle);
 
         outer.Arranging = (innerW, _) =>
         {
@@ -913,45 +886,128 @@ public static partial class Views
     }
 
     /// <summary>Conditionally mounts <paramref name="whenTrue"/> or <paramref name="whenFalse"/> bound directly to a boolean signal/memo.</summary>
-    public static Element Show(IReader<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null) =>
-        Show(condition.Get, whenTrue, whenFalse);
+    public static Element Show(IReader<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null, bool keepAlive = false) =>
+        Show(condition.Get, whenTrue, whenFalse, keepAlive);
 
     /// <summary>
     /// Conditionally mounts either <paramref name="whenTrue"/> or <paramref name="whenFalse"/>
-    /// inside a retained slot container. If an unmounted branch defines <see cref="Element.ExitStyle"/>
-    /// and a transition, it plays its exit animation as a non-interactive ghost before disposing.
+    /// inside a retained slot container. When <paramref name="keepAlive"/> is true, inactive branches
+    /// stay suspended in a 2-entry LRU cache instead of being destroyed and rebuilt on toggle.
     /// </summary>
-    public static Element Show(Func<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null) =>
-        Match(condition, show => show ? whenTrue() : whenFalse?.Invoke());
+    public static Element Show(Func<bool> condition, Func<Element> whenTrue, Func<Element>? whenFalse = null, bool keepAlive = false) =>
+        Match(condition, show => show ? whenTrue() : whenFalse?.Invoke(), keepAlive ? 2 : 0);
 
     /// <summary>
     /// Multi-branch reactive view switcher bound directly to a <see cref="Signal{T}"/> or <see cref="Memo{T}"/>.
-    /// Ideal with C# <c>switch</c> expressions (e.g. tab routing). Disposes the previous branch's scope
-    /// and honors <see cref="Element.ExitStyle"/> animations when switching.
+    /// Ideal with C# <c>switch</c> expressions (e.g. tab routing). When <paramref name="keepAlive"/> is greater than 0,
+    /// up to that many most-recently-used branch subtrees are retained in an LRU cache (preserving state, scroll,
+    /// and text/layout caches) and least-recently-used inactive branches are disposed on eviction.
     /// </summary>
-    public static Element Match<T>(IReader<T> source, Func<T, Element?> builder) =>
-        Match(source.Get, builder);
+    public static Element Match<T>(IReader<T> source, Func<T, Element?> builder, int keepAlive = 0) =>
+        Match(source.Get, builder, keepAlive);
 
     /// <summary>
     /// Multi-branch reactive view switcher that mounts the <see cref="Element"/> returned by
     /// <paramref name="builder"/> whenever <paramref name="selector"/> yields a new value.
+    /// Set <paramref name="keepAlive"/> &gt; 0 to retain up to that many most-recently-used branches in an LRU cache.
     /// </summary>
-    public static Element Match<T>(Func<T> selector, Func<T, Element?> builder)
+    public static Element Match<T>(Func<T> selector, Func<T, Element?> builder, int keepAlive = 0)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(keepAlive);
         var host = new Element(ElementKind.Box);
         bool hasLast = false;
         T lastValue = default!;
         Owner? activeOwner = null;
         Element? activeNode = null;
+        LruBranchCache<NullableKey<T>>? cache = keepAlive > 0 ? new LruBranchCache<NullableKey<T>>(keepAlive) : null;
+        LruBranchCache<NullableKey<T>>.Entry? activeEntry = null;
+
+        static void DisposeCachedEntry(Element container, LruBranchCache<NullableKey<T>>.Entry entry)
+        {
+            if (ReferenceEquals(entry.Node.Parent, container))
+            {
+                container.Remove(entry.Node);
+            }
+            else
+            {
+                entry.Node.DetachFromTree();
+            }
+            entry.Owner.Dispose();
+        }
 
         host.RunInScope(scope =>
         {
+            if (cache is not null)
+            {
+                Reactive.Reactive.OnCleanup(() =>
+                {
+                    activeEntry = null;
+                    cache.Clear(e => DisposeCachedEntry(host, e));
+                });
+            }
+
             Reactive.Reactive.NewEffect(() =>
             {
                 T current = selector();
                 if (hasLast && EqualityComparer<T>.Default.Equals(lastValue, current)) return;
                 hasLast = true;
                 lastValue = current;
+
+                if (cache is not null)
+                {
+                    if (activeEntry is not null)
+                    {
+                        host.SuspendChild(activeEntry.Node);
+                        activeEntry = null;
+                    }
+
+                    var key = new NullableKey<T>(current);
+                    if (cache.TryTouch(key, out var hit))
+                    {
+                        activeEntry = hit;
+                        host.Visible(true);
+                        host.ResumeChild(hit.Node);
+                        return;
+                    }
+
+                    Owner cachedBranch = null!;
+                    scope.Run(() => cachedBranch = Reactive.Reactive.NewOwner());
+                    Element? cachedBuilt = null;
+                    UiTree? cachedTree = host.Tree;
+                    try
+                    {
+                        if (cachedTree is not null)
+                        {
+                            UiBuildScope.Run(cachedTree, host.Context, () => cachedBranch.Run(() => cachedBuilt = builder(current)));
+                        }
+                        else
+                        {
+                            cachedBranch.Run(() => cachedBuilt = builder(current));
+                        }
+                    }
+                    catch
+                    {
+                        cachedBranch.Dispose();
+                        throw;
+                    }
+
+                    if (cachedBuilt is null)
+                    {
+                        cachedBranch.Dispose();
+                        if (host.Children.Count == 0)
+                        {
+                            host.Visible(false);
+                        }
+                        return;
+                    }
+
+                    var entry = new LruBranchCache<NullableKey<T>>.Entry(key, cachedBuilt, cachedBranch);
+                    activeEntry = entry;
+                    host.Visible(true);
+                    host.Add(cachedBuilt);
+                    cache.Put(entry, victim => DisposeCachedEntry(host, victim));
+                    return;
+                }
 
                 Element? retiringNode = activeNode;
                 Owner? retiringOwner = activeOwner;

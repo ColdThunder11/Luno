@@ -245,6 +245,56 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                         if (outerW > crossMax) crossMax = outerW;
                     }
                 }
+
+                // Pass 1c: when shrinkable children in a bounded Row overflow innerAvailW, Arrange will shrink
+                // their widths proportionally. Re-measure each shrunk child at its post-shrink width so wrapping
+                // text updates its multi-line height and never overflows into subsequent Column siblings.
+                if (isRow && !isScroll && innerAvailW < Unbounded * 0.5f && mainSum + totalGap > innerAvailW + 0.5f)
+                {
+                    float deficit = (mainSum + totalGap) - innerAvailW;
+                    float totalWeight = 0f;
+                    for (int i = 0; i < el.Children.Count; i++)
+                    {
+                        Element child = el.Children[i];
+                        if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                        if ((child.Style.FlexGrow ?? 0f) > 0f && totalGrow > 0f) continue;
+                        float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
+                        if (shrink > 0f && child.MeasuredSize.Width > 0f)
+                        {
+                            totalWeight += shrink * MathF.Max(child.MeasuredSize.Width, 1f);
+                        }
+                    }
+                    if (totalWeight > 0f)
+                    {
+                        float recomputedMain = 0f;
+                        for (int i = 0; i < el.Children.Count; i++)
+                        {
+                            Element child = el.Children[i];
+                            if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
+                            if ((child.Style.FlexGrow ?? 0f) > 0f && totalGrow > 0f) continue;
+                            Edges cm = child.Style.Margin ?? Edges.Zero;
+                            float shrink = (child.Style.NoEllipsis ?? false) ? 0f : (child.Style.FlexShrink ?? 1f);
+                            float curW = child.MeasuredSize.Width;
+                            if (shrink > 0f && curW > 0f)
+                            {
+                                float weight = shrink * MathF.Max(curW, 1f);
+                                float shrunkW = ClampBounds(MathF.Max(0f, curW - deficit * (weight / totalWeight)),
+                                    child.Style.MinWidth, child.Style.MaxWidth);
+                                if (shrunkW < curW - 0.5f)
+                                {
+                                    float childAvailH = MathF.Max(0f, innerAvailH - cm.Vertical);
+                                    (float newW, float newH) = Measure(child, shrunkW, childAvailH, textProps);
+                                    curW = newW;
+                                    float outerH = newH + cm.Vertical;
+                                    if (outerH > crossMax) crossMax = outerH;
+                                }
+                            }
+                            recomputedMain += curW + cm.Horizontal;
+                        }
+                        mainSum = recomputedMain;
+                    }
+                }
+
                 if (!isScroll)
                 {
                     remainingMain = MathF.Max(0f, (isRow ? innerAvailW : innerAvailH) - totalGap - mainSum);

@@ -66,8 +66,15 @@ public static partial class Views
         where TKey : notnull
     {
         var host = Box().Direction(direction).Gap(gap);
+        var keyComparer = EqualityComparer<TKey>.Default;
         var active = new Dictionary<TKey, ListRow<T>>();
+        var next = new Dictionary<TKey, ListRow<T>>();
+        var nodes = new List<Element>();
+        var currentKeys = new List<TKey>();
+        var currentRows = new List<ListRow<T>>();
+        var stagedKeys = new List<TKey>();
         ListRow<T>? placeholder = null;
+
         host.RunInScope(scope =>
         {
             ListRow<T> Build(T value, int index, bool isEmpty)
@@ -96,22 +103,93 @@ public static partial class Views
             Reactive.Reactive.NewEffect(() =>
             {
                 var list = items();
-                var next = new Dictionary<TKey, ListRow<T>>(list.Count);
-                var nodes = new List<Element>(list.Count);
-                if (list.Count == 0 && empty != null)
+                int count = list.Count;
+
+                // Fast path 1: empty list
+                if (count == 0)
                 {
-                    placeholder ??= Build(default!, 0, true);
-                    nodes.Add(placeholder.Node);
+                    if (active.Count > 0)
+                    {
+                        foreach (var removed in active.Values) Remove(removed);
+                        active.Clear();
+                        currentKeys.Clear();
+                        currentRows.Clear();
+                    }
+                    nodes.Clear();
+                    if (empty != null)
+                    {
+                        placeholder ??= Build(default!, 0, true);
+                        nodes.Add(placeholder.Node);
+                    }
+                    else if (placeholder != null)
+                    {
+                        Remove(placeholder);
+                        placeholder = null;
+                    }
+                    host.SyncChildOrder(nodes);
+                    return;
                 }
-                else if (placeholder != null)
+
+                if (placeholder != null)
                 {
                     Remove(placeholder);
                     placeholder = null;
                 }
-                for (int i = 0; i < list.Count; i++)
+
+                // Compute keys once and test the common same-keys-same-order fast path
+                // (avoids all Dictionary lookups, allocations, and SyncChildOrder/MarkLayoutDirty when structure is unchanged).
+                stagedKeys.Clear();
+                if (stagedKeys.Capacity < count) stagedKeys.Capacity = count;
+                bool sameOrder = count == currentRows.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    TKey id = key(list[i]);
+                    stagedKeys.Add(id);
+                    if (sameOrder && !keyComparer.Equals(currentKeys[i], id))
+                    {
+                        sameOrder = false;
+                    }
+                }
+
+                if (sameOrder)
+                {
+                    bool anyRebuilt = false;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var row = currentRows[i];
+                        if (!row.Update(list[i], i))
+                        {
+                            Remove(row);
+                            row = Build(list[i], i, false);
+                            currentRows[i] = row;
+                            active[stagedKeys[i]] = row;
+                            anyRebuilt = true;
+                        }
+                    }
+                    if (anyRebuilt)
+                    {
+                        nodes.Clear();
+                        if (nodes.Capacity < count) nodes.Capacity = count;
+                        for (int i = 0; i < count; i++) nodes.Add(currentRows[i].Node);
+                        host.SyncChildOrder(nodes);
+                    }
+                    return;
+                }
+
+                // General keyed reconcile using ping-pong reusable Dictionary/List buffers (zero steady-state collection allocations).
+                next.Clear();
+                next.EnsureCapacity(count);
+                nodes.Clear();
+                if (nodes.Capacity < count) nodes.Capacity = count;
+                currentKeys.Clear();
+                if (currentKeys.Capacity < count) currentKeys.Capacity = count;
+                currentRows.Clear();
+                if (currentRows.Capacity < count) currentRows.Capacity = count;
+
+                for (int i = 0; i < count; i++)
                 {
                     T value = list[i];
-                    TKey id = key(value);
+                    TKey id = stagedKeys[i];
                     if (next.ContainsKey(id)) continue;
                     if (!active.Remove(id, out var row) || !row.Update(value, nodes.Count))
                     {
@@ -120,9 +198,13 @@ public static partial class Views
                     }
                     next.Add(id, row);
                     nodes.Add(row.Node);
+                    currentKeys.Add(id);
+                    currentRows.Add(row);
                 }
+
                 foreach (var removed in active.Values) Remove(removed);
-                active = next;
+                active.Clear();
+                (active, next) = (next, active);
                 host.SyncChildOrder(nodes);
             });
         });

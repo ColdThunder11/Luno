@@ -40,6 +40,12 @@ public sealed class UiWindowHost : WindowHandler
     public int FramesDrawn { get; private set; }
     public string RendererName => _renderer?.Name ?? _rendererName;
 
+    /// <summary>Reactive signal tracking whether the hosted native window is currently maximized.</summary>
+    public Signal<bool> MaximizedState { get; }
+
+    /// <summary>Reactive signal tracking whether the hosted native window is currently active/focused.</summary>
+    public Signal<bool> ActiveState { get; }
+
     /// <summary>
     /// Controls automatic window minimum-size enforcement derived from content layout:
     /// <see langword="null"/> (default) enforces automatically when any visible control uses <see cref="Element.NoEllipsis"/>;
@@ -72,11 +78,15 @@ public sealed class UiWindowHost : WindowHandler
         Signal<Theme>? themeSignal = null,
         IClipboard? clipboard = null,
         Action<Action>? postToMain = null,
-        Func<ISurface, ISurfaceRenderer>? fallbackRendererFactory = null)
+        Func<ISurface, ISurfaceRenderer>? fallbackRendererFactory = null,
+        Signal<bool>? maximizedState = null,
+        Signal<bool>? activeState = null)
     {
         _rendererFactory = rendererFactory ?? throw new ArgumentNullException(nameof(rendererFactory));
         _fallbackRendererFactory = fallbackRendererFactory;
         _postToMain = postToMain;
+        MaximizedState = maximizedState ?? Views.State(false);
+        ActiveState = activeState ?? Views.State(true);
         Tree = new UiTree(buildView, textEngine, initialTheme, themeSignal, clipboard);
         Tree.DirtyChanged += OnTreeDirty;
         Tree.CursorChanged += OnCursorChanged;
@@ -88,6 +98,7 @@ public sealed class UiWindowHost : WindowHandler
         _window = window;
         _baseMinSize = window.MinSize;
         _lastAppliedMinSize = _baseMinSize;
+        MaximizedState.Set(window.IsMaximized);
         Tree.AccessibilityInternal.WindowTitle = window.Title;
         window.Surface?.SetAccessibility(Tree.Accessibility);
         Tree.DragDrop.StartNative = paths => window.Surface?.BeginFileDrag(paths) == true;
@@ -155,6 +166,11 @@ public sealed class UiWindowHost : WindowHandler
         _renderer?.InvalidateSize();
         _window?.Surface?.RequestFrame();
     }
+
+    public override void Maximized() => MaximizedState.Set(true);
+    public override void Unmaximized() => MaximizedState.Set(false);
+    public override void Focused() => ActiveState.Set(true);
+    public override void Blurred() => ActiveState.Set(false);
 
     public override void FilesDropped(string[] paths) => FilesReceived?.Invoke(paths);
 
