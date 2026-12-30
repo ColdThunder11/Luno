@@ -137,7 +137,7 @@ internal sealed unsafe class VulkanSwapchain : IDisposable
         SurfaceFormatKHR chosenFormat = ChooseFormat();
         uint presentMode = ChoosePresentMode();
 
-        uint imageCount = caps.MinImageCount + 1;
+        uint imageCount = Math.Max(2u, caps.MinImageCount);
         if (caps.MaxImageCount > 0 && imageCount > caps.MaxImageCount)
         {
             imageCount = caps.MaxImageCount;

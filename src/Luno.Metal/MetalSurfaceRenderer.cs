@@ -18,7 +18,9 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
     private readonly MetalDevice _device;
     private readonly bool _ownsDevice;
     private readonly MetalScenePass _pass;
-    private readonly Differ _differ = new();
+    private readonly Differ _differ = new() { Reach = 2f };
+    private readonly nint[] _inFlightCmdBufs = new nint[MetalScenePass.FrameRingSize];
+    private int _slotIndex;
     private nint _backingTex;
     private int _backingW, _backingH;
     private nint _colorSpace;
@@ -38,6 +40,7 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
         _colorSpace = MetalObjC.CreateSrgbColorSpace();
         MetalObjC.SendVoid(_metalLayer, MetalObjC.Sel("setDevice:"), device.Device);
         MetalObjC.SendVoid(_metalLayer, MetalObjC.Sel("setPixelFormat:"), MtlConst.PixelFormatBGRA8Unorm);
+        MetalObjC.SendVoid(_metalLayer, MetalObjC.Sel("setMaximumDrawableCount:"), (nuint)2);
         MetalObjC.SendVoid(_metalLayer, MetalObjC.Sel("setFramebufferOnly:"), (byte)0);
         if (_colorSpace != 0)
         {
@@ -69,6 +72,7 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
             bool resized = _backingTex == 0 || _backingW != scene.Width || _backingH != scene.Height;
             if (resized)
             {
+                DrainInFlight();
                 if (_backingTex != 0) MetalObjC.Release(_backingTex);
                 const nuint usage = MtlConst.UsageShaderRead | MtlConst.UsageRenderTarget;
                 _backingTex = _device.CreateTexture2D(MtlConst.PixelFormatBGRA8Unorm, scene.Width, scene.Height, usage, MtlConst.StorageModePrivate);
@@ -110,8 +114,13 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
             nint cmdBuf = MetalObjC.SendNint(_device.Queue, MetalObjC.Sel("commandBuffer"));
             if (cmdBuf == 0) return false;
 
+            // Wait for the command buffer that last used this upload ring slot (3 frames ago) so
+            // CPU writes to the slot's shared instance/stops buffers never race with in-flight GPU reads.
+            int slot = _slotIndex;
+            WaitAndReleaseSlot(slot);
+
             // Render into persistent _backingTex (supports BackdropBlur + multi-rect LoadActionLoad)
-            _pass.Encode(cmdBuf, _backingTex, MtlConst.PixelFormatBGRA8Unorm, scene, damageSpan);
+            _pass.Encode(cmdBuf, _backingTex, MtlConst.PixelFormatBGRA8Unorm, scene, damageSpan, slot, DrainInFlight);
 
             // Blit _backingTex -> CAMetalLayer drawable texture (clamped to actual drawable size during rapid resize)
             nuint dstW = MetalObjC.SendNuint(dstTex, MetalObjC.Sel("width"));
@@ -129,6 +138,10 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
                 MetalObjC.SendVoid(blit, MetalObjC.Sel("endEncoding"));
             }
 
+            MetalObjC.Retain(cmdBuf);
+            _inFlightCmdBufs[slot] = cmdBuf;
+            _slotIndex = (slot + 1) % MetalScenePass.FrameRingSize;
+
             MetalObjC.SendVoid(cmdBuf, MetalObjC.Sel("presentDrawable:"), drawable);
             MetalObjC.SendVoid(cmdBuf, MetalObjC.Sel("commit"));
 
@@ -142,10 +155,30 @@ public sealed class MetalSurfaceRenderer : ISurfaceRenderer
         }
     }
 
+    private void WaitAndReleaseSlot(int slot)
+    {
+        nint prev = _inFlightCmdBufs[slot];
+        if (prev != 0)
+        {
+            _inFlightCmdBufs[slot] = 0;
+            MetalObjC.SendVoid(prev, MetalObjC.Sel("waitUntilCompleted"));
+            MetalObjC.Release(prev);
+        }
+    }
+
+    private void DrainInFlight()
+    {
+        for (int i = 0; i < _inFlightCmdBufs.Length; i++)
+        {
+            WaitAndReleaseSlot(i);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        DrainInFlight();
         _pass.Dispose();
         if (_backingTex != 0) MetalObjC.Release(_backingTex);
         if (_colorSpace != 0) MetalObjC.ReleaseColorSpace(_colorSpace);

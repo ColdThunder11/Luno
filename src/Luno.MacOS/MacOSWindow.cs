@@ -38,7 +38,12 @@ internal sealed unsafe class MacOSWindow : IWindow
             nuint mask = AppKitConst.StyleTitled;
             if (options.Frameless)
             {
-                mask = AppKitConst.StyleBorderless | AppKitConst.StyleFullSizeContentView;
+                // Keep StyleTitled + StyleFullSizeContentView so macOS provides native
+                // rounded corners, window shadow, edge resizing, and minimize/zoom animations,
+                // while making the title bar transparent and hiding the built-in title/buttons.
+                mask |= AppKitConst.StyleFullSizeContentView;
+                if (options.Closable) mask |= AppKitConst.StyleClosable;
+                if (options.Minimizable) mask |= AppKitConst.StyleMiniaturizable;
                 if (options.Resizable) mask |= AppKitConst.StyleResizable;
             }
             else
@@ -60,6 +65,20 @@ internal sealed unsafe class MacOSWindow : IWindow
 
             ObjC.SendVoid(_nsWindow, ObjC.Sel("setReleasedWhenClosed:"), (byte)0);
             ObjC.SendVoid(_nsWindow, ObjC.Sel("setAcceptsMouseMovedEvents:"), (byte)1);
+            if (options.Frameless)
+            {
+                // Transparent hidden titlebar with full-size content view for native rounded corners
+                ObjC.SendVoid(_nsWindow, ObjC.Sel("setTitlebarAppearsTransparent:"), (byte)1);
+                ObjC.SendVoid(_nsWindow, ObjC.Sel("setTitleVisibility:"), (nint)1); // NSWindowTitleHidden
+                for (nint btnIdx = 0; btnIdx <= 2; btnIdx++) // Close=0, Miniaturize=1, Zoom=2
+                {
+                    nint stdBtn = ObjC.SendNint(_nsWindow, ObjC.Sel("standardWindowButton:"), btnIdx);
+                    if (stdBtn != 0)
+                    {
+                        ObjC.SendVoid(stdBtn, ObjC.Sel("setHidden:"), (byte)1);
+                    }
+                }
+            }
             Title = options.Title;
 
             if (options.AlwaysOnTop)

@@ -242,6 +242,13 @@ public sealed class UiWindowHost : WindowHandler
             FramesDrawn++;
             FramePresented?.Invoke();
         }
+        else if (_window is { IsMinimized: false })
+        {
+            // Render was skipped (e.g. swapchain recreate or CAMetalLayer nextDrawable exhausted).
+            // UiPainter already cleared dirty flags, so force a clean full redraw on the next tick.
+            _renderer?.InvalidateSize();
+            surface.RequestFrame();
+        }
 
         // Apply after rendering (deferred out of WM_PAINT when a main-thread dispatcher is present)
         // to avoid synchronous re-entrant WM_SIZE / WM_PAINT clobbering the frame we just painted.

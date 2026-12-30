@@ -20,7 +20,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
     private readonly DeviceAllocator? _allocator;
     private readonly VulkanSwapchain? _swapchain;
     private readonly VulkanScenePass? _pass;
-    private readonly Differ _differ = new();
+    private readonly Differ _differ = new() { Reach = 2f };
     private readonly FrameSlot[] _slots = new FrameSlot[RingSize];
     private int _slotIndex;
     private bool _deviceLost;
@@ -148,7 +148,8 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
         Loader.Check("vkBeginCommandBuffer", _device.Functions.BeginCommandBuffer(slot.CommandBuffer, &beginInfo));
 
         ReadOnlySpan<IntRect> damageSpan = default;
-        if (!_swapchain.BackingValid)
+        bool extentMismatch = _swapchain.Width != width || _swapchain.Height != height;
+        if (!_swapchain.BackingValid || extentMismatch)
         {
             _differ.Invalidate();
             _ = _differ.Diff(scene);
@@ -175,7 +176,7 @@ public sealed unsafe class VulkanSurfaceRenderer : ISurfaceRenderer
 
         _pass!.RecordScene(slot, _swapchain.Backing, scene, damageSpan);
         _differ.Remember(scene);
-        _swapchain.BackingValid = true;
+        _swapchain.BackingValid = !extentMismatch;
         _swapchain.RecordCopyBackingToSwapchain(slot.CommandBuffer, imageIndex);
 
         Loader.Check("vkEndCommandBuffer", _device.Functions.EndCommandBuffer(slot.CommandBuffer));

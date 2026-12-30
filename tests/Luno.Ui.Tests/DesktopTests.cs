@@ -712,10 +712,23 @@ internal static class DesktopTests
             Click(tree, sx, 20);
             Assert.Equal(1, drags);
 
-            // Click caption buttons: Minimize (800 - 46*2.5 = 685), Maximize (800 - 46*1.5 = 731), Close (800 - 23 = 777)
-            Click(tree, 685, 20);
-            Click(tree, 731, 20);
-            Click(tree, 777, 20);
+            // Click caption buttons: top-left traffic lights on macOS (Close, Minimize, Maximize),
+            // top-right caption buttons on Windows/Linux (Minimize, Maximize, Close)
+            if (OperatingSystem.IsMacOS())
+            {
+                // leftSlot padding=12, each traffic light box is 14px wide with 6px gap:
+                // Close center = 12 + 7 = 19, Minimize center = 12 + 14 + 6 + 7 = 39, Maximize center = 12 + 28 + 12 + 7 = 59
+                Click(tree, 19, 20);
+                Click(tree, 39, 20);
+                Click(tree, 59, 20);
+            }
+            else
+            {
+                // Minimize (800 - 46*2.5 = 685), Maximize (800 - 46*1.5 = 731), Close (800 - 23 = 777)
+                Click(tree, 685, 20);
+                Click(tree, 731, 20);
+                Click(tree, 777, 20);
+            }
             Assert.Equal(1, mins);
             Assert.Equal(2, maxes);
             Assert.False(isMax.Peek());

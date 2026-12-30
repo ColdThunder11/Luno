@@ -42,7 +42,41 @@ public static partial class Views
             return sp;
         }
 
-        Element leftSlot = Row().Gap(8f).Padding(0f, 12f).AlignSelf(Align.Stretch).NoShrink();
+        bool isMac = OperatingSystem.IsMacOS();
+
+        Element leftSlot = Row().Gap(8f).Padding(0f, 12f).AlignSelf(Align.Stretch).AlignItems(Align.Center).NoShrink();
+        if (isMac)
+        {
+            bool hasAnyMacButton = (showClose && onClose is not null)
+                || (showMinimize && onMinimize is not null)
+                || (showMaximize && onToggleMaximize is not null);
+            if (hasAnyMacButton)
+            {
+                Signal<bool> groupHovered = State(false);
+                Element trafficLights = Row()
+                    .Gap(6f)
+                    .AlignItems(Align.Center)
+                    .AlignSelf(Align.Stretch)
+                    .NoShrink()
+                    .OnPointerDown(e => e.Handled = true)
+                    .OnPointerEnter(() => groupHovered.Set(true))
+                    .OnPointerLeave(() => groupHovered.Set(false));
+
+                if (showClose && onClose is not null)
+                {
+                    trafficLights.Add(MacTrafficLightButton(CaptionGlyph.Close, "关闭", onClose, isMaximized, isActive, groupHovered));
+                }
+                if (showMinimize && onMinimize is not null)
+                {
+                    trafficLights.Add(MacTrafficLightButton(CaptionGlyph.Minimize, "最小化", onMinimize, isMaximized, isActive, groupHovered));
+                }
+                if (showMaximize && onToggleMaximize is not null)
+                {
+                    trafficLights.Add(MacTrafficLightButton(CaptionGlyph.Maximize, "缩放", onToggleMaximize, isMaximized, isActive, groupHovered));
+                }
+                leftSlot.Add(trafficLights);
+            }
+        }
         if (leading is not null)
         {
             leftSlot.Add(leading);
@@ -62,23 +96,26 @@ public static partial class Views
         }
         AttachDragBehavior(leftSlot, onDragMove, onToggleMaximize);
 
-        Element rightSlot = Row().Gap(0f).AlignSelf(Align.Stretch).NoShrink();
+        Element rightSlot = Row().Gap(0f).AlignSelf(Align.Stretch).AlignItems(Align.Center).NoShrink();
         if (trailing is not null)
         {
-            rightSlot.Add(Row(trailing).Gap(6f).Padding(0f, 8f).AlignSelf(Align.Stretch).NoShrink());
+            rightSlot.Add(Row(trailing).Gap(6f).Padding(0f, isMac ? 10f : 8f).AlignSelf(Align.Stretch).AlignItems(Align.Center).NoShrink());
         }
 
-        if (showMinimize && onMinimize is not null)
+        if (!isMac)
         {
-            rightSlot.Add(CaptionButton(CaptionGlyph.Minimize, "最小化", onMinimize, height, isMaximized, isActive, isClose: false));
-        }
-        if (showMaximize && onToggleMaximize is not null)
-        {
-            rightSlot.Add(CaptionButton(CaptionGlyph.Maximize, "最大化 / 还原", onToggleMaximize, height, isMaximized, isActive, isClose: false));
-        }
-        if (showClose && onClose is not null)
-        {
-            rightSlot.Add(CaptionButton(CaptionGlyph.Close, "关闭", onClose, height, isMaximized, isActive, isClose: true));
+            if (showMinimize && onMinimize is not null)
+            {
+                rightSlot.Add(CaptionButton(CaptionGlyph.Minimize, "最小化", onMinimize, height, isMaximized, isActive, isClose: false));
+            }
+            if (showMaximize && onToggleMaximize is not null)
+            {
+                rightSlot.Add(CaptionButton(CaptionGlyph.Maximize, "最大化 / 还原", onToggleMaximize, height, isMaximized, isActive, isClose: false));
+            }
+            if (showClose && onClose is not null)
+            {
+                rightSlot.Add(CaptionButton(CaptionGlyph.Close, "关闭", onClose, height, isMaximized, isActive, isClose: true));
+            }
         }
 
         Element bar = center is not null
@@ -124,6 +161,146 @@ public static partial class Views
         Minimize = 0,
         Maximize = 1,
         Close = 2,
+    }
+
+    private static Element MacTrafficLightButton(
+        CaptionGlyph glyph,
+        string tooltip,
+        Action onClick,
+        IReader<bool>? isMaximized,
+        IReader<bool>? isActive,
+        Signal<bool> groupHovered)
+    {
+        (Color normal, Color pressed, Color iconColor) = glyph switch
+        {
+            CaptionGlyph.Close => (new Color(255, 95, 87, 255), new Color(224, 68, 62, 255), new Color(77, 0, 0, 220)),
+            CaptionGlyph.Minimize => (new Color(254, 188, 46, 255), new Color(216, 158, 36, 255), new Color(153, 87, 0, 220)),
+            _ => (new Color(40, 200, 64, 255), new Color(26, 171, 41, 255), new Color(0, 101, 0, 220)),
+        };
+
+        Element btn = new Element(ElementKind.Box)
+            .Size(14f, 20f)
+            .NoShrink()
+            .Cursor(Cursor.Pointer)
+            .AccessibleRole(AccessibilityRole.Button, leaf: true)
+            .AccessibleName(tooltip)
+            .OnPointerDown(e => e.Handled = true)
+            .OnClick(onClick);
+
+        btn.ThemeStyle((el, t) =>
+        {
+            _ = t;
+            _ = isMaximized?.Get();
+            _ = isActive?.Get();
+            _ = groupHovered.Get();
+            el.MarkPaintDirty();
+        });
+
+        btn.OnCustomPaint((scene, node, scale, opacity) =>
+        {
+            Rect r = node.LayoutRect;
+            if (r.W <= 0f || r.H <= 0f) return;
+
+            Theme th = node.Tree?.Theme.Peek() ?? Theme.Dark;
+            bool active = isActive?.Peek() ?? true;
+            bool hovered = groupHovered.Peek() || node.IsHovered;
+            bool showColor = active || hovered;
+
+            float d = 12f * scale;
+            float cx = (r.X + r.W * 0.5f) * scale;
+            float cy = (r.Y + r.H * 0.5f) * scale;
+            float radius = d * 0.5f;
+
+            Color fill = !showColor
+                ? (th.IsDark ? new Color(255, 255, 255, 38) : new Color(0, 0, 0, 32))
+                : (node.IsPressed ? pressed : normal);
+            Color borderColor = showColor
+                ? new Color(0, 0, 0, 38)
+                : (th.IsDark ? new Color(255, 255, 255, 24) : new Color(0, 0, 0, 24));
+
+            scene.Ops.Add(new Op
+            {
+                Kind = OpKind.Fill,
+                Rect = new Rect(cx - radius, cy - radius, d, d),
+                Radii = new Vector4(radius),
+                Color = fill,
+                Border = new Vector4(MathF.Max(0.75f, 0.5f * scale)),
+                BorderColor = borderColor,
+                Opacity = opacity,
+            });
+
+            if (!hovered) return;
+
+            float stroke = MathF.Max(1.1f, 1.25f * scale);
+            float halfT = stroke * 0.5f;
+            var cap = new Vector4(halfT);
+
+            switch (glyph)
+            {
+                case CaptionGlyph.Close:
+                {
+                    float len = 6.6f * scale;
+                    float halfL = len * 0.5f;
+                    const float cos45 = 0.70710677f;
+                    scene.Ops.Add(new Op
+                    {
+                        Kind = OpKind.Fill,
+                        Rect = new Rect(-halfL, -halfT, len, stroke),
+                        Radii = cap,
+                        Color = iconColor,
+                        Transform = Luno.Scene.Scene.Matrix(cos45, cos45, -cos45, cos45, cx, cy),
+                        Opacity = opacity,
+                    });
+                    scene.Ops.Add(new Op
+                    {
+                        Kind = OpKind.Fill,
+                        Rect = new Rect(-halfL, -halfT, len, stroke),
+                        Radii = cap,
+                        Color = iconColor,
+                        Transform = Luno.Scene.Scene.Matrix(cos45, -cos45, cos45, cos45, cx, cy),
+                        Opacity = opacity,
+                    });
+                    break;
+                }
+                case CaptionGlyph.Minimize:
+                {
+                    float len = 6.8f * scale;
+                    scene.Ops.Add(new Op
+                    {
+                        Kind = OpKind.Fill,
+                        Rect = new Rect(cx - len * 0.5f, cy - halfT, len, stroke),
+                        Radii = cap,
+                        Color = iconColor,
+                        Opacity = opacity,
+                    });
+                    break;
+                }
+                case CaptionGlyph.Maximize:
+                {
+                    float len = 6.6f * scale;
+                    // Crisp macOS '+' / zoom glyph
+                    scene.Ops.Add(new Op
+                    {
+                        Kind = OpKind.Fill,
+                        Rect = new Rect(cx - len * 0.5f, cy - halfT, len, stroke),
+                        Radii = cap,
+                        Color = iconColor,
+                        Opacity = opacity,
+                    });
+                    scene.Ops.Add(new Op
+                    {
+                        Kind = OpKind.Fill,
+                        Rect = new Rect(cx - halfT, cy - len * 0.5f, stroke, len),
+                        Radii = cap,
+                        Color = iconColor,
+                        Opacity = opacity,
+                    });
+                    break;
+                }
+            }
+        }, volatilePaint: false);
+
+        return btn;
     }
 
     private static Element CaptionButton(
