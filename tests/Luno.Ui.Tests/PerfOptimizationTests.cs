@@ -532,5 +532,32 @@ internal static class PerfOptimizationTests
             Assert.Equal(1, folderBuilds, "collapsing folder does not rebuild folder row");
             Assert.Null(tvTree.FindByTag("tv-2"), "child node unmounted on collapse");
         });
+
+        Test.Run("Steady-state UiTree.Paint on clean retained tree allocates 0 bytes", () =>
+        {
+            using var tree = new UiTree(() =>
+                Column(
+                    Card(
+                        Label("Dashboard").Title(),
+                        Row(Button("Save", () => { }), PrimaryButton("Run", () => { })).Gap(8f),
+                        Divider(),
+                        Label("Ready").Muted()
+                    )
+                ).Padding(12f));
+
+            var s1 = new Scene.Scene();
+            var s2 = new Scene.Scene();
+            tree.Paint(s1, 480f, 320f, 1f);
+            tree.Paint(s2, 480f, 320f, 1f);
+            tree.Paint(s1, 480f, 320f, 1f);
+
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 40; i++)
+            {
+                tree.Paint((i & 1) == 0 ? s2 : s1, 480f, 320f, 1f);
+            }
+            long b1 = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal(0L, b1 - b0, $"40 clean steady-state Paint frames allocated {b1 - b0} bytes");
+        });
     }
 }

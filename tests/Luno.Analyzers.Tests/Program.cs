@@ -157,6 +157,58 @@ var diagGood = await Analyze(docGood, new ViewAnalyzer(), new LayoutAnalyzer());
 Test.Run("LayoutAnalyzer produces zero false positives on valid Luno layouts", () =>
     Assert.Equal("", string.Join(",", diagGood.Select(d => $"{d.Id}:{d.GetMessage()}"))));
 
+const string perfBadSource = """
+    using System.Collections.Generic;
+    using System.Linq;
+    using Luno.Ui;
+    using Luno.Reactive;
+    using static Luno.Ui.Views;
+    class MutableTodo { public int Id; public string Name = ""; }
+    record GoodTodo(int Id, string Name);
+    class PerfPage : Component
+    {
+        public override Element Build()
+        {
+            var opacity = State(0.5f);
+            var badRows = State<IReadOnlyList<MutableTodo>>([]);
+            var goodRows = State<IReadOnlyList<GoodTodo>>([]);
+            var src = new[] { 1, 2, 3 };
+            return Column(
+                // LUNO201: allocations inside OnCustomPaint and Canvas
+                Box().OnCustomPaint((sc, el, scale, op) =>
+                {
+                    var arr = new float[16];
+                    var copy = src.ToList();
+                    _ = (arr, copy);
+                }),
+                Canvas((sc, rect, scale) =>
+                {
+                    var list = new List<int>();
+                    _ = list;
+                }),
+                // LUNO202: single-property BindStyle instead of direct .Opacity(() => ...)
+                Box().BindStyle(e => e.Opacity(opacity.Value)),
+                // Valid multi-property BindStyle & direct .Opacity(...) -> no diagnostic
+                Box().BindStyle(e => e.Opacity(opacity.Value).Width(100f)),
+                Box().Opacity(() => opacity.Value),
+                // LUNO203: ForEach on reference-equality class
+                ForEach(badRows, x => x.Id, x => Label(x.Name)),
+                // Valid ForEach on record & ForEachLive on mutable class -> no diagnostic
+                ForEach(goodRows, x => x.Id, x => Label(x.Name)),
+                ForEachLive(badRows, x => x.Id, (x, _) => Label(() => x.Value.Name))
+            );
+        }
+    }
+    """;
+
+var docPerf = project.AddDocument("PerfPage.cs", SourceText.From(perfBadSource));
+var diagPerf = await Analyze(docPerf, new PerformanceAnalyzer());
+Test.Run("PerformanceAnalyzer reports LUNO201-LUNO203 without false positives", () =>
+{
+    var ids = diagPerf.Select(d => d.Id).Order().ToArray();
+    Assert.Equal("LUNO201,LUNO201,LUNO201,LUNO202,LUNO203", string.Join(",", ids));
+});
+
 return Test.Exit();
 
 static async Task<Diagnostic[]> Analyze(Document doc, params DiagnosticAnalyzer[] analyzers)
