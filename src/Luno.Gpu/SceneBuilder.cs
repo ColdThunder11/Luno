@@ -559,9 +559,15 @@ public sealed class SceneBuilder
                 float y0 = inst.Rect.Y - pad;
                 float x1 = inst.Rect.X + inst.Rect.Z + pad;
                 float y1 = inst.Rect.Y + inst.Rect.W + pad;
+                bool hasLast = Batches.Count > 0;
+                Scissor lastScissor = hasLast ? CollectionsMarshal.AsSpan(Batches)[Batches.Count - 1].Scissor : default;
                 int depth = _clipStack.Count - 1;
                 while (depth > 0 && IsStrictlyInsideClip(_clipStack[depth], x0, y0, x1, y1))
                 {
+                    if (hasLast && _clipStack[depth].Scissor == lastScissor)
+                    {
+                        break;
+                    }
                     depth--;
                 }
                 clip = _clipStack[depth];
