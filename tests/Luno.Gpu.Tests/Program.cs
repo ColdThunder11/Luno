@@ -270,6 +270,44 @@ internal static class Program
             Assert.Equal(0L, b1 - b0, $"steady-state SceneBuilder.Build allocated {b1 - b0} bytes ");
         });
 
+        Test.Run("Non-overflowing grid cells coalesce batches while overflowing cells keep exact scissor", () =>
+        {
+            var scene = new Scene.Scene
+            {
+                Width = 500,
+                Height = 200,
+                MaskAtlas = new Atlas(1, 128, 128),
+            };
+            // Rounded table -> rounded row -> 6 clipped column cells (5 contained, 1 overflowing right edge)
+            scene.Ops.Add(new Op { Kind = OpKind.PushClip, Rect = new Rect(10, 10, 480, 180), Radii = new Vector4(8) });
+            scene.Ops.Add(new Op { Kind = OpKind.PushClip, Rect = new Rect(20, 30, 460, 34), Radii = new Vector4(4) });
+            for (int col = 0; col < 5; col++)
+            {
+                float cx = 30 + col * 80;
+                scene.Ops.Add(new Op { Kind = OpKind.PushClip, Rect = new Rect(cx, 30, 76, 34) });
+                int gStart = scene.Glyphs.Count;
+                scene.Glyphs.Add(new Glyph { X = cx + 10, Y = 40, U = 0, V = 0, UW = 10, VH = 12, Color = Color.White });
+                scene.Ops.Add(new Op { Kind = OpKind.Glyphs, Start = gStart, End = gStart + 1, Color = Color.White });
+                scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+            }
+            // 6th cell overflows its clip rect -> MUST keep its own cell scissor!
+            scene.Ops.Add(new Op { Kind = OpKind.PushClip, Rect = new Rect(430, 30, 30, 34) });
+            int ovStart = scene.Glyphs.Count;
+            scene.Glyphs.Add(new Glyph { X = 445, Y = 40, U = 0, V = 0, UW = 24, VH = 12, Color = Color.White });
+            scene.Ops.Add(new Op { Kind = OpKind.Glyphs, Start = ovStart, End = ovStart + 1, Color = Color.White });
+            scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+            scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+            scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+
+            var builder = new SceneBuilder();
+            builder.Build(scene);
+
+            Assert.Equal(6, builder.Instances.Count, "all 6 cell glyphs emitted ");
+            Assert.Equal(2, builder.Batches.Count, "5 contained cells merge into 1 batch + 1 overflowing cell batch ");
+            Assert.Equal(5, builder.Batches[0].Count, "first 5 contained cells merged ");
+            Assert.Equal(new Scissor(430, 30, 460, 64), builder.Batches[1].Scissor, "overflowing cell retains exact scissor ");
+        });
+
         return Test.Exit();
     }
 }

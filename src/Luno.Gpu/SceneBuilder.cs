@@ -51,7 +51,7 @@ public sealed class SceneBuilder
 
         var frameBounds = new Rect(0, 0, active.Width, active.Height);
         var frameScissor = new Scissor(0, 0, active.Width, active.Height);
-        _clipStack.Add(new ClipEntry(UnboundedClip, Vector4.Zero, frameBounds, frameScissor, HasRoundedOrTransformed: false));
+        _clipStack.Add(new ClipEntry(UnboundedClip, Vector4.Zero, frameBounds, frameScissor, HasRoundedOrTransformed: false, OwnTransformed: false, MaxCornerReach: 0f));
 
         if (!damageRects.IsEmpty && active.Width > 0 && active.Height > 0)
         {
@@ -147,7 +147,13 @@ public sealed class SceneBuilder
 
         Vector4 radii = Scene.Scene.Corners(shape.Rect, shape.Radii, shape.Continuous);
         bool hasRoundedOrTransformed = top.HasRoundedOrTransformed || radii != Vector4.Zero || shape.Transform.Set;
-        _clipStack.Add(new ClipEntry(shape.Rect, radii, bounds, scissor, hasRoundedOrTransformed));
+        float maxR = MathF.Max(MathF.Max(MathF.Abs(radii.X), MathF.Abs(radii.Y)), MathF.Max(MathF.Abs(radii.Z), MathF.Abs(radii.W)));
+        if (maxR > 0f && HasNegative(radii))
+        {
+            // Continuous (squircle) corners extend beyond r by contExtent (~1.53 * r).
+            maxR *= 1.6f;
+        }
+        _clipStack.Add(new ClipEntry(shape.Rect, radii, bounds, scissor, hasRoundedOrTransformed, shape.Transform.Set, maxR));
         return true;
     }
 
@@ -539,6 +545,27 @@ public sealed class SceneBuilder
             inst.Transform0 = new Vector4(1f, 0f, 0f, 0f);
             inst.Transform1 = new Vector4(0f, 1f, 0f, 0f);
             inst.Transform2 = Vector4.Zero;
+
+            // Relax redundant enclosing clips when this untransformed instance lies strictly inside
+            // the clip's interior (never touching its edges or corner curves). Because each pushed
+            // clip intersects its parent, relaxing up to the highest enclosing clip produces identical
+            // pixels while allowing non-overflowing table/grid cells to coalesce into far fewer batches.
+            if (!hole && _clipStack.Count > 1)
+            {
+                float pad = inst.Params.X == 1f && inst.Params.Y == 0f
+                    ? (3f * inst.Params.Z + 2f)
+                    : (inst.Params.X < 0.5f ? 2f : 1f);
+                float x0 = inst.Rect.X - pad;
+                float y0 = inst.Rect.Y - pad;
+                float x1 = inst.Rect.X + inst.Rect.Z + pad;
+                float y1 = inst.Rect.Y + inst.Rect.W + pad;
+                int depth = _clipStack.Count - 1;
+                while (depth > 0 && IsStrictlyInsideClip(_clipStack[depth], x0, y0, x1, y1))
+                {
+                    depth--;
+                }
+                clip = _clipStack[depth];
+            }
         }
 
         inst.Clip = ToVec4(clip.Rect);
@@ -674,5 +701,40 @@ public sealed class SceneBuilder
         return GpuInstance.ToStraight(fallback);
     }
 
-    private readonly record struct ClipEntry(Rect Rect, Vector4 Radii, Rect Bounds, Scissor Scissor, bool HasRoundedOrTransformed);
+    private static bool IsStrictlyInsideClip(in ClipEntry entry, float x0, float y0, float x1, float y1)
+    {
+        if (entry.OwnTransformed) return false;
+        if (x0 < entry.Scissor.Left || y0 < entry.Scissor.Top || x1 > entry.Scissor.Right || y1 > entry.Scissor.Bottom)
+        {
+            return false;
+        }
+        float cx0 = entry.Rect.X;
+        float cy0 = entry.Rect.Y;
+        float cx1 = cx0 + entry.Rect.W;
+        float cy1 = cy0 + entry.Rect.H;
+        if (x0 < cx0 || y0 < cy0 || x1 > cx1 || y1 > cy1)
+        {
+            return false;
+        }
+        float r = entry.MaxCornerReach;
+        if (r > 0f)
+        {
+            bool insideVerticalBand = x0 >= cx0 + r && x1 <= cx1 - r;
+            bool insideHorizontalBand = y0 >= cy0 + r && y1 <= cy1 - r;
+            if (!insideVerticalBand && !insideHorizontalBand)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private readonly record struct ClipEntry(
+        Rect Rect,
+        Vector4 Radii,
+        Rect Bounds,
+        Scissor Scissor,
+        bool HasRoundedOrTransformed,
+        bool OwnTransformed,
+        float MaxCornerReach);
 }
