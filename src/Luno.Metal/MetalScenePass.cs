@@ -379,10 +379,39 @@ internal sealed unsafe class MetalScenePass : IDisposable
             tex = _device.CreateTexture2D(format, atlas.W, atlas.H, MtlConst.UsageShaderRead, MtlConst.StorageModeShared);
             w = atlas.W;
             h = atlas.H;
+            fixed (byte* p = atlas.Pix)
+            {
+                MetalObjC.SendReplaceRegion(tex, MetalObjC.Sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), MTLRegion.Make2D(0, 0, atlas.W, atlas.H), 0, p, (nuint)(atlas.W * bpp));
+            }
         }
-        fixed (byte* p = atlas.Pix)
+        else
         {
-            MetalObjC.SendReplaceRegion(tex, MetalObjC.Sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), MTLRegion.Make2D(0, 0, atlas.W, atlas.H), 0, p, (nuint)(atlas.W * bpp));
+            (List<IntRect>? rects, bool full) = atlas.Changes(gen, ver);
+            nint sel = MetalObjC.Sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:");
+            int stride = atlas.W * bpp;
+            fixed (byte* p = atlas.Pix)
+            {
+                if (full || rects is null || rects.Count == 0)
+                {
+                    MetalObjC.SendReplaceRegion(tex, sel, MTLRegion.Make2D(0, 0, atlas.W, atlas.H), 0, p, (nuint)stride);
+                }
+                else
+                {
+                    for (int i = 0; i < rects.Count; i++)
+                    {
+                        IntRect r = rects[i];
+                        int x0 = Math.Clamp(r.Min.X, 0, atlas.W);
+                        int y0 = Math.Clamp(r.Min.Y, 0, atlas.H);
+                        int x1 = Math.Clamp(r.Max.X, 0, atlas.W);
+                        int y1 = Math.Clamp(r.Max.Y, 0, atlas.H);
+                        int rw = x1 - x0;
+                        int rh = y1 - y0;
+                        if (rw <= 0 || rh <= 0) continue;
+                        byte* src = p + y0 * stride + x0 * bpp;
+                        MetalObjC.SendReplaceRegion(tex, sel, MTLRegion.Make2D(x0, y0, rw, rh), 0, src, (nuint)stride);
+                    }
+                }
+            }
         }
         gen = atlas.Generation();
         ver = atlas.Version();

@@ -79,13 +79,23 @@ public sealed class SceneBuilder
         }
 
         ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(active.Ops);
+        int culledClipDepth = 0;
         for (int i = 0; i < ops.Length; i++)
         {
             ref readonly Op op = ref ops[i];
+            if (culledClipDepth > 0)
+            {
+                if (op.Kind == OpKind.PushClip) culledClipDepth++;
+                else if (op.Kind == OpKind.PopClip) culledClipDepth--;
+                continue;
+            }
             switch (op.Kind)
             {
                 case OpKind.PushClip:
-                    PushClip(active, in op);
+                    if (!PushClip(active, in op))
+                    {
+                        culledClipDepth = 1;
+                    }
                     break;
                 case OpKind.PopClip:
                     if (_clipStack.Count > 1)
@@ -117,12 +127,11 @@ public sealed class SceneBuilder
         return active;
     }
 
-    private void PushClip(Scene.Scene scene, in Op op)
+    private bool PushClip(Scene.Scene scene, in Op op)
     {
         ClipEntry top = _clipStack[^1];
         ClipShape shape = Scene.Scene.ClipShapeOf(in op, scene.Stops);
         Rect bounds = top.Bounds.Intersect(shape.Transform.Bounds(shape.Rect));
-        Vector4 radii = Scene.Scene.Corners(shape.Rect, shape.Radii, shape.Continuous);
         Scissor scissor = bounds.W > 0 && bounds.H > 0
             ? new Scissor(
                 (int)MathF.Floor(bounds.X),
@@ -131,17 +140,20 @@ public sealed class SceneBuilder
                 (int)MathF.Ceiling(bounds.Y + bounds.H)).Intersect(top.Scissor)
             : default;
 
+        if (scissor.IsEmpty || (_hasDamageFilter && !IntersectsDamage(scissor)))
+        {
+            return false;
+        }
+
+        Vector4 radii = Scene.Scene.Corners(shape.Rect, shape.Radii, shape.Continuous);
         bool hasRoundedOrTransformed = top.HasRoundedOrTransformed || radii != Vector4.Zero || shape.Transform.Set;
         _clipStack.Add(new ClipEntry(shape.Rect, radii, bounds, scissor, hasRoundedOrTransformed));
+        return true;
     }
 
     private void AddFill(Scene.Scene scene, in Op op)
     {
         if (op.Rect.Empty())
-        {
-            return;
-        }
-        if (_hasDamageFilter && !IntersectsDamage(_clipStack[^1].Scissor))
         {
             return;
         }
@@ -179,15 +191,11 @@ public sealed class SceneBuilder
             Uv = borderWidths,
             Params = new Vector4(0f, flags, (float)op.Paint, EffectiveOpacity(op.Opacity)),
         };
-        AppendInstance(inst, imageHandle: 0, hole: false, op.Transform);
+        AppendInstance(inst, imageHandle: 0, hole: false, op.Transform, damageChecked: true);
     }
 
     private void AddShadow(Scene.Scene scene, in Op op)
     {
-        if (_hasDamageFilter && !IntersectsDamage(_clipStack[^1].Scissor))
-        {
-            return;
-        }
         float sigma = op.Blur * 0.5f;
         if (sigma < 0.5f)
         {
@@ -223,7 +231,7 @@ public sealed class SceneBuilder
                 inst.Uv = ToVec4(op.Rect);
                 inst.Inner = Scene.Scene.Corners(op.Rect, op.Radii, op.Continuous);
             }
-            AppendInstance(inst, imageHandle: 0, hole: false, op.Transform);
+            AppendInstance(inst, imageHandle: 0, hole: false, op.Transform, damageChecked: true);
             return;
         }
 
@@ -243,15 +251,33 @@ public sealed class SceneBuilder
             outer.Uv = ToVec4(op.Cast);
             outer.Inner = Scene.Scene.Corners(op.Cast, op.CastRadii, op.Continuous);
         }
-        AppendInstance(outer, imageHandle: 0, hole: false, op.Transform);
+        AppendInstance(outer, imageHandle: 0, hole: false, op.Transform, damageChecked: true);
     }
 
     private void AddGlyphs(Scene.Scene scene, in Op op)
     {
-        if (_hasDamageFilter && !IntersectsDamage(_clipStack[^1].Scissor))
+        ReadOnlySpan<Glyph> glyphs = CollectionsMarshal.AsSpan(scene.Glyphs);
+        int start = Math.Max(0, op.Start);
+        int end = Math.Min(glyphs.Length, op.End);
+        if (start >= end)
         {
             return;
         }
+
+        Atlas? maskAtlas = scene.MaskAtlas;
+        Atlas? colorAtlas = scene.ColorAtlas;
+        bool hasMaskAtlas = maskAtlas is not null && maskAtlas.W > 0 && maskAtlas.H > 0;
+        bool hasColorAtlas = colorAtlas is not null && colorAtlas.W > 0 && colorAtlas.H > 0;
+        if (!hasMaskAtlas && !hasColorAtlas)
+        {
+            return;
+        }
+
+        float invMaskW = hasMaskAtlas ? 1f / maskAtlas!.W : 0f;
+        float invMaskH = hasMaskAtlas ? 1f / maskAtlas!.H : 0f;
+        float invColorW = hasColorAtlas ? 1f / colorAtlas!.W : 0f;
+        float invColorH = hasColorAtlas ? 1f / colorAtlas!.H : 0f;
+
         bool hasGrad = op.Paint == Paint.Linear || op.Paint == Paint.Oklab || op.Paint.HasStops();
         Vector4 c1 = default, c2 = default;
         if (hasGrad)
@@ -262,10 +288,13 @@ public sealed class SceneBuilder
                 : ResolveColor(scene, op.Wide, WideSet.Color2, op.Color2);
         }
 
-        ReadOnlySpan<Glyph> glyphs = CollectionsMarshal.AsSpan(scene.Glyphs);
-        int start = Math.Max(0, op.Start);
-        int end = Math.Min(glyphs.Length, op.End);
+        Vector4 gammaRatios = scene.Text.GammaRatios;
+        float maskContrast = scene.Text.Contrast;
+        float subpixelContrast = scene.Text.SubpixelContrast;
+        float opOpacity = EffectiveOpacity(op.Opacity);
         Scissor clipSc = _clipStack[^1].Scissor;
+        bool opHasTransform = op.Transform.Set;
+
         for (int gi = start; gi < end; gi++)
         {
             ref readonly Glyph g = ref glyphs[gi];
@@ -273,59 +302,71 @@ public sealed class SceneBuilder
             {
                 continue;
             }
-            if (_hasDamageFilter && !op.Transform.Set && !g.Transform.Set)
+            float gx = MathF.Round(g.X);
+            float gy = MathF.Round(g.Y);
+            bool dmgChecked = false;
+            if (_hasDamageFilter && !opHasTransform && !g.Transform.Set)
             {
-                float gx = MathF.Round(g.X);
-                float gy = MathF.Round(g.Y);
-                var gSc = new Scissor((int)gx - 2, (int)gy - 2, (int)(gx + g.UW) + 2, (int)(gy + g.VH) + 2).Intersect(clipSc);
+                int x0 = (int)gx - 2;
+                int y0 = (int)gy - 2;
+                int x1 = (int)(gx + g.UW) + 2;
+                int y1 = (int)(gy + g.VH) + 2;
+                var gSc = new Scissor(x0, y0, x1, y1).Intersect(clipSc);
                 if (!IntersectsDamage(gSc))
                 {
                     continue;
                 }
+                dmgChecked = true;
             }
-            Atlas? atlas = scene.MaskAtlas;
-            float kind = 2f;
-            float contrast = scene.Text.Contrast;
+
+            float kind, contrast, invW, invH;
             if (g.Colored)
             {
-                atlas = scene.ColorAtlas;
+                if (!hasColorAtlas) continue;
                 kind = 3f;
+                contrast = maskContrast;
+                invW = invColorW;
+                invH = invColorH;
             }
             else if (g.Subpixel)
             {
-                atlas = scene.ColorAtlas;
+                if (!hasColorAtlas) continue;
                 kind = 5f;
-                contrast = scene.Text.SubpixelContrast;
+                contrast = subpixelContrast;
+                invW = invColorW;
+                invH = invColorH;
             }
-            if (atlas is null || atlas.W <= 0 || atlas.H <= 0)
+            else
             {
-                continue;
+                if (!hasMaskAtlas) continue;
+                kind = 2f;
+                contrast = maskContrast;
+                invW = invMaskW;
+                invH = invMaskH;
             }
 
-            float aw = atlas.W, ah = atlas.H;
             float boost = g.Thin ? Scene.Scene.ThinBoost : 0f;
-            Vector4 color = ResolveColor(scene, g.Wide, WideSet.Color, g.Color);
+            Vector4 color = hasGrad && !g.Colored ? c1 : ResolveColor(scene, g.Wide, WideSet.Color, g.Color);
 
             var inst = new GpuInstance
             {
-                Rect = new Vector4(MathF.Round(g.X), MathF.Round(g.Y), g.UW, g.VH),
-                Radii = scene.Text.GammaRatios,
+                Rect = new Vector4(gx, gy, g.UW, g.VH),
+                Radii = gammaRatios,
                 Inner = new Vector4(contrast, boost, 0f, 0f),
-                Uv = new Vector4(g.U / aw, g.V / ah, (g.U + g.UW) / aw, (g.V + g.VH) / ah),
+                Uv = new Vector4(g.U * invW, g.V * invH, (g.U + g.UW) * invW, (g.V + g.VH) * invH),
                 Color = color,
                 Params = new Vector4(kind, 0f, 0f, 1f),
             };
             if (hasGrad && !g.Colored)
             {
-                inst.Color = c1;
                 inst.Color2 = c2;
                 inst.Grad = op.Gradient;
                 inst.Params.Z = (float)op.Paint;
-                inst.Params.W = EffectiveOpacity(op.Opacity);
+                inst.Params.W = opOpacity;
             }
 
             Affine transform = g.Transform.Set ? op.Transform.Mul(g.Transform) : op.Transform;
-            AppendInstance(inst, imageHandle: 0, hole: false, transform);
+            AppendInstance(inst, imageHandle: 0, hole: false, transform, damageChecked: dmgChecked);
         }
     }
 
@@ -361,7 +402,7 @@ public sealed class SceneBuilder
             Uv = new Vector4(src.X / iw, src.Y / ih, (src.X + src.W) / iw, (src.Y + src.H) / ih),
             Params = new Vector4(4f, op.Grayscale ? 1f : 0f, op.Pixelated ? 1f : 0f, EffectiveOpacity(op.Opacity)),
         };
-        AppendInstance(inst, imageHandle: tex, hole: false, op.Transform);
+        AppendInstance(inst, imageHandle: tex, hole: false, op.Transform, damageChecked: true);
     }
 
     private void AddHole(in Op op)
@@ -381,7 +422,7 @@ public sealed class SceneBuilder
             Color = Vector4.One,
             Params = new Vector4(0f, 0f, 0f, EffectiveOpacity(op.Opacity)),
         };
-        AppendInstance(inst, imageHandle: 0, hole: true, op.Transform);
+        AppendInstance(inst, imageHandle: 0, hole: true, op.Transform, damageChecked: true);
     }
 
     private void AddEffect(Scene.Scene scene, in Op op)
@@ -466,14 +507,14 @@ public sealed class SceneBuilder
         return new Vector4(first, end - start, 0f, 0f);
     }
 
-    private void AppendInstance(GpuInstance inst, nint imageHandle, bool hole, Affine transform)
+    private void AppendInstance(GpuInstance inst, nint imageHandle, bool hole, Affine transform, bool damageChecked = false)
     {
         ClipEntry clip = _clipStack[^1];
         if (clip.Scissor.IsEmpty || inst.Rect.Z <= 0 || inst.Rect.W <= 0)
         {
             return;
         }
-        if (_hasDamageFilter)
+        if (_hasDamageFilter && !damageChecked)
         {
             float pad = inst.Params.X == 1f && inst.Params.Y == 0f ? (3f * inst.Params.Z + 3f) : 2f;
             var rawRect = new Rect(inst.Rect.X, inst.Rect.Y, inst.Rect.Z, inst.Rect.W);

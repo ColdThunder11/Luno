@@ -725,10 +725,106 @@ internal sealed unsafe class VulkanScenePass : IDisposable
                 slot.DeferDestroy(cached.Image);
             }
             cached.Image = _allocator.CreateImage(atlas.W, atlas.H, format, Vk.ImageUsage.Sampled | Vk.ImageUsage.TransferDst);
+            UploadPixelsToImage(slot, cached.Image, atlas.Pix.AsSpan(0, atlas.W * atlas.H * bpp), atlas.W, atlas.H);
         }
-        UploadPixelsToImage(slot, cached.Image!, atlas.Pix.AsSpan(0, atlas.W * atlas.H * bpp), atlas.W, atlas.H);
+        else
+        {
+            (List<IntRect>? rects, bool full) = atlas.Changes(cached.Generation, cached.Version);
+            if (full || rects is null || rects.Count == 0)
+            {
+                UploadPixelsToImage(slot, cached.Image!, atlas.Pix.AsSpan(0, atlas.W * atlas.H * bpp), atlas.W, atlas.H);
+            }
+            else
+            {
+                UploadAtlasSubRects(slot, cached.Image!, atlas, bpp, rects);
+            }
+        }
         cached.Generation = atlas.Generation();
         cached.Version = atlas.Version();
+    }
+
+    private void UploadAtlasSubRects(FrameSlot slot, GpuImage dstImage, Atlas atlas, int bpp, List<IntRect> rects)
+    {
+        int w = atlas.W;
+        int h = atlas.H;
+        int fullBytes = w * h * bpp;
+        int subAlign = (int)Math.Max(_device.Align, 16);
+
+        int totalBytes = 0;
+        int validCount = 0;
+        for (int i = 0; i < rects.Count; i++)
+        {
+            IntRect r = rects[i];
+            int x0 = Math.Clamp(r.Min.X, 0, w);
+            int y0 = Math.Clamp(r.Min.Y, 0, h);
+            int x1 = Math.Clamp(r.Max.X, 0, w);
+            int y1 = Math.Clamp(r.Max.Y, 0, h);
+            int rw = x1 - x0;
+            int rh = y1 - y0;
+            if (rw <= 0 || rh <= 0) continue;
+
+            if (validCount > 0)
+            {
+                totalBytes = ((totalBytes + subAlign - 1) / subAlign) * subAlign;
+            }
+            totalBytes += rw * rh * bpp;
+            validCount++;
+            if (totalBytes >= fullBytes)
+            {
+                UploadPixelsToImage(slot, dstImage, atlas.Pix.AsSpan(0, fullBytes), w, h);
+                return;
+            }
+        }
+
+        if (validCount == 0)
+        {
+            return;
+        }
+
+        Span<byte> staging = slot.Upload(_allocator, (ulong)subAlign, totalBytes, out nint buf, out ulong baseOff);
+        BufferImageCopy* copies = stackalloc BufferImageCopy[validCount];
+        int srcStride = w * bpp;
+        int curOff = 0;
+        int copyIdx = 0;
+
+        for (int i = 0; i < rects.Count; i++)
+        {
+            IntRect r = rects[i];
+            int x0 = Math.Clamp(r.Min.X, 0, w);
+            int y0 = Math.Clamp(r.Min.Y, 0, h);
+            int x1 = Math.Clamp(r.Max.X, 0, w);
+            int y1 = Math.Clamp(r.Max.Y, 0, h);
+            int rw = x1 - x0;
+            int rh = y1 - y0;
+            if (rw <= 0 || rh <= 0) continue;
+
+            if (copyIdx > 0)
+            {
+                curOff = ((curOff + subAlign - 1) / subAlign) * subAlign;
+            }
+
+            int rowBytes = rw * bpp;
+            int dstOff = curOff;
+            for (int row = 0; row < rh; row++)
+            {
+                int srcOff = (y0 + row) * srcStride + x0 * bpp;
+                atlas.Pix.AsSpan(srcOff, rowBytes).CopyTo(staging.Slice(dstOff, rowBytes));
+                dstOff += rowBytes;
+            }
+
+            copies[copyIdx++] = new BufferImageCopy
+            {
+                Offset = baseOff + (ulong)curOff,
+                SubresourceLayers = new ImageSubresourceLayers { Aspect = Vk.ImageAspectColor, Layers = 1 },
+                ImageOffset = new Offset3D { X = x0, Y = y0, Z = 0 },
+                ImageExtent = new Extent3D { Width = (uint)rw, Height = (uint)rh, Depth = 1 },
+            };
+            curOff += rowBytes * rh;
+        }
+
+        dstImage.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.TransferDst);
+        _device.Functions.CmdCopyBufferToImage(slot.CommandBuffer, buf, dstImage.Handle, Vk.ImageLayout.TransferDst, (uint)copyIdx, copies);
+        dstImage.Transition(_device.Functions, slot.CommandBuffer, Vk.ImageLayout.ShaderRead);
     }
 
     private void UploadPixelsToImage(FrameSlot slot, GpuImage dstImage, ReadOnlySpan<byte> pixels, int width, int height)

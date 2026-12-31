@@ -233,6 +233,43 @@ internal static class Program
             Assert.Equal(1, blurBatchesOn, "intersecting BackdropBlur must be emitted ");
         });
 
+        Test.Run("Culled nested clips fast-skip descendants and steady-state SceneBuilder allocates 0 bytes", () =>
+        {
+            var scene = new Scene.Scene
+            {
+                Width = 400,
+                Height = 300,
+                MaskAtlas = new Atlas(1, 128, 128),
+            };
+            // Off-damage nested clipped container with many descendants
+            scene.Ops.Add(new Op { Kind = OpKind.PushClip, Rect = new Rect(200, 150, 180, 120) });
+            scene.Ops.Add(new Op { Kind = OpKind.PushClip, Rect = new Rect(210, 160, 100, 80) });
+            for (int i = 0; i < 20; i++)
+            {
+                scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(215 + i, 165, 20, 20), Color = Color.White });
+            }
+            scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+            scene.Ops.Add(new Op { Kind = OpKind.PopClip });
+
+            // On-damage fill + glyph after the culled container (verifies clip stack balance!)
+            scene.Ops.Add(new Op { Kind = OpKind.Fill, Rect = new Rect(10, 10, 40, 20), Color = new Color(255, 0, 0, 255) });
+            scene.Glyphs.Add(new Glyph { X = 12, Y = 12, U = 0, V = 0, UW = 8, VH = 10, Color = Color.White });
+            scene.Ops.Add(new Op { Kind = OpKind.Glyphs, Start = 0, End = 1, Color = Color.White });
+
+            var builder = new SceneBuilder();
+            ReadOnlySpan<IntRect> dmg = [new IntRect(new IntPoint(0, 0), new IntPoint(60, 40))];
+            builder.Build(scene, resolveImage: null, dmg);
+            Assert.Equal(2, builder.Instances.Count, "only the 2 on-damage instances emitted after culled nested clips ");
+
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 50; i++)
+            {
+                builder.Build(scene, resolveImage: null, dmg);
+            }
+            long b1 = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal(0L, b1 - b0, $"steady-state SceneBuilder.Build allocated {b1 - b0} bytes ");
+        });
+
         return Test.Exit();
     }
 }
