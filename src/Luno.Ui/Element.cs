@@ -233,10 +233,125 @@ public sealed partial class Element
             value ??= string.Empty;
             if (_text == value) return;
             _text = value;
+            if (TryPaintOnlyTextUpdate(value))
+            {
+                _tree?.NotifyAccessibility(AccessibilityEventKind.NameChanged, AccessibilityId);
+                return;
+            }
             InvalidateTextCache();
             MarkLayoutDirty();
             _tree?.NotifyAccessibility(AccessibilityEventKind.NameChanged, AccessibilityId);
         }
+    }
+
+    private bool TryPaintOnlyTextUpdate(string value)
+    {
+        if (Kind != ElementKind.Text
+            || _tree is null
+            || !HasMeasureCache
+            || !HasArrangeCache
+            || CachedTextLayout is null
+            || (Dirty & DirtyFlags.Layout) != 0
+            || (Style.NoEllipsis ?? false)
+            || (Style.FlexShrink ?? 1f) == 0f
+            || CachedMinSizeForceFull)
+        {
+            return false;
+        }
+
+        Edges pad = Style.Padding ?? Edges.Zero;
+        float border = (Style.BorderWidth ?? 0f) * 2f;
+        float chromeW = pad.Horizontal + border;
+        float chromeH = pad.Vertical + border;
+
+        // Ensure cached text layout matches the arranged paint width so UiPainter reuses nextTl directly.
+        if (CachedMaxWidth > 0f)
+        {
+            float paintInnerW = MathF.Max(1f, LayoutRect.W - chromeW);
+            if (MathF.Abs(CachedMaxWidth - paintInnerW) >= 0.25f)
+            {
+                return false;
+            }
+        }
+
+        TextLayout nextTl = _tree.TextSystem.Layout(
+            value,
+            in CachedTextStyle,
+            CachedMaxWidth,
+            CachedTextAlign,
+            CachedMaxLines,
+            CachedEllipsis,
+            noWrap: CachedNoWrap);
+
+        float newH = ClampOptionalBounds(Style.Height ?? (nextTl.Height + chromeH), Style.MinHeight, Style.MaxHeight);
+        if (MathF.Abs(newH - MeasuredSize.Height) >= 0.01f)
+        {
+            return false;
+        }
+
+        float newW = ClampOptionalBounds(Style.Width ?? (nextTl.Width + chromeW), Style.MinWidth, Style.MaxWidth);
+        bool sameWidth = MathF.Abs(newW - MeasuredSize.Width) < 0.01f;
+        if (!sameWidth && !IsWidthLockedByParent(chromeW))
+        {
+            return false;
+        }
+
+        CachedTextLayout = nextTl;
+        CachedTextString = value;
+        CachedIntrinsicTextString = null;
+        MarkPaintDirty();
+        return true;
+    }
+
+    private bool IsWidthLockedByParent(float chromeW)
+    {
+        if (Style.Position == PositionMode.Absolute || Parent is not { } p) return false;
+        if (CachedMaxWidth <= 0f) return false;
+        if (MathF.Abs(CachedMaxWidth - MathF.Max(1f, LayoutRect.W - chromeW)) >= 0.25f) return false;
+
+        // Case 1: FlexGrow child with MinWidth <= 0 inside a bounded single-line Row (e.g. status bar).
+        if ((Style.FlexGrow ?? 0f) > 0f
+            && Style.MinWidth is <= 0f
+            && (p.Style.Direction ?? Luno.Ui.Direction.Column) == Luno.Ui.Direction.Row
+            && !p.IsStack
+            && p.GridColumns == 0
+            && !(p.Style.FlexWrap ?? false)
+            && (p.Style.Overflow ?? Luno.Ui.Overflow.Visible) != Luno.Ui.Overflow.Scroll
+            && p.CachedAvailW < 5e5f)
+        {
+            return true;
+        }
+
+        // Case 2: Stretched child in a Column whose own width is fixed, Grid-assigned, or Row-grow locked.
+        if ((p.Style.Direction ?? Luno.Ui.Direction.Column) == Luno.Ui.Direction.Column
+            && !p.IsStack
+            && p.GridColumns == 0
+            && (p.Style.AlignItems ?? Align.Stretch) == Align.Stretch
+            && (Style.AlignSelf ?? Align.Stretch) == Align.Stretch)
+        {
+            if (p.Style.Width.HasValue) return true;
+            if (p.Parent is { GridColumns: > 0 } g && g.CachedAvailW < 5e5f) return true;
+            if ((p.Style.FlexGrow ?? 0f) > 0f
+                && p.Style.MinWidth is <= 0f
+                && p.Parent is { } gp
+                && (gp.Style.Direction ?? Luno.Ui.Direction.Column) == Luno.Ui.Direction.Row
+                && !gp.IsStack
+                && gp.GridColumns == 0
+                && !(gp.Style.FlexWrap ?? false)
+                && (gp.Style.Overflow ?? Luno.Ui.Overflow.Visible) != Luno.Ui.Overflow.Scroll
+                && gp.CachedAvailW < 5e5f)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static float ClampOptionalBounds(float value, float? min, float? max)
+    {
+        if (min is { } lo && value < lo) value = lo;
+        if (max is { } hi && value > hi) value = hi;
+        return MathF.Max(0f, value);
     }
 
     public UiTree? Tree => _tree;

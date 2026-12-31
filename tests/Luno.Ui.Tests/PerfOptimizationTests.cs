@@ -605,5 +605,71 @@ internal static class PerfOptimizationTests
             tree.Layout(320f, 240f);
             Assert.Equal(5, builds, "column width resize does not rebuild any cells");
         });
+
+        Test.Run("TextContent updates skip full relayout when size is unchanged or width-locked, and relayout otherwise", () =>
+        {
+            var gridVal = State("12.3%");
+            var statusVal = State("Ready 00:01");
+            var autoVal = State("Hi");
+            var wrapVal = State("Short");
+            var noEllipVal = State("Run");
+
+            using var tree = new UiTree(() => Column(
+                Grid(2,
+                    Column(
+                        Label("CPU").FontSize(11f),
+                        Label(gridVal.Get).FontSize(16f).MaxLines(1, ellipsis: true).WithTag("grid-lbl")
+                    ).Padding(8f),
+                    Column(
+                        Label("MEM").FontSize(11f),
+                        Label("50%").FontSize(16f).MaxLines(1, ellipsis: true)
+                    ).Padding(8f)
+                ).Gap(8f),
+                Row(
+                    Label(statusVal.Get).MaxLines(1, ellipsis: true).Grow().MinWidth(0f).WithTag("status-lbl")
+                ).Height(24f),
+                Row(
+                    Label(autoVal.Get).WithTag("auto-lbl")
+                ),
+                Column(
+                    Label(wrapVal.Get).WithTag("wrap-lbl")
+                ).Width(80f),
+                Button(noEllipVal.Get, () => { }).NoEllipsis().WithTag("noellip-btn")
+            ).Padding(10f));
+
+            var scene = new Scene.Scene();
+            tree.Paint(scene, 400f, 300f, 1f);
+            ulong v0 = tree.LayoutVersion;
+
+            // 1. Width-locked Grid tile & Grow status bar text updates must NOT trigger full relayout!
+            gridVal.Set("98.765%");
+            statusVal.Set("Processes: 512 | Threads: 8192 | Uptime: 10:20:30");
+            tree.Paint(scene, 400f, 300f, 1f);
+            Assert.Equal(v0, tree.LayoutVersion, "width-locked single-line text updates skip relayout");
+
+            // 2. Auto-sized label growing wider MUST trigger relayout and expand LayoutRect.W
+            float autoWBefore = tree.FindByTag("auto-lbl")!.LayoutRect.W;
+            autoVal.Set("A much wider auto-sized label");
+            tree.Paint(scene, 400f, 300f, 1f);
+            Assert.True(tree.LayoutVersion > v0, "auto-sized text growth triggers relayout");
+            Assert.True(tree.FindByTag("auto-lbl")!.LayoutRect.W > autoWBefore + 20f, "auto-sized label grew wider");
+
+            // 3. Wrapping label increasing line count MUST trigger relayout and expand LayoutRect.H
+            ulong v1 = tree.LayoutVersion;
+            float wrapHBefore = tree.FindByTag("wrap-lbl")!.LayoutRect.H;
+            wrapVal.Set("This text is long enough to wrap across several lines inside 80 DIPs");
+            tree.Paint(scene, 400f, 300f, 1f);
+            Assert.True(tree.LayoutVersion > v1, "multi-line wrap growth triggers relayout");
+            Assert.True(tree.FindByTag("wrap-lbl")!.LayoutRect.H > wrapHBefore + 10f, "wrapping label grew taller");
+
+            // 4. NoEllipsis text change MUST trigger relayout so ComputeMinContentSize stays accurate
+            ulong v2 = tree.LayoutVersion;
+            (float minWBefore, _) = tree.ComputeMinContentSize();
+            noEllipVal.Set("Run A Very Long Unclipped Action Name");
+            tree.Paint(scene, 400f, 300f, 1f);
+            (float minWAfter, _) = tree.ComputeMinContentSize();
+            Assert.True(tree.LayoutVersion > v2, "NoEllipsis label triggers relayout");
+            Assert.True(minWAfter > minWBefore + 20f, "ComputeMinContentSize reflects wider NoEllipsis text");
+        });
     }
 }
