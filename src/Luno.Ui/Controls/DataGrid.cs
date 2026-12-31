@@ -116,32 +116,86 @@ public static partial class Views
             return new IndexedListView<T>(list, buf, count);
         });
 
-        var visColsA = new List<DataColumn<T>>();
-        var visColsB = new List<DataColumn<T>>();
-        bool useColsB = false;
-        var columns = Computed<IReadOnlyList<DataColumn<T>>>(() =>
+        DataColumn<T>[] lastVisCols = [];
+        var columns = Computed<DataColumn<T>[]>(() =>
         {
             var all = state.Columns.Get();
-            var dst = useColsB ? visColsB : visColsA;
-            useColsB = !useColsB;
-            dst.Clear();
+            int visCount = 0;
             for (int i = 0; i < all.Count; i++)
             {
-                if (all[i].Visible.Get()) dst.Add(all[i]);
+                if (all[i].Visible.Get()) visCount++;
             }
-            return dst;
+            if (visCount == lastVisCols.Length)
+            {
+                bool same = true;
+                int k = 0;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    if (!all[i].Visible.Peek()) continue;
+                    if (!ReferenceEquals(lastVisCols[k++], all[i])) { same = false; break; }
+                }
+                if (same) return lastVisCols;
+            }
+            var snap = visCount == 0 ? [] : new DataColumn<T>[visCount];
+            int j = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].Visible.Peek()) snap[j++] = all[i];
+            }
+            lastVisCols = snap;
+            return snap;
         });
 
         float Total()
         {
             var cols = columns.Get();
             float sum = 0f;
-            for (int i = 0; i < cols.Count; i++) sum += cols[i].Width.Get();
+            for (int i = 0; i < cols.Length; i++) sum += cols[i].Width.Get();
             return sum;
         }
-        Element Strip(Func<DataColumn<T>, Element> build) =>
+        Element HeaderStrip(Func<DataColumn<T>, Element> build) =>
             ForEach(columns.Get, c => c, col => build(col).Width(col.Width).NoShrink().Overflow(Overflow.Hidden),
                 direction: Direction.Row);
+
+        // Lightweight body row strip: avoids per-row nested ForEach (no per-row Dictionaries, Lists,
+        // ListRows, or N per-column BindValue effects). One single effect tracks column list changes
+        // (via O(1) shared array reference equality) and column width resizes.
+        Element RowStrip(T item)
+        {
+            var strip = Box().Direction(Direction.Row);
+            strip.RunInScope(scope =>
+            {
+                DataColumn<T>[]? builtCols = null;
+                Owner? cellsOwner = null;
+                Reactive.Reactive.NewEffect(() =>
+                {
+                    DataColumn<T>[] cols = columns.Get();
+                    if (!ReferenceEquals(builtCols, cols))
+                    {
+                        cellsOwner?.Dispose();
+                        cellsOwner = null;
+                        if (strip.Children.Count > 0) strip.ClearChildren();
+                        var tree = strip.Tree!;
+                        cellsOwner = tree.CreateChildOwner(scope);
+                        UiBuildScope.Run(tree, strip.Context, () => cellsOwner.Run(() =>
+                        {
+                            for (int i = 0; i < cols.Length; i++)
+                            {
+                                DataColumn<T> col = cols[i];
+                                strip.Add(Box(col.Cell(item)).Justify(Justify.Center).Padding(0, 8)
+                                    .Width(col.Width.Peek()).NoShrink().Overflow(Overflow.Hidden));
+                            }
+                        }));
+                        builtCols = cols;
+                    }
+                    for (int i = 0; i < cols.Length; i++)
+                    {
+                        strip.Children[i].Width(cols[i].Width.Get());
+                    }
+                });
+            });
+            return strip;
+        }
 
         Element Header(DataColumn<T> column)
         {
@@ -168,11 +222,10 @@ public static partial class Views
                         ? DropOperation.Move : DropOperation.None);
         }
 
-        var header = Box(Strip(Header).BindStyle(el => el.Width(Total()).Height(32).Absolute(-state.Scroll.X, 0)))
+        var header = Box(HeaderStrip(Header).BindStyle(el => el.Width(Total()).Height(32).Absolute(-state.Scroll.X, 0)))
             .Height(32).NoShrink().Overflow(Overflow.Hidden).BackgroundToken(ThemeColor.Surface);
         header.ScrollWheelHandler = (dx, _) => state.Scroll.ScrollBy(dx, 0);
-        var body = ItemsView(rows.Get, key, selection,
-            item => Strip(col => Box(col.Cell(item)).Justify(Justify.Center).Padding(0, 8)),
+        var body = ItemsView(rows.Get, key, selection, RowStrip,
             rowHeight, 0, activate, state.Scroll, Total, secondaryClick: secondaryClick);
         return Column(header, body.Grow(), HorizontalTrack(state.Scroll));
     }

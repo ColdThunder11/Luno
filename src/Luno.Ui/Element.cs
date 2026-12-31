@@ -56,8 +56,9 @@ public sealed class KeyEvent
 /// </summary>
 public sealed partial class Element
 {
-    private readonly List<Element> _children = [];
-    private readonly List<Action<UiTree>> _pendingAttachments = [];
+    private static readonly Element[] EmptyChildren = [];
+    private List<Element>? _children;
+    private List<Action<UiTree>>? _pendingAttachments;
     internal readonly ViewContext? Context = UiBuildScope.Context;
     internal TextInputController? InputController;
     private UiTree? _tree;
@@ -88,7 +89,7 @@ public sealed partial class Element
     public ElementKind Kind { get; }
     public string? Tag { get; set; }
     public Element? Parent { get; private set; }
-    public IReadOnlyList<Element> Children => _children;
+    public IReadOnlyList<Element> Children => (IReadOnlyList<Element>?)_children ?? EmptyChildren;
 
     public Style Style { get; }
     public Style? HoverStyle { get; private set; }
@@ -249,7 +250,7 @@ public sealed partial class Element
             child.Parent.Remove(child);
         }
         child.Parent = this;
-        _children.Add(child);
+        (_children ??= new List<Element>(4)).Add(child);
         if (_tree is not null)
         {
             child.AttachToTree(_tree);
@@ -273,7 +274,7 @@ public sealed partial class Element
 
     public bool Remove(Element child)
     {
-        if (!_children.Remove(child))
+        if (_children is null || !_children.Remove(child))
         {
             return false;
         }
@@ -285,7 +286,7 @@ public sealed partial class Element
 
     public void ClearChildren()
     {
-        if (_children.Count == 0) return;
+        if (_children is null || _children.Count == 0) return;
         for (int i = _children.Count - 1; i >= 0; i--)
         {
             Element child = _children[i];
@@ -300,12 +301,14 @@ public sealed partial class Element
     internal void SyncChildOrder(IReadOnlyList<Element> desired)
     {
         int count = desired.Count;
-        if (_children.Count == count)
+        int curCount = _children?.Count ?? 0;
+        if (curCount == count)
         {
+            if (count == 0) return;
             bool identical = true;
             for (int i = 0; i < count; i++)
             {
-                if (!ReferenceEquals(_children[i], desired[i]))
+                if (!ReferenceEquals(_children![i], desired[i]))
                 {
                     identical = false;
                     break;
@@ -314,7 +317,16 @@ public sealed partial class Element
             if (identical) return;
         }
 
-        _children.Clear();
+        if (count == 0)
+        {
+            _children?.Clear();
+            MarkLayoutDirty();
+            return;
+        }
+
+        List<Element> children = _children ??= new List<Element>(count);
+        children.Clear();
+        if (children.Capacity < count) children.Capacity = count;
         for (int i = 0; i < count; i++)
         {
             Element child = desired[i];
@@ -324,7 +336,7 @@ public sealed partial class Element
                 child.Parent = this;
                 if (_tree is not null) child.AttachToTree(_tree);
             }
-            _children.Add(child);
+            children.Add(child);
         }
         MarkLayoutDirty();
     }
@@ -332,7 +344,7 @@ public sealed partial class Element
     /// <summary>Detaches a child from this container while keeping its reactive <see cref="OwnedScope"/> and caches alive (for LRU KeepAlive).</summary>
     internal bool SuspendChild(Element child)
     {
-        if (!_children.Remove(child)) return false;
+        if (_children is null || !_children.Remove(child)) return false;
         child.Parent = null;
         child.SuspendSubtree();
         MarkLayoutDirty();
@@ -347,7 +359,7 @@ public sealed partial class Element
             child.Parent.Remove(child);
         }
         child.Parent = this;
-        _children.Add(child);
+        (_children ??= new List<Element>(4)).Add(child);
         if (_tree is not null)
         {
             child.ResumeSubtree(_tree);
@@ -369,9 +381,12 @@ public sealed partial class Element
         IsPressed = false;
         IsFocused = false;
         PaintCacheFrame = 0;
-        for (int i = 0; i < _children.Count; i++)
+        if (_children is { } children)
         {
-            _children[i].SuspendSubtree();
+            for (int i = 0; i < children.Count; i++)
+            {
+                children[i].SuspendSubtree();
+            }
         }
     }
 
@@ -386,9 +401,12 @@ public sealed partial class Element
         tree.RegisterElement(this);
         PaintCacheFrame = 0;
         Dirty |= DirtyFlags.Paint;
-        for (int i = 0; i < _children.Count; i++)
+        if (_children is { } children)
         {
-            _children[i].ResumeSubtree(tree);
+            for (int i = 0; i < children.Count; i++)
+            {
+                children[i].ResumeSubtree(tree);
+            }
         }
     }
 
@@ -397,17 +415,20 @@ public sealed partial class Element
         if (_tree == tree) return;
         _tree = tree;
         tree.RegisterElement(this);
-        if (_pendingAttachments.Count > 0)
+        if (_pendingAttachments is { Count: > 0 } pending)
         {
-            foreach (Action<UiTree> attach in _pendingAttachments)
+            _pendingAttachments = null;
+            for (int i = 0; i < pending.Count; i++)
             {
-                attach(tree);
+                pending[i](tree);
             }
-            _pendingAttachments.Clear();
         }
-        for (int i = 0; i < _children.Count; i++)
+        if (_children is { } children)
         {
-            _children[i].AttachToTree(tree);
+            for (int i = 0; i < children.Count; i++)
+            {
+                children[i].AttachToTree(tree);
+            }
         }
         MarkLayoutDirty();
     }
@@ -428,9 +449,12 @@ public sealed partial class Element
         PaintCacheFrame = 0;
         OwnedScope?.Dispose();
         OwnedScope = null;
-        for (int i = 0; i < _children.Count; i++)
+        if (_children is { } children)
         {
-            _children[i].DetachFromTree();
+            for (int i = 0; i < children.Count; i++)
+            {
+                children[i].DetachFromTree();
+            }
         }
     }
 
@@ -493,7 +517,7 @@ public sealed partial class Element
             OwnedScope.Run(() => setup(OwnedScope));
             return;
         }
-        _pendingAttachments.Add(tree =>
+        (_pendingAttachments ??= new List<Action<UiTree>>(2)).Add(tree =>
         {
             OwnedScope ??= tree.CreateChildOwner(Parent?.OwnedScope);
             OwnedScope.Run(() => setup(OwnedScope));

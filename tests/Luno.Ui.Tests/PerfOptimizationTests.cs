@@ -559,5 +559,51 @@ internal static class PerfOptimizationTests
             long b1 = GC.GetAllocatedBytesForCurrentThread();
             Assert.Equal(0L, b1 - b0, $"40 clean steady-state Paint frames allocated {b1 - b0} bytes");
         });
+
+        Test.Run("DataGrid preserves unchanged rows across index shifts and column resizes", () =>
+        {
+            var items = State<IReadOnlyList<(int Id, string Name)>>([
+                (1, "Alpha"),
+                (2, "Beta"),
+                (3, "Gamma"),
+                (4, "Delta"),
+            ]);
+            int builds = 0;
+            var colName = new DataColumn<(int Id, string Name)>("Name", 140f, item =>
+            {
+                builds++;
+                return Label(item.Name).WithTag($"dg-row-{item.Id}");
+            });
+            var colId = new DataColumn<(int Id, string Name)>("ID", 80f, item => Label(item.Id.ToString()));
+            var gridState = new DataGridState<(int Id, string Name)>(colName, colId);
+            var sel = new SelectionModel<int>();
+
+            using var tree = new UiTree(() => DataGrid(items.Get, x => x.Id, sel, gridState, rowHeight: 32f));
+            tree.Layout(320f, 240f);
+            Assert.Equal(4, builds, "initial 4 visible rows built");
+            Element betaBefore = tree.FindByTag("dg-row-2")!;
+            Element gammaBefore = tree.FindByTag("dg-row-3")!;
+            float betaYBefore = betaBefore.LayoutRect.Y;
+
+            // Insert a new item at index 0 -> rows 1..4 shift down by +1 index with identical item values!
+            items.Set([
+                (99, "Top"),
+                (1, "Alpha"),
+                (2, "Beta"),
+                (3, "Gamma"),
+                (4, "Delta"),
+            ]);
+            tree.Layout(320f, 240f);
+
+            Assert.Equal(5, builds, "only the 1 newly inserted row should be built; shifted unchanged rows reuse their Elements");
+            Assert.True(ReferenceEquals(betaBefore, tree.FindByTag("dg-row-2")), "Beta Element preserved across index shift");
+            Assert.True(ReferenceEquals(gammaBefore, tree.FindByTag("dg-row-3")), "Gamma Element preserved across index shift");
+            Assert.Near(betaYBefore + 32f, betaBefore.LayoutRect.Y, 0.5f, "Beta moved down by 1 row height");
+
+            // Resizing a column updates width without rebuilding any cells
+            colName.Width.Set(180f);
+            tree.Layout(320f, 240f);
+            Assert.Equal(5, builds, "column width resize does not rebuild any cells");
+        });
     }
 }

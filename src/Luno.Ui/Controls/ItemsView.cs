@@ -23,7 +23,7 @@ public static partial class Views
         Action<T, float, float>? secondaryClick = null) where TKey : notnull
     {
         Element viewport = null!;
-        Element Cell(T item, int index)
+        Element Cell(T item, Func<int> getIndex)
         {
             TKey id = key(item);
             bool collapseOnRelease = false;
@@ -33,7 +33,7 @@ public static partial class Views
                 .OnPointerDown(e =>
                 {
                     collapseOnRelease = e.Mods == 0 && selection.Contains(id) && selection.Selected.Count > 1;
-                    if (!collapseOnRelease) selection.Choose(items(), index, key, e.Mods);
+                    if (!collapseOnRelease) selection.Choose(items(), getIndex(), key, e.Mods);
                     if (e.Clicks == 2) activate?.Invoke(item);
                     e.Handled = true;
                 })
@@ -53,7 +53,7 @@ public static partial class Views
             }
             cell.ItemPressed = (target, e) =>
             {
-                if (!selection.Contains(id) || e.Mods != 0) selection.Choose(items(), index, key, e.Mods);
+                if (!selection.Contains(id) || e.Mods != 0) selection.Choose(items(), getIndex(), key, e.Mods);
                 if (e.Clicks == 2 && target.ClickHandler == null && target.PointerDownHandler == null)
                     activate?.Invoke(item);
             };
@@ -62,7 +62,7 @@ public static partial class Views
             return cell;
         }
 
-        viewport = VirtualizingPanel.Create(items, key, Cell, height, scroll, width, overscan, fullWidth);
+        viewport = VirtualizingPanel.BuildLiveIndex(items, key, Cell, height, scroll, width, overscan, fullWidth);
         viewport.OnKeyDown(e =>
         {
             var list = items();
