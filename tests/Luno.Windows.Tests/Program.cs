@@ -545,6 +545,21 @@ internal static class Program
             }
         });
 
+        Test.Run("Surface.ComputeFrameDelayMs paces rapid requests to display refresh rate", () =>
+        {
+            // Immediate zero-damage fast exit (0.07ms elapsed) on 60Hz must wait ~17ms instead of spinning WM_PAINT
+            uint d60 = Surface.ComputeFrameDelayMs(60.0, 0.00007);
+            Assert.True(d60 is >= 16 and <= 17, $"60Hz immediate delay={d60}ms");
+            // 144Hz monitor (~6.94ms interval) with 1ms elapsed waits ~6ms
+            uint d144 = Surface.ComputeFrameDelayMs(144.0, 0.001);
+            Assert.True(d144 is >= 5 and <= 7, $"144Hz delay={d144}ms");
+            // Idle or slow frame (>= interval elapsed) invalidates immediately (0ms delay)
+            Assert.Equal(0u, Surface.ComputeFrameDelayMs(60.0, 0.020), "60Hz slow frame immediate ");
+            Assert.Equal(0u, Surface.ComputeFrameDelayMs(144.0, 0.007), "144Hz elapsed immediate ");
+            // Invalid refresh rate falls back cleanly to 60Hz
+            Assert.True(Surface.ComputeFrameDelayMs(0.0, 0.001) >= 15, "0Hz fallback to 60Hz");
+        });
+
         return Test.Exit();
     }
 

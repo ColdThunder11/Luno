@@ -3,6 +3,7 @@
 // chain, or the backend copies frames drawn in memory onto it with GDI.
 
 using System;
+using System.Diagnostics;
 using Luno.Core;
 using Luno.Platform;
 using Luno.Windows.Interop;
@@ -16,10 +17,15 @@ internal sealed unsafe class Surface : ISurface
     /// <summary>The surface's timer that shows a window still cloaked when no
     /// frame showed in it.</summary>
     private const nuint TimerUncloak = 3;
+    private const nuint TimerFrame = 4;
     private const uint UncloakAfterMs = 1000;
 
     private readonly Window _window;
     private readonly SurfaceEvent _event = new();
+    private long _lastFrameTicks;
+    private long _refreshRateCheckedTicks;
+    private double _cachedRefreshHz = 60.0;
+    private bool _frameTimerActive;
 
     // painting tells that a frame is being drawn in WM_PAINT, whose DC
     // PresentPixels uses.
@@ -194,16 +200,59 @@ internal sealed unsafe class Surface : ISurface
         return new SurfaceSize(Dpi.ToDipF(r.Right, dpi), Dpi.ToDipF(r.Bottom, dpi), dpi / 96.0);
     }
 
-    /// <summary>Asks for a frame: Windows sends a WM_PAINT, at the display's
-    /// next refresh at the soonest.</summary>
+    /// <summary>Asks for a frame: Windows sends a WM_PAINT, paced to the
+    /// display's refresh rate so rapid requests (e.g. animations with zero-damage
+    /// frames or high-rate input) coalesce instead of spinning WM_PAINT.</summary>
     public void RequestFrame()
     {
-        Win32.InvalidateRect(Hwnd, null, 0);
-        if (!_hiddenFrame && Unpainted())
+        if (Unpainted())
         {
-            _hiddenFrame = true;
-            _window.Backend.Post(DrawHidden);
+            Win32.InvalidateRect(Hwnd, null, 0);
+            if (!_hiddenFrame)
+            {
+                _hiddenFrame = true;
+                _window.Backend.Post(DrawHidden);
+            }
+            return;
         }
+        if (_frameTimerActive)
+        {
+            return;
+        }
+        if (_lastFrameTicks != 0)
+        {
+            uint delayMs = ComputeFrameDelayMs(GetCachedRefreshHz(), Stopwatch.GetElapsedTime(_lastFrameTicks).TotalSeconds);
+            if (delayMs > 0)
+            {
+                _frameTimerActive = true;
+                Win32.SetTimer(Hwnd, TimerFrame, delayMs, null);
+                return;
+            }
+        }
+        Win32.InvalidateRect(Hwnd, null, 0);
+    }
+
+    private double GetCachedRefreshHz()
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (_refreshRateCheckedTicks == 0 || Stopwatch.GetElapsedTime(_refreshRateCheckedTicks, now).TotalSeconds >= 2.0)
+        {
+            _refreshRateCheckedTicks = now;
+            double hz = RefreshRate();
+            _cachedRefreshHz = hz >= 30.0 && hz <= 360.0 ? hz : 60.0;
+        }
+        return _cachedRefreshHz;
+    }
+
+    internal static uint ComputeFrameDelayMs(double refreshHz, double elapsedSeconds)
+    {
+        double hz = refreshHz >= 30.0 && refreshHz <= 360.0 ? refreshHz : 60.0;
+        double remaining = 1.0 / hz - elapsedSeconds;
+        if (remaining <= 0.0005)
+        {
+            return 0;
+        }
+        return (uint)Math.Clamp((int)Math.Ceiling(remaining * 1000.0), 1, 100);
     }
 
     /// <summary>Tells whether no WM_PAINT draws the window's next frame: a
@@ -477,6 +526,12 @@ internal sealed unsafe class Surface : ISurface
                 break;
             case Msg.Paint:
                 {
+                    if (_frameTimerActive)
+                    {
+                        _frameTimerActive = false;
+                        Win32.KillTimer(Hwnd, TimerFrame);
+                    }
+                    _lastFrameTicks = Stopwatch.GetTimestamp();
                     // A WM_PAINT within one, as of a modal loop, paints with a PAINTSTRUCT of its own.
                     PAINTSTRUCT paint = default;
                     bool nested = _painting;
@@ -521,6 +576,14 @@ internal sealed unsafe class Surface : ISurface
                 result = 0;
                 return true;
             case Msg.Timer:
+                if (wParam == TimerFrame)
+                {
+                    _frameTimerActive = false;
+                    Win32.KillTimer(Hwnd, TimerFrame);
+                    Win32.InvalidateRect(Hwnd, null, 0);
+                    result = 0;
+                    return true;
+                }
                 if (wParam == TimerUncloak)
                 {
                     Win32.KillTimer(Hwnd, TimerUncloak);
@@ -964,6 +1027,11 @@ internal sealed unsafe class Surface : ISurface
     /// itself is destroyed by Windows with its parent window.</summary>
     public void Dispose()
     {
+        if (_frameTimerActive)
+        {
+            _frameTimerActive = false;
+            Win32.KillTimer(Hwnd, TimerFrame);
+        }
         _uia?.Dispose();
         _uia = null;
         if (_bgBrush != 0)
