@@ -2,6 +2,7 @@
 // Integrates Luno.Text for intrinsic and width-constrained text measurement.
 
 using System;
+using System.Buffers;
 using Luno.Core;
 using Luno.Text;
 
@@ -41,8 +42,9 @@ internal sealed class LayoutEngine(TextSystem textSystem)
 
     internal int MeasureCacheHits { get; private set; }
     internal int ArrangeCacheHits { get; private set; }
+    internal int MinSizeCacheHits { get; private set; }
     internal ulong LayoutVersion { get; private set; }
-    internal void ResetStats() { MeasureCacheHits = 0; ArrangeCacheHits = 0; }
+    internal void ResetStats() { MeasureCacheHits = 0; ArrangeCacheHits = 0; MinSizeCacheHits = 0; }
 
     public void Layout(Element root, float viewportWidth, float viewportHeight, InheritedText rootText)
     {
@@ -444,7 +446,11 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         float mainAvail = isRow ? innerW : innerH;
         float crossAvail = isRow ? innerH : innerW;
 
-        Span<int> visIdx = count <= 64 ? stackalloc int[count] : new int[count];
+        int[]? rentedVisIdx = count > 64 ? ArrayPool<int>.Shared.Rent(count) : null;
+        Span<int> visIdx = rentedVisIdx is not null ? rentedVisIdx.AsSpan(0, count) : stackalloc int[count];
+        float[]? rentedMainSizes = null;
+        try
+        {
         int visCount = 0;
         for (int i = 0; i < count; i++)
         {
@@ -500,7 +506,8 @@ internal sealed class LayoutEngine(TextSystem textSystem)
             return;
         }
 
-        Span<float> mainSizes = visCount <= 64 ? stackalloc float[visCount] : new float[visCount];
+        if (visCount > 64) rentedMainSizes = ArrayPool<float>.Shared.Rent(visCount);
+        Span<float> mainSizes = rentedMainSizes is not null ? rentedMainSizes.AsSpan(0, visCount) : stackalloc float[visCount];
         float totalGap = visCount > 1 ? gap * (visCount - 1) : 0f;
         float usedMain = totalGap;
         float totalGrow = 0f;
@@ -576,7 +583,11 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         float freeSpace = isScroll ? 0f : mainAvail - usedMain;
         if (freeSpace > 0f && totalGrow > 0f)
         {
-            Span<bool> frozen = visCount <= 64 ? stackalloc bool[visCount] : new bool[visCount];
+            bool[]? rentedFrozen = visCount > 64 ? ArrayPool<bool>.Shared.Rent(visCount) : null;
+            Span<bool> frozen = rentedFrozen is not null ? rentedFrozen.AsSpan(0, visCount) : stackalloc bool[visCount];
+            if (rentedFrozen is not null) frozen.Clear();
+            try
+            {
             float remaining = freeSpace;
             for (int pass = 0; pass < visCount && remaining > 0.01f; pass++)
             {
@@ -620,10 +631,19 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 usedMain += mainSizes[vi] + (isRow ? cm.Horizontal : cm.Vertical);
             }
             freeSpace = MathF.Max(0f, mainAvail - usedMain);
+            }
+            finally
+            {
+                if (rentedFrozen is not null) ArrayPool<bool>.Shared.Return(rentedFrozen);
+            }
         }
         else if (freeSpace < 0f && totalShrinkWeight > 0f)
         {
-            Span<bool> frozen = visCount <= 64 ? stackalloc bool[visCount] : new bool[visCount];
+            bool[]? rentedFrozen = visCount > 64 ? ArrayPool<bool>.Shared.Rent(visCount) : null;
+            Span<bool> frozen = rentedFrozen is not null ? rentedFrozen.AsSpan(0, visCount) : stackalloc bool[visCount];
+            if (rentedFrozen is not null) frozen.Clear();
+            try
+            {
             float deficit = -freeSpace;
             for (int pass = 0; pass < visCount && deficit > 0.01f; pass++)
             {
@@ -664,6 +684,11 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 if (!anyClamped || reclaimed <= 0.01f) break;
             }
             freeSpace = 0f;
+            }
+            finally
+            {
+                if (rentedFrozen is not null) ArrayPool<bool>.Shared.Return(rentedFrozen);
+            }
         }
 
         float startOffset = 0f;
@@ -768,6 +793,12 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                 el.ScrollContentHeight = finalMain;
                 el.ScrollY = Math.Clamp(el.ScrollY, 0f, MathF.Max(0f, el.ScrollContentHeight - innerH));
             }
+        }
+        }
+        finally
+        {
+            if (rentedMainSizes is not null) ArrayPool<float>.Shared.Return(rentedMainSizes);
+            if (rentedVisIdx is not null) ArrayPool<int>.Shared.Return(rentedVisIdx);
         }
     }
 
@@ -980,10 +1011,20 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         if (!el.IsVisible || el.IsExiting) return (0f, 0f);
 
         Style s = el.Style;
-        bool selfNoEllipsis = s.NoEllipsis ?? false;
-        if (selfNoEllipsis) hasNoEllipsis = true;
-        bool lockContent = forceFullContent || selfNoEllipsis;
         InheritedText textProps = inherited.Resolve(s);
+        if (el.HasMinSizeCache
+            && el.CachedMinSizeForceFull == forceFullContent
+            && el.CachedMinSizeText == textProps)
+        {
+            MinSizeCacheHits++;
+            if (el.CachedMinSizeHasNoEllipsis) hasNoEllipsis = true;
+            return el.CachedMinSize;
+        }
+
+        bool localHasNoEllipsis = false;
+        bool selfNoEllipsis = s.NoEllipsis ?? false;
+        if (selfNoEllipsis) localHasNoEllipsis = true;
+        bool lockContent = forceFullContent || selfNoEllipsis;
 
         Edges pad = s.Padding ?? Edges.Zero;
         float border = (s.BorderWidth ?? 0f) * 2f;
@@ -1028,7 +1069,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     Element child = el.Children[i];
                     if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
                     Edges cm = child.Style.Margin ?? Edges.Zero;
-                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref hasNoEllipsis);
+                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref localHasNoEllipsis);
                     contentW = MathF.Max(contentW, cw + cm.Horizontal);
                     contentH = MathF.Max(contentH, ch + cm.Vertical);
                 }
@@ -1044,7 +1085,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     Element child = el.Children[i];
                     if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
                     Edges cm = child.Style.Margin ?? Edges.Zero;
-                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref hasNoEllipsis);
+                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref localHasNoEllipsis);
                     maxCellW = MathF.Max(maxCellW, cw + cm.Horizontal);
                     rowH = MathF.Max(rowH, ch + cm.Vertical);
                     col++;
@@ -1070,7 +1111,7 @@ internal sealed class LayoutEngine(TextSystem textSystem)
                     Element child = el.Children[i];
                     if (!child.IsVisible || child.IsExiting || child.Style.Position == PositionMode.Absolute) continue;
                     Edges cm = child.Style.Margin ?? Edges.Zero;
-                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref hasNoEllipsis);
+                    (float cw, float ch) = ComputeNodeMinSize(child, textProps, lockContent, ref localHasNoEllipsis);
                     float ow = cw + cm.Horizontal;
                     float oh = ch + cm.Vertical;
                     visCount++;
@@ -1121,6 +1162,12 @@ internal sealed class LayoutEngine(TextSystem textSystem)
         if (!lockContent && s.MaxWidth is { } maxW && float.IsFinite(maxW)) minW = MathF.Min(minW, MathF.Max(0f, maxW));
         if (!lockContent && s.MaxHeight is { } maxH && float.IsFinite(maxH)) minH = MathF.Min(minH, MathF.Max(0f, maxH));
 
+        el.HasMinSizeCache = true;
+        el.CachedMinSizeForceFull = forceFullContent;
+        el.CachedMinSizeText = textProps;
+        el.CachedMinSize = (minW, minH);
+        el.CachedMinSizeHasNoEllipsis = localHasNoEllipsis;
+        if (localHasNoEllipsis) hasNoEllipsis = true;
         return (minW, minH);
     }
 

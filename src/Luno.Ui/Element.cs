@@ -116,6 +116,11 @@ public sealed partial class Element
     internal bool HasArrangeCache;
     internal Rect CachedArrangeRect;
     internal InheritedText CachedArrangeText;
+    internal bool HasMinSizeCache;
+    internal bool CachedMinSizeForceFull;
+    internal InheritedText CachedMinSizeText;
+    internal (float Width, float Height) CachedMinSize;
+    internal bool CachedMinSizeHasNoEllipsis;
 
     // Intrinsic text size cache for ComputeMinContentSize (unwrapped, no ellipsis).
     internal string? CachedIntrinsicTextString;
@@ -123,8 +128,29 @@ public sealed partial class Element
     internal (float Width, float Height) CachedIntrinsicTextSize;
 
     // Optional minimum-content size override used by proportional containers (e.g. SplitView).
-    internal float? MinContentWidthOverride;
-    internal float? MinContentHeightOverride;
+    private float? _minContentWidthOverride;
+    private float? _minContentHeightOverride;
+    internal float? MinContentWidthOverride
+    {
+        get => _minContentWidthOverride;
+        set { if (_minContentWidthOverride != value) { _minContentWidthOverride = value; InvalidateMinSizeCache(); } }
+    }
+    internal float? MinContentHeightOverride
+    {
+        get => _minContentHeightOverride;
+        set { if (_minContentHeightOverride != value) { _minContentHeightOverride = value; InvalidateMinSizeCache(); } }
+    }
+
+    private void InvalidateMinSizeCache()
+    {
+        HasMinSizeCache = false;
+        Element? p = Parent;
+        while (p is not null && p.HasMinSizeCache)
+        {
+            p.HasMinSizeCache = false;
+            p = p.Parent;
+        }
+    }
 
     // Subtree Scene.Kept paint cache (records this element's op range in the previous painted Scene).
     internal ulong PaintCacheFrame;
@@ -421,11 +447,13 @@ public sealed partial class Element
         Dirty |= DirtyFlags.Layout | DirtyFlags.Paint;
         HasMeasureCache = false;
         HasArrangeCache = false;
+        HasMinSizeCache = false;
         Element? p = Parent;
         while (p is not null)
         {
             p.HasMeasureCache = false;
             p.HasArrangeCache = false;
+            p.HasMinSizeCache = false;
             if ((p.Dirty & (DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint)) == (DirtyFlags.SubtreeLayout | DirtyFlags.SubtreePaint))
             {
                 break;

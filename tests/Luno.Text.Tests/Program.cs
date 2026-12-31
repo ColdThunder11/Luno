@@ -127,7 +127,57 @@ internal static class Program
             Assert.Near(14f, sel[0].W, 1e-2f, "ligature selection width ");
         });
 
+        Test.Run("Short-text LRU layout cache reuses TextLayout and bounds capacity", () =>
+        {
+            var counting = new CountingEngine(new StubTextEngine());
+            using var ts = new TextSystem(counting);
+            var st = new TextStyle(Size: 14f);
+
+            TextLayout l1 = ts.Layout("Save", in st, maxWidth: 0f);
+            TextLayout l2 = ts.Layout("Save", in st, maxWidth: 0f);
+            Assert.True(ReferenceEquals(l1, l2), "repeated short text hits LRU cache");
+            Assert.Equal(1, counting.ShapeCalls, "ShapeParagraph called only once for cached short text");
+
+            // Different maxWidth misses cache
+            TextLayout l3 = ts.Layout("Save", in st, maxWidth: 100f);
+            Assert.False(ReferenceEquals(l1, l3));
+            Assert.Equal(2, counting.ShapeCalls);
+
+            // Long text (> 64 chars) bypasses short-text LRU
+            string longText = new string('a', 80);
+            _ = ts.Layout(longText, in st);
+            _ = ts.Layout(longText, in st);
+            Assert.Equal(4, counting.ShapeCalls, "long text is not inserted into short-text LRU");
+
+            // Eviction past capacity (256): pushing 260 distinct keys evicts oldest
+            for (int i = 0; i < 260; i++)
+            {
+                _ = ts.Layout($"k{i}", in st);
+            }
+            int beforeRecheck = counting.ShapeCalls;
+            _ = ts.Layout("k259", in st);
+            Assert.Equal(beforeRecheck, counting.ShapeCalls, "MRU entry k259 stays cached");
+            _ = ts.Layout("Save", in st, maxWidth: 0f);
+            Assert.Equal(beforeRecheck + 1, counting.ShapeCalls, "evicted oldest entry recomputed");
+        });
+
         return Test.Exit();
+    }
+
+    private sealed class CountingEngine(ITextEngine inner) : ITextEngine
+    {
+        public int ShapeCalls { get; private set; }
+        public Font ResolveFont(in TextStyle style) => inner.ResolveFont(in style);
+        public ShapedLine[] ShapeParagraph(string paragraph, in TextStyle style, ReadOnlySpan<TextSpan> spans, float maxWidth, bool rtl = false)
+        {
+            ShapeCalls++;
+            return inner.ShapeParagraph(paragraph, in style, spans, maxWidth, rtl);
+        }
+        public GlyphBitmap RasterizeGlyph(Font f, uint glyphId, float scale, float dx, bool subpixel) => inner.RasterizeGlyph(f, glyphId, scale, dx, subpixel);
+        public int SubpixelBins(Font f, float scale, bool subpixel) => inner.SubpixelBins(f, scale, subpixel);
+        public float SnapBaseline(float y) => inner.SnapBaseline(y);
+        public (TextParams Params, bool Subpixel) GetTextParams() => inner.GetTextParams();
+        public void Dispose() => inner.Dispose();
     }
 
     private sealed class LigatureStubEngine(Font font, ShapedGlyph[] glyphs) : ITextEngine

@@ -430,5 +430,50 @@ internal static class PerfOptimizationTests
             long b1 = GC.GetAllocatedBytesForCurrentThread();
             Assert.Equal(0L, b1 - b0, $"100 HitTest calls over ZIndex container allocated {b1 - b0} bytes");
         });
+
+        Test.Run("ComputeMinContentSize caches clean subtrees and LayoutEngine pools >64 child buffers", () =>
+        {
+            var widthA = State(80f);
+            using var tree = new UiTree(() =>
+                Row(
+                    Box().Width(widthA).Height(30f).WithTag("a"),
+                    Column(
+                        Button("Keep Me Visible", () => { }).NoEllipsis(),
+                        Label("Static child")
+                    ).WithTag("b")
+                ).Gap(10f));
+
+            (float w1, float h1) = tree.ComputeMinContentSize(out bool ne1);
+            Assert.True(ne1, "detected NoEllipsis in branch b");
+            Assert.Greater(w1, 80f);
+
+            // Second call with no dirty nodes hits root MinSize cache in O(1)
+            tree.LayoutEngine.ResetStats();
+            (float w2, float h2) = tree.ComputeMinContentSize(out bool ne2);
+            Assert.True(ne2);
+            Assert.Near(w1, w2, 0.01f);
+            Assert.Near(h1, h2, 0.01f);
+            Assert.Equal(1, tree.LayoutEngine.MinSizeCacheHits, "root hit MinSize cache");
+
+            // Mutate only branch a -> branch b hits MinSize cache while result updates accurately
+            tree.LayoutEngine.ResetStats();
+            widthA.Value = 140f;
+            (float w3, _) = tree.ComputeMinContentSize(out bool ne3);
+            Assert.True(ne3, "cached branch b still propagates NoEllipsis");
+            Assert.Near(w1 + 60f, w3, 0.5f, "min width increased by 60");
+            Assert.Greater(tree.LayoutEngine.MinSizeCacheHits, 0, "clean sibling branch hit MinSize cache");
+
+            // Container with >64 grow/shrink children uses ArrayPool cleanly
+            var many = new Element[80];
+            for (int i = 0; i < many.Length; i++)
+            {
+                many[i] = Box().Width(20f).Height(12f).FlexGrow(i % 2 == 0 ? 1f : 0f);
+            }
+            using var bigTree = new UiTree(() => Row(many).Width(2000f).Height(40f));
+            bigTree.Layout(2000f, 40f);
+            Assert.Greater(many[0].LayoutRect.W, 20f, ">64 grow children distributed space via pooled buffers");
+            bigTree.Layout(800f, 40f);
+            Assert.True(many[0].LayoutRect.W < 20f, ">64 shrink children reclaimed deficit via pooled buffers");
+        });
     }
 }

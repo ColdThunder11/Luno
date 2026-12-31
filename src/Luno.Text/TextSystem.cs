@@ -11,8 +11,13 @@ namespace Luno.Text;
 /// <summary>High-level text layout, glyph atlas cache, and Scene painter backed by an <see cref="ITextEngine"/>.</summary>
 public sealed class TextSystem : IDisposable
 {
+    private const int ShortLayoutCacheCapacity = 256;
+    private const int ShortLayoutMaxLength = 64;
+
     private readonly ITextEngine _engine;
     private readonly Dictionary<GlyphKey, CachedGlyph> _cache = [];
+    private readonly Dictionary<ShortLayoutKey, LinkedListNode<(ShortLayoutKey Key, TextLayout Layout)>> _layoutCache = [];
+    private readonly LinkedList<(ShortLayoutKey Key, TextLayout Layout)> _layoutLru = new();
     private ulong _maskEpoch = 1;
     private ulong _colorEpoch = 1;
 
@@ -39,6 +44,24 @@ public sealed class TextSystem : IDisposable
         bool noWrap = false)
     {
         text ??= string.Empty;
+
+        bool cacheable = spans.IsEmpty && text.Length <= ShortLayoutMaxLength;
+        ShortLayoutKey cacheKey = default;
+        if (cacheable)
+        {
+            cacheKey = new ShortLayoutKey(
+                text, style, BitConverter.SingleToInt32Bits(maxWidth), align, maxLines, ellipsis, rtl, noWrap);
+            if (_layoutCache.TryGetValue(cacheKey, out var cachedNode))
+            {
+                if (!ReferenceEquals(_layoutLru.First, cachedNode))
+                {
+                    _layoutLru.Remove(cachedNode);
+                    _layoutLru.AddFirst(cachedNode);
+                }
+                return cachedNode.Value.Layout;
+            }
+        }
+
         Font primaryFont = _engine.ResolveFont(in style);
         float lineHeight = style.LineHeight > 0f ? style.LineHeight : primaryFont.DefaultLineHeight;
         if (lineHeight <= 0f) lineHeight = style.Size * 1.2f;
@@ -51,8 +74,8 @@ public sealed class TextSystem : IDisposable
         while (pos <= text.Length)
         {
             int nl = FindLineBreak(text, pos, out int breakLen);
-            string para = text[pos..nl];
-            TextSpan[] paraSpans = SliceSpans(spans, pos, nl);
+            string para = (pos == 0 && nl == text.Length) ? text : text[pos..nl];
+            TextSpan[] paraSpans = spans.IsEmpty ? [] : SliceSpans(spans, pos, nl);
 
             float shapeWidth = (noWrap && ellipsis && maxWidth > 0f) ? 0f : maxWidth;
             ShapedLine[] shaped = _engine.ShapeParagraph(para, in style, paraSpans, shapeWidth, rtl);
@@ -145,7 +168,18 @@ public sealed class TextSystem : IDisposable
             y += actualLineH;
         }
 
-        return new TextLayout(text, style, spans.ToArray(), finalLines, layoutWidth, y, truncated);
+        var layout = new TextLayout(text, style, spans.IsEmpty ? [] : spans.ToArray(), finalLines, layoutWidth, y, truncated);
+        if (cacheable)
+        {
+            var node = _layoutLru.AddFirst((cacheKey, layout));
+            _layoutCache[cacheKey] = node;
+            if (_layoutCache.Count > ShortLayoutCacheCapacity && _layoutLru.Last is { } oldest)
+            {
+                _layoutLru.RemoveLast();
+                _layoutCache.Remove(oldest.Value.Key);
+            }
+        }
+        return layout;
     }
 
     /// <summary>Paints <paramref name="layout"/> into <paramref name="scene"/> at (<paramref name="xDip"/>, <paramref name="yDip"/>) DIPs
@@ -434,8 +468,14 @@ public sealed class TextSystem : IDisposable
     public void Dispose()
     {
         _cache.Clear();
+        _layoutCache.Clear();
+        _layoutLru.Clear();
         _engine.Dispose();
     }
+
+    private readonly record struct ShortLayoutKey(
+        string Text, TextStyle Style, int MaxWidthBits, TextAlign Align,
+        int MaxLines, bool Ellipsis, bool Rtl, bool NoWrap);
 
     private readonly record struct GlyphKey(nint FontHandle, float FontSize, uint GlyphId, int ScaleKey, int Bin, bool Subpixel);
 
