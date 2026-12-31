@@ -26,6 +26,7 @@ internal sealed unsafe class Surface : ISurface
     private long _refreshRateCheckedTicks;
     private double _cachedRefreshHz = 60.0;
     private bool _frameTimerActive;
+    private bool _vsyncPending;
 
     // painting tells that a frame is being drawn in WM_PAINT, whose DC
     // PresentPixels uses.
@@ -215,11 +216,40 @@ internal sealed unsafe class Surface : ISurface
             }
             return;
         }
-        if (_frameTimerActive)
+        if (_frameTimerActive || _vsyncPending)
         {
             return;
         }
         if (_lastFrameTicks != 0)
+        {
+            uint delayMs = ComputeFrameDelayMs(GetCachedRefreshHz(), Stopwatch.GetElapsedTime(_lastFrameTicks).TotalSeconds);
+            if (delayMs > 0)
+            {
+                if (_window.Backend.RequestVSync(this))
+                {
+                    _vsyncPending = true;
+                    return;
+                }
+                _frameTimerActive = true;
+                Win32.SetTimer(Hwnd, TimerFrame, delayMs, null);
+                return;
+            }
+        }
+        Win32.InvalidateRect(Hwnd, null, 0);
+    }
+
+    internal void OnVSyncSignal(bool dwmAvailable)
+    {
+        if (!_vsyncPending)
+        {
+            return;
+        }
+        _vsyncPending = false;
+        if (_window.Closed)
+        {
+            return;
+        }
+        if (!dwmAvailable && _lastFrameTicks != 0)
         {
             uint delayMs = ComputeFrameDelayMs(GetCachedRefreshHz(), Stopwatch.GetElapsedTime(_lastFrameTicks).TotalSeconds);
             if (delayMs > 0)
@@ -526,6 +556,11 @@ internal sealed unsafe class Surface : ISurface
                 break;
             case Msg.Paint:
                 {
+                    if (_vsyncPending)
+                    {
+                        _vsyncPending = false;
+                        _window.Backend.CancelVSync(this);
+                    }
                     if (_frameTimerActive)
                     {
                         _frameTimerActive = false;
@@ -1027,6 +1062,11 @@ internal sealed unsafe class Surface : ISurface
     /// itself is destroyed by Windows with its parent window.</summary>
     public void Dispose()
     {
+        if (_vsyncPending)
+        {
+            _vsyncPending = false;
+            _window.Backend.CancelVSync(this);
+        }
         if (_frameTimerActive)
         {
             _frameTimerActive = false;

@@ -68,6 +68,7 @@ internal static class Msg
     public const uint AppRun = App + 10;
     public const uint AppTray = App + 20;
     public const uint AppNotify = App + 21;
+    public const uint AppVSync = App + 22;
 }
 
 /// <summary>WM_NCHITTEST return values.</summary>

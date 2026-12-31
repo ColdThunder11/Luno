@@ -25,6 +25,8 @@ internal sealed unsafe class MacOSSurface : ISurface
     private readonly nint _metalLayer;
     private bool _framePending;
     private long _lastFrame;
+    private long _refreshCheckedTicks;
+    private double _cachedRefreshHz = 60.0;
     private bool _disposed;
 
     // IME / NSTextInputClient state
@@ -106,7 +108,7 @@ internal sealed unsafe class MacOSSurface : ISurface
         if (_disposed || _framePending) return;
         _framePending = true;
         // Reposting directly from a frame callback spins the run loop during animations.
-        double remaining = 1.0 / RefreshRate() - Stopwatch.GetElapsedTime(_lastFrame).TotalSeconds;
+        double remaining = 1.0 / GetCachedRefreshHz() - Stopwatch.GetElapsedTime(_lastFrame).TotalSeconds;
         if (remaining > 0)
         {
             _ = Task.Delay((int)Math.Ceiling(remaining * 1000)).ContinueWith(
@@ -126,7 +128,36 @@ internal sealed unsafe class MacOSSurface : ISurface
         SendSimple(SurfaceEventKind.Frame, paced: true);
     }
 
-    public double RefreshRate() => 60.0;
+    private double GetCachedRefreshHz()
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (_refreshCheckedTicks == 0 || Stopwatch.GetElapsedTime(_refreshCheckedTicks, now).TotalSeconds >= 2.0)
+        {
+            _refreshCheckedTicks = now;
+            double hz = RefreshRate();
+            _cachedRefreshHz = hz >= 30.0 && hz <= 360.0 ? hz : 60.0;
+        }
+        return _cachedRefreshHz;
+    }
+
+    public double RefreshRate()
+    {
+        if (_disposed) return 60.0;
+        nint screen = _window.NsWindow != 0 ? ObjC.SendNint(_window.NsWindow, ObjC.Sel("screen")) : 0;
+        if (screen == 0)
+        {
+            screen = ObjC.SendNint(ObjC.GetClass("NSScreen"), ObjC.Sel("mainScreen"));
+        }
+        if (screen != 0 && ObjC.RespondsTo(screen, "maximumFramesPerSecond"))
+        {
+            nint fps = ObjC.SendNint(screen, ObjC.Sel("maximumFramesPerSecond"));
+            if (fps is >= 30 and <= 360)
+            {
+                return fps;
+            }
+        }
+        return 60.0;
+    }
 
     public void MarkPresented() { }
 

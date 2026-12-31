@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -37,6 +38,16 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
     private int _signaled;
     private readonly object _postedGate = new();
     private List<Action>? _posted;
+
+    // On-demand DwmFlush() VSync scheduler shared across all windows of this backend:
+    // 0% CPU when idle; locks animations to the display's true hardware VSync edge (60/120/144/240/360Hz).
+    private readonly List<Surface> _vsyncWaiting = [];
+    private readonly List<Surface> _vsyncFire = [];
+    private AutoResetEvent? _vsyncWake;
+    private Thread? _vsyncThread;
+    private volatile bool _vsyncStop;
+    private volatile bool _vsyncArmed;
+    private volatile bool _dwmUnavailable;
 
     // The exception a handler threw inside a window procedure, which Run rethrows.
     private ExceptionDispatchInfo? _pending;
@@ -207,6 +218,93 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
         }
     }
 
+    internal bool RequestVSync(Surface surface)
+    {
+        if (_exiting || _appHwnd == 0 || _dwmUnavailable)
+        {
+            return false;
+        }
+        if (!_vsyncWaiting.Contains(surface))
+        {
+            _vsyncWaiting.Add(surface);
+        }
+        if (_vsyncThread is null)
+        {
+            _vsyncWake = new AutoResetEvent(false);
+            _vsyncThread = new Thread(VSyncLoop)
+            {
+                IsBackground = true,
+                Name = "Luno.DwmVSync",
+                Priority = ThreadPriority.AboveNormal,
+            };
+            _vsyncThread.Start();
+        }
+        if (!_vsyncArmed)
+        {
+            _vsyncArmed = true;
+            _vsyncWake!.Set();
+        }
+        return true;
+    }
+
+    internal void CancelVSync(Surface surface) => _vsyncWaiting.Remove(surface);
+
+    private void VSyncLoop()
+    {
+        int consecutiveFastReturns = 0;
+        while (!_vsyncStop)
+        {
+            _vsyncWake!.WaitOne();
+            if (_vsyncStop) break;
+
+            long t0 = Stopwatch.GetTimestamp();
+            int hr = Win32.DwmFlush();
+            if (_vsyncStop) break;
+
+            if (hr != 0)
+            {
+                _dwmUnavailable = true;
+            }
+            else if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds < 1.0)
+            {
+                // Real physical monitors never exceed 1000 Hz; repeated <1ms returns mean DWM is not pacing
+                // (e.g. headless or detached virtual session), so fall back to timer-based pacing.
+                if (++consecutiveFastReturns >= 3)
+                {
+                    _dwmUnavailable = true;
+                }
+            }
+            else
+            {
+                consecutiveFastReturns = 0;
+            }
+
+            _vsyncArmed = false;
+            nint hwnd = Volatile.Read(ref _appHwnd);
+            if (hwnd != 0 && !_vsyncStop)
+            {
+                Win32.Post(hwnd, Msg.AppVSync, 0, 0);
+            }
+        }
+    }
+
+    private void DeliverVSync()
+    {
+        if (_vsyncWaiting.Count == 0)
+        {
+            return;
+        }
+        _vsyncFire.Clear();
+        _vsyncFire.AddRange(_vsyncWaiting);
+        _vsyncWaiting.Clear();
+        bool fallback = _dwmUnavailable;
+        for (int i = 0; i < _vsyncFire.Count; i++)
+        {
+            _vsyncFire[i].OnVSyncSignal(dwmAvailable: !fallback);
+        }
+        _vsyncFire.Clear();
+    }
+
     /// <summary>Creates a window.</summary>
     public IWindow NewWindow(WindowOptions options, WindowHandler handler)
     {
@@ -223,6 +321,16 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
             return;
         }
         _exiting = true;
+        _vsyncStop = true;
+        _vsyncWaiting.Clear();
+        _vsyncFire.Clear();
+        _vsyncWake?.Set();
+        if (_vsyncThread is not null && _vsyncThread.Join(50))
+        {
+            _vsyncWake?.Dispose();
+        }
+        _vsyncWake = null;
+        _vsyncThread = null;
         _notifications?.Dispose();
         _appIcon?.Dispose();
         if (_trayIcons.Count > 0)
@@ -348,6 +456,9 @@ public sealed unsafe class WindowsBackend : IBackend, IDisposable
                 return true;
             case Msg.AppNotify:
                 _notifications?.HandleCallback(wParam, lParam);
+                return true;
+            case Msg.AppVSync:
+                DeliverVSync();
                 return true;
             case Msg.SettingChange:
                 {
