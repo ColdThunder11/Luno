@@ -1,6 +1,7 @@
 // Software CPU renderer drawing a Scene into a premultiplied BGRA RasterImage
 // using the same SDF coverage and shading formulas as shader.glsl.
 
+using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -14,6 +15,16 @@ public sealed class RasterRenderer
 {
     private const int BandRows = 64;
     private readonly TranslationFolder _folder = new();
+
+    [ThreadStatic]
+    private static List<ActiveClip>? s_clipStack;
+
+    private static List<ActiveClip> AcquireClipStack()
+    {
+        List<ActiveClip> stack = s_clipStack ??= new List<ActiveClip>(8);
+        stack.Clear();
+        return stack;
+    }
 
     /// <summary>Band execution policy; replace with <see cref="SingleThreadExecutor.Instance"/> for single-threaded platforms (e.g. WebAssembly).</summary>
     public IRasterExecutor Executor { get; set; } = ParallelBandExecutor.Instance;
@@ -137,7 +148,9 @@ public sealed class RasterRenderer
         // Scenes with backdrop effects execute sequentially in segments separated by each backdrop effect,
         // so the blur always reads the complete pixels rendered behind it.
         ClearBand(target, active.Clear, rx0, ry0, rx1, ry1);
-        var clipStack = new List<ActiveClip>(8);
+        List<ActiveClip> clipStack = AcquireClipStack();
+        try
+        {
         ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(active.Ops);
         for (int i = 0; i < ops.Length; i++)
         {
@@ -170,6 +183,11 @@ public sealed class RasterRenderer
                     break;
             }
         }
+        }
+        finally
+        {
+            clipStack.Clear();
+        }
     }
 
     private void RenderCanvas(Image canvas)
@@ -191,7 +209,9 @@ public sealed class RasterRenderer
             ClearBand(target, scene.Clear, bandX0, bandY0, bandX1, bandY1);
         }
 
-        var clipStack = new List<ActiveClip>(8);
+        List<ActiveClip> clipStack = AcquireClipStack();
+        try
+        {
         ReadOnlySpan<Op> ops = CollectionsMarshal.AsSpan(scene.Ops);
         for (int i = startOp; i < endOp; i++)
         {
@@ -224,6 +244,11 @@ public sealed class RasterRenderer
                     break;
             }
         }
+        }
+        finally
+        {
+            clipStack.Clear();
+        }
     }
 
     /// <summary>Executes exact 3-pass (box-downsample + separable Gaussian H/V) backdrop blur matching shader.glsl.</summary>
@@ -254,9 +279,13 @@ public sealed class RasterRenderer
 
         byte[] srcPix = target.Pixels;
         int srcStride = target.Stride;
+        int texCount = texW * texH;
 
+        Vector4[] bufA = ArrayPool<Vector4>.Shared.Rent(texCount);
+        Vector4[] bufB = ArrayPool<Vector4>.Shared.Rent(texCount);
+        try
+        {
         // Pass 1: Box downsample (matching shader.glsl DOWN)
-        var bufA = new Vector4[texW * texH];
         float invDown2 = 1f / (down * down);
         for (int ty = 0; ty < texH; ty++)
         {
@@ -294,7 +323,6 @@ public sealed class RasterRenderer
         for (int i = 0; i < weights.Length; i++) weights[i] *= invWSum;
 
         // Pass 2: Horizontal blur
-        var bufB = new Vector4[texW * texH];
         for (int ty = 0; ty < texH; ty++)
         {
             int row = ty * texW;
@@ -364,10 +392,19 @@ public sealed class RasterRenderer
                 BlendOver(srcPix, rowOff + x * 4, sampled * cov);
             }
         }
+        }
+        finally
+        {
+            ArrayPool<Vector4>.Shared.Return(bufB);
+            ArrayPool<Vector4>.Shared.Return(bufA);
+        }
     }
 
     private static void ClearBand(RasterImage target, Color clear, int x0, int y0, int x1, int y1)
     {
+        int spanPixels = x1 - x0;
+        if (spanPixels <= 0 || y0 >= y1) return;
+
         Vector4 pm = clear.Premul(1f);
         byte r = ToByte(pm.X);
         byte g = ToByte(pm.Y);
@@ -375,6 +412,17 @@ public sealed class RasterRenderer
         byte a = ToByte(pm.W);
         byte[] pix = target.Pixels;
         int stride = target.Stride;
+
+        if (BitConverter.IsLittleEndian)
+        {
+            uint packed = (uint)b | ((uint)g << 8) | ((uint)r << 16) | ((uint)a << 24);
+            int spanBytes = spanPixels * 4;
+            for (int y = y0; y < y1; y++)
+            {
+                MemoryMarshal.Cast<byte, uint>(pix.AsSpan(y * stride + x0 * 4, spanBytes)).Fill(packed);
+            }
+            return;
+        }
 
         for (int y = y0; y < y1; y++)
         {
@@ -514,6 +562,87 @@ public sealed class RasterRenderer
 
         byte[] pix = target.Pixels;
         int stride = target.Stride;
+
+        // Fast path for non-transformed solid fills without borders: compute the strict interior
+        // box where both op SDF and all active clips are guaranteed 1.0 coverage, and fill/blend it
+        // directly without per-pixel SDF evaluation while keeping border/corner pixels exact.
+        if (!transformed && op.Paint == Paint.Solid && !op.BorderPaint && !hasBorder)
+        {
+            Vector4 solidSrc = SdfMath.Premul(c1) * opacity;
+            if (solidSrc.W <= 0f) return;
+
+            bool hasInterior = TryComputeInteriorBox(op.Rect, radii, clips, x0, y0, x1, y1,
+                out int inX0, out int inY0, out int inX1, out int inY1);
+            bool opaqueFast = BitConverter.IsLittleEndian && solidSrc.W >= 0.9999f;
+            uint packedOpaque = opaqueFast
+                ? (uint)ToByte(solidSrc.Z) | ((uint)ToByte(solidSrc.Y) << 8) | ((uint)ToByte(solidSrc.X) << 16) | ((uint)ToByte(solidSrc.W) << 24)
+                : 0u;
+
+            for (int y = y0; y < y1; y++)
+            {
+                float fy = y + 0.5f;
+                int rowBase = y * stride;
+                if (hasInterior && y >= inY0 && y < inY1)
+                {
+                    int row = rowBase + x0 * 4;
+                    for (int x = x0; x < inX0; x++)
+                    {
+                        float fx = x + 0.5f;
+                        float outer = SdfMath.RectCoverage(fx, fy, op.Rect, radii);
+                        if (outer > 0f)
+                        {
+                            float cov = hasClips ? outer * EvalClips(clips, fx, fy) : outer;
+                            if (cov > 0f) BlendOver(pix, row, solidSrc * cov);
+                        }
+                        row += 4;
+                    }
+
+                    int interiorPixels = inX1 - inX0;
+                    if (opaqueFast)
+                    {
+                        MemoryMarshal.Cast<byte, uint>(pix.AsSpan(rowBase + inX0 * 4, interiorPixels * 4)).Fill(packedOpaque);
+                    }
+                    else
+                    {
+                        row = rowBase + inX0 * 4;
+                        for (int x = inX0; x < inX1; x++)
+                        {
+                            BlendOver(pix, row, solidSrc);
+                            row += 4;
+                        }
+                    }
+
+                    row = rowBase + inX1 * 4;
+                    for (int x = inX1; x < x1; x++)
+                    {
+                        float fx = x + 0.5f;
+                        float outer = SdfMath.RectCoverage(fx, fy, op.Rect, radii);
+                        if (outer > 0f)
+                        {
+                            float cov = hasClips ? outer * EvalClips(clips, fx, fy) : outer;
+                            if (cov > 0f) BlendOver(pix, row, solidSrc * cov);
+                        }
+                        row += 4;
+                    }
+                }
+                else
+                {
+                    int row = rowBase + x0 * 4;
+                    for (int x = x0; x < x1; x++)
+                    {
+                        float fx = x + 0.5f;
+                        float outer = SdfMath.RectCoverage(fx, fy, op.Rect, radii);
+                        if (outer > 0f)
+                        {
+                            float cov = hasClips ? outer * EvalClips(clips, fx, fy) : outer;
+                            if (cov > 0f) BlendOver(pix, row, solidSrc * cov);
+                        }
+                        row += 4;
+                    }
+                }
+            }
+            return;
+        }
 
         for (int y = y0; y < y1; y++)
         {
@@ -966,6 +1095,41 @@ public sealed class RasterRenderer
         pix[row + 1] = ToByte(src.Y + dg * (1f - SdfMath.Clamp01(alpha.Y)));
         pix[row + 2] = ToByte(src.X + dr * (1f - SdfMath.Clamp01(alpha.X)));
         pix[row + 3] = ToByte(src.W + da * (1f - SdfMath.Clamp01(alpha.W)));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryComputeInteriorBox(
+        Rect rect, Vector4 radii, List<ActiveClip> clips,
+        int x0, int y0, int x1, int y1,
+        out int inX0, out int inY0, out int inX1, out int inY1)
+    {
+        float maxR = MathF.Max(MathF.Max(MathF.Abs(radii.X), MathF.Abs(radii.Y)),
+                               MathF.Max(MathF.Abs(radii.Z), MathF.Abs(radii.W)));
+        // Continuous corners curve slightly further inward (~1.53x nominal radius); add conservative margin.
+        float inset = maxR > 0f ? (maxR * 1.6f + 1.5f) : 1.0f;
+        inX0 = Math.Max(x0, (int)MathF.Ceiling(rect.X + inset));
+        inY0 = Math.Max(y0, (int)MathF.Ceiling(rect.Y + inset));
+        inX1 = Math.Min(x1, (int)MathF.Floor(rect.X + rect.W - inset));
+        inY1 = Math.Min(y1, (int)MathF.Floor(rect.Y + rect.H - inset));
+
+        for (int i = 0; i < clips.Count && inX0 < inX1 && inY0 < inY1; i++)
+        {
+            ActiveClip c = clips[i];
+            if (c.Transform.Set)
+            {
+                inX0 = inX1 = inY0 = inY1 = 0;
+                return false;
+            }
+            float cr = MathF.Max(MathF.Max(MathF.Abs(c.Radii.X), MathF.Abs(c.Radii.Y)),
+                                 MathF.Max(MathF.Abs(c.Radii.Z), MathF.Abs(c.Radii.W)));
+            float cInset = cr > 0f ? (cr * 1.6f + 1.5f) : 1.0f;
+            inX0 = Math.Max(inX0, (int)MathF.Ceiling(c.Rect.X + cInset));
+            inY0 = Math.Max(inY0, (int)MathF.Ceiling(c.Rect.Y + cInset));
+            inX1 = Math.Min(inX1, (int)MathF.Floor(c.Rect.X + c.Rect.W - cInset));
+            inY1 = Math.Min(inY1, (int)MathF.Floor(c.Rect.Y + c.Rect.H - cInset));
+        }
+
+        return inX0 < inX1 && inY0 < inY1;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
