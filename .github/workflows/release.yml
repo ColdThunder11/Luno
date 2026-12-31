@@ -64,8 +64,8 @@ jobs:
           $snupkgs = @(Get-ChildItem artifacts/nupkg -Filter '*.snupkg')
           Write-Host "Packed $($nupkgs.Count) .nupkg and $($snupkgs.Count) .snupkg files:"
           $nupkgs | ForEach-Object { Write-Host "  $($_.Name) ($($_.Length) bytes)" }
-          if ($nupkgs.Count -ne 15 -or $snupkgs.Count -ne 15) {
-            throw "Expected 15 .nupkg and 15 .snupkg packages, got $($nupkgs.Count) / $($snupkgs.Count)."
+          if ($nupkgs.Count -ne 16 -or $snupkgs.Count -ne 16) {
+            throw "Expected 16 .nupkg and 16 .snupkg packages, got $($nupkgs.Count) / $($snupkgs.Count)."
           }
 
       - name: Verify package contents and consumer smoke test (JIT + LUNO001 + NativeAOT)
