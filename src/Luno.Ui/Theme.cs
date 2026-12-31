@@ -25,6 +25,7 @@ internal enum ThemeColor : byte
     Success,
     Danger,
     Shadow,
+    AccentBorder,
 }
 
 public sealed record Theme
@@ -69,6 +70,7 @@ public sealed record Theme
         ThemeColor.Success => Success,
         ThemeColor.Danger => Danger,
         ThemeColor.Shadow => Shadow,
+        ThemeColor.AccentBorder => new Color(Accent.R, Accent.G, Accent.B, 140),
         _ => default,
     };
 

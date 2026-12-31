@@ -8,6 +8,7 @@ public sealed class TreeViewState<TKey> where TKey : notnull
 {
     private readonly Signal<HashSet<TKey>> _expanded = Views.State(new HashSet<TKey>());
     public IReadOnlySet<TKey> Expanded => _expanded.Get();
+    internal bool IsExpandedPeek(TKey key) => _expanded.Peek().Contains(key);
     public ScrollController Scroll { get; } = new();
     public void Expand(TKey key, bool expanded = true)
     {
@@ -83,7 +84,9 @@ public sealed class AsyncChildren<T>(Func<T, CancellationToken, Task<IReadOnlyLi
 
 public static partial class Views
 {
-    private readonly record struct Branch<T>(T Item, int Depth, int Parent, bool Open, bool CanExpand);
+    // Exclude Open from Branch<T> so toggling a folder updates only its disclosure glyph
+    // without forcing VirtualizingPanel/ForEach to destroy and rebuild render(node.Item).
+    private readonly record struct Branch<T>(T Item, int Depth, int Parent, bool CanExpand);
 
     public static Element TreeView<T, TKey>(Func<IReadOnlyList<T>> roots, Func<T, TKey> key,
         Func<T, IReadOnlyList<T>> children, Func<T, bool> hasChildren, Func<T, Element> render,
@@ -93,21 +96,29 @@ public static partial class Views
         Action<T, float, float>? secondaryClick = null) where TKey : notnull
     {
         state ??= new();
+        var flatA = new List<Branch<T>>();
+        var flatB = new List<Branch<T>>();
+        bool useFlatB = false;
+        var seen = new HashSet<TKey>();
+
         var flat = Computed<IReadOnlyList<Branch<T>>>(() =>
         {
-            var result = new List<Branch<T>>();
-            var seen = new HashSet<TKey>();
+            var result = useFlatB ? flatB : flatA;
+            useFlatB = !useFlatB;
+            result.Clear();
+            seen.Clear();
             var expanded = state.Expanded;
             void Visit(IReadOnlyList<T> nodes, int level, int parent)
             {
-                foreach (var item in nodes)
+                for (int i = 0; i < nodes.Count; i++)
                 {
+                    var item = nodes[i];
                     var id = key(item);
                     if (!seen.Add(id)) throw new ArgumentException("TreeView keys must be unique and the tree acyclic.");
                     bool folder = hasChildren(item);
                     bool open = folder && expanded.Contains(id);
                     int index = result.Count;
-                    result.Add(new(item, level, parent, open, folder));
+                    result.Add(new(item, level, parent, folder));
                     if (open) Visit(children(item), level + 1, index);
                 }
             }
@@ -118,8 +129,10 @@ public static partial class Views
         void Toggle(Branch<T> node)
         {
             if (!node.CanExpand) return;
-            state.Expand(key(node.Item), !node.Open);
-            expansionChanged?.Invoke(node.Item, !node.Open);
+            TKey id = key(node.Item);
+            bool nextOpen = !state.IsExpandedPeek(id);
+            state.Expand(id, nextOpen);
+            expansionChanged?.Invoke(node.Item, nextOpen);
         }
 
         bool Navigate(KeyEvent e, IReadOnlyList<Branch<T>> list, int index)
@@ -127,7 +140,8 @@ public static partial class Views
             if (index < 0 || e.Key is not (Key.Left or Key.Right)) return false;
             var node = list[index];
             bool right = e.Key == Key.Right;
-            if (node.CanExpand && node.Open != right) Toggle(node);
+            bool open = node.CanExpand && state.IsExpandedPeek(key(node.Item));
+            if (node.CanExpand && open != right) Toggle(node);
             else
             {
                 int target = right ? index + 1 : node.Parent;
@@ -144,7 +158,10 @@ public static partial class Views
         {
             var disclosure = Box().Width(20).NoShrink().AlignSelf(Align.Stretch).Center();
             if (node.CanExpand)
-                disclosure.Add(Label(node.Open ? "▾" : "▸")).OnClick(() => Toggle(node));
+            {
+                TKey id = key(node.Item);
+                disclosure.Add(Label(() => state.Expanded.Contains(id) ? "▾" : "▸")).OnClick(() => Toggle(node));
+            }
             return Row(disclosure, render(node.Item).Grow()).Padding(Edges.Only(left: node.Depth * indent));
         }
         return ItemsView(flat.Get, node => key(node.Item), selection, RowFor, rowHeight, 0,

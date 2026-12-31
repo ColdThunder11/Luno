@@ -161,6 +161,34 @@ internal static class Program
             Assert.Equal(beforeRecheck + 1, counting.ShapeCalls, "evicted oldest entry recomputed");
         });
 
+        Test.Run("LayoutAppend shapes only appended tail paragraph and matches full Layout", () =>
+        {
+            var counting = new CountingEngine(new StubTextEngine());
+            using var ts = new TextSystem(counting);
+            var st = new TextStyle(Size: 14f, LineHeight: 20f);
+
+            string p1 = "Line 1: alpha\nLine 2: beta\nLine 3: gamma\n";
+            TextLayout prev = ts.Layout(p1, in st, maxWidth: 200f);
+            int callsAfterInit = counting.ShapeCalls;
+
+            string p2 = p1 + "Line 4: delta\n";
+            TextLayout inc = ts.LayoutAppend(prev, p2, in st, maxWidth: 200f);
+            // Only the newly appended tail ("Line 4: delta\n" => 2 paras incl empty trailing) is shaped, NOT lines 1..3!
+            Assert.True(counting.ShapeCalls - callsAfterInit <= 2, $"expected <=2 tail shape calls, got {counting.ShapeCalls - callsAfterInit}");
+
+            TextLayout full = ts.Layout(p2, in st, maxWidth: 200f);
+            Assert.Equal(full.Lines.Length, inc.Lines.Length, "line count matches full layout");
+            Assert.Near(full.Width, inc.Width, 0.01f, "width matches full layout");
+            Assert.Near(full.Height, inc.Height, 0.01f, "height matches full layout");
+            for (int i = 0; i < full.Lines.Length; i++)
+            {
+                Assert.Equal(full.Lines[i].Start, inc.Lines[i].Start, $"line {i} Start");
+                Assert.Equal(full.Lines[i].End, inc.Lines[i].End, $"line {i} End");
+                Assert.Near(full.Lines[i].Top, inc.Lines[i].Top, 0.01f, $"line {i} Top");
+                Assert.Near(full.Lines[i].Baseline, inc.Lines[i].Baseline, 0.01f, $"line {i} Baseline");
+            }
+        });
+
         return Test.Exit();
     }
 

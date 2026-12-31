@@ -91,23 +91,23 @@ internal sealed class TextInputController
           .OnCustomPaint(Paint, volatilePaint: false)
           .WithCaretRect(GetCaretRectDip);
 
+        el.BackgroundToken(ThemeColor.Surface)
+          .BorderToken(1.5f, ThemeColor.Border)
+          .TextColorToken(ThemeColor.Text)
+          .Hover(static h => h.SetBorderColorToken(ThemeColor.AccentBorder))
+          .Focused(static f =>
+          {
+              f.SetBorderColorToken(ThemeColor.Accent);
+              f.BorderWidth = 2f;
+          });
+
         // Keep caret clamped & repaint whenever external code mutates the signal.
-        el.BindStyle(e =>
+        el.BindValue(() => value.Get() ?? string.Empty, (e, cur) =>
         {
-            string cur = value.Get() ?? string.Empty;
             if (_caret > cur.Length) _caret = cur.Length;
             if (_anchor > cur.Length) _anchor = cur.Length;
             if (cur.Length == 0) _scrollX = 0f;
-            Theme t = e.Tree?.Theme.Get() ?? Theme.Dark;
-            e.Background(t.Surface)
-             .Border(1.5f, t.Border)
-             .Color(t.Text)
-             .Hover(h => h.BorderColor = new Color(t.Accent.R, t.Accent.G, t.Accent.B, 140))
-             .Focused(f =>
-             {
-                 f.BorderColor = t.Accent;
-                 f.BorderWidth = 2f;
-             });
+            e.MarkPaintDirty();
         });
     }
 

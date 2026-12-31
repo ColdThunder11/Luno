@@ -475,5 +475,62 @@ internal static class PerfOptimizationTests
             bigTree.Layout(800f, 40f);
             Assert.True(many[0].LayoutRect.W < 20f, ">64 shrink children reclaimed deficit via pooled buffers");
         });
+
+        Test.Run("Accessibility activates reactive watchers on demand and TreeView preserves folder rows on expand", () =>
+        {
+            var checkedSig = State(false);
+            var textSig = State("hello");
+            var before = Reactive.Reactive.ReadStats();
+            using var tree = new UiTree(() => Column(
+                Checkbox(checkedSig, "Check").WithTag("chk"),
+                TextInput(textSig).WithTag("inp")));
+            // Toggle checkedSig and update textSig with no Accessibility.Changed listener
+            var mid = Reactive.Reactive.ReadStats();
+            checkedSig.Value = true;
+            textSig.Value = "world";
+            var afterNoListener = Reactive.Reactive.ReadStats();
+            int effectsNoListener = afterNoListener.Effects - mid.Effects;
+
+            // Subscribe a listener -> live accessibility events fire on changes
+            var events = new List<AccessibilityEvent>();
+            Action<AccessibilityEvent> handler = ev => events.Add(ev);
+            tree.Accessibility.Changed += handler;
+            checkedSig.Value = false;
+            textSig.Value = "hello2";
+            Assert.True(events.Any(e => e.Kind == AccessibilityEventKind.StateChanged), "StateChanged fired with listener");
+            Assert.True(events.Any(e => e.Kind == AccessibilityEventKind.ValueChanged), "ValueChanged fired with listener");
+
+            // Unsubscribe listener -> watchers disposed and effect count drops back
+            tree.Accessibility.Changed -= handler;
+            events.Clear();
+            var beforeUnsub = Reactive.Reactive.ReadStats();
+            checkedSig.Value = true;
+            textSig.Value = "hello3";
+            var afterUnsub = Reactive.Reactive.ReadStats();
+            Assert.Equal(0, events.Count, "no events after unsubscribe");
+            Assert.Equal(effectsNoListener, afterUnsub.Effects - beforeUnsub.Effects, "effect overhead returns to zero-a11y baseline");
+            _ = before;
+
+            // TreeView preserves folder Element instance when expanding/collapsing
+            var sel = new SelectionModel<int>();
+            var tState = new TreeViewState<int>();
+            int folderBuilds = 0;
+            using var tvTree = new UiTree(() => TreeView<int, int>(
+                () => [1], i => i, _ => [2, 3], i => i == 1,
+                i => { if (i == 1) folderBuilds++; return Label($"Item {i}").WithTag($"tv-{i}"); },
+                sel, tState));
+            tvTree.Layout(300f, 180f);
+            Element folderNode = tvTree.FindByTag("tv-1")!;
+            Assert.Equal(1, folderBuilds);
+            tState.Expand(1, true);
+            tvTree.Layout(300f, 180f);
+            Assert.Equal(1, folderBuilds, "expanding folder does not rebuild folder row");
+            Assert.True(ReferenceEquals(folderNode, tvTree.FindByTag("tv-1")), "same folder Element preserved across expand");
+            Assert.NotNull(tvTree.FindByTag("tv-2"), "child node mounted on expand");
+            tState.Expand(1, false);
+            tvTree.Layout(300f, 180f);
+            Assert.Equal(1, folderBuilds, "collapsing folder does not rebuild folder row");
+            Assert.Null(tvTree.FindByTag("tv-2"), "child node unmounted on collapse");
+        });
     }
 }

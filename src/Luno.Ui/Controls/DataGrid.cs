@@ -48,31 +48,97 @@ public sealed class DataGridState<T>
 
 public static partial class Views
 {
+    private sealed class MultiColumnIndexComparer<T> : IComparer<int>
+    {
+        private IReadOnlyList<T>? _source;
+        private IReadOnlyList<(DataColumn<T> Column, bool Descending)>? _order;
+
+        public void Reset(IReadOnlyList<T> source, IReadOnlyList<(DataColumn<T> Column, bool Descending)> order)
+        {
+            _source = source;
+            _order = order;
+        }
+
+        public void Clear()
+        {
+            _source = null;
+            _order = null;
+        }
+
+        public int Compare(int x, int y)
+        {
+            T a = _source![x];
+            T b = _source[y];
+            IReadOnlyList<(DataColumn<T> Column, bool Descending)> order = _order!;
+            for (int i = 0; i < order.Count; i++)
+            {
+                var (column, descending) = order[i];
+                if (column.Compare == null) continue;
+                int result = descending ? column.Compare(b, a) : column.Compare(a, b);
+                if (result != 0) return result;
+            }
+            return x.CompareTo(y);
+        }
+    }
+
     public static Element DataGrid<T, TKey>(Func<IReadOnlyList<T>> items, Func<T, TKey> key,
         SelectionModel<TKey> selection, DataGridState<T> state, Action<T>? activate = null,
         float rowHeight = 32, Action<T, float, float>? secondaryClick = null,
         bool externalSort = false) where TKey : notnull
     {
+        int[] sortIdxA = [];
+        int[] sortIdxB = [];
+        bool useSortB = false;
+        var sortComparer = new MultiColumnIndexComparer<T>();
+
         var rows = Computed<IReadOnlyList<T>>(() =>
         {
             var list = items();
             if (externalSort) return list;
             var order = state.Order.Get();
-            if (order.Count == 0) return list;
-            return list.Order(Comparer<T>.Create((a, b) =>
+            if (order.Count == 0 || list.Count <= 1) return list;
+
+            int count = list.Count;
+            ref int[] buf = ref (useSortB ? ref sortIdxB : ref sortIdxA);
+            useSortB = !useSortB;
+            if (buf.Length < count) buf = new int[Math.Max(count, buf.Length * 2)];
+            for (int i = 0; i < count; i++) buf[i] = i;
+
+            sortComparer.Reset(list, order);
+            try
             {
-                foreach (var (column, descending) in order)
-                {
-                    if (column.Compare == null) continue;
-                    int result = descending ? column.Compare(b, a) : column.Compare(a, b);
-                    if (result != 0) return result;
-                }
-                return 0;
-            })).ToArray();
+                Array.Sort(buf, 0, count, sortComparer);
+            }
+            finally
+            {
+                sortComparer.Clear();
+            }
+            return new IndexedListView<T>(list, buf, count);
         });
+
+        var visColsA = new List<DataColumn<T>>();
+        var visColsB = new List<DataColumn<T>>();
+        bool useColsB = false;
         var columns = Computed<IReadOnlyList<DataColumn<T>>>(() =>
-            state.Columns.Get().Where(c => c.Visible.Get()).ToArray());
-        float Total() => columns.Get().Sum(c => c.Width.Get());
+        {
+            var all = state.Columns.Get();
+            var dst = useColsB ? visColsB : visColsA;
+            useColsB = !useColsB;
+            dst.Clear();
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].Visible.Get()) dst.Add(all[i]);
+            }
+            return dst;
+        });
+
+        float Total()
+        {
+            var cols = columns.Get();
+            float sum = 0f;
+            for (int i = 0; i < cols.Count; i++) sum += cols[i].Width.Get();
+            return sum;
+        }
         Element Strip(Func<DataColumn<T>, Element> build) =>
             ForEach(columns.Get, c => c, col => build(col).Width(col.Width).NoShrink().Overflow(Overflow.Hidden),
                 direction: Direction.Row);

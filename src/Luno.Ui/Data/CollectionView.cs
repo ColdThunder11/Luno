@@ -58,7 +58,7 @@ public sealed class CollectionView<T> : IReader<IReadOnlyList<T>>
                 }
             }
 
-            return new IndexedListView(list, buf, count);
+            return new IndexedListView<T>(list, buf, count);
         });
     }
 
@@ -90,32 +90,33 @@ public sealed class CollectionView<T> : IReader<IReadOnlyList<T>>
             return c != 0 ? c : x.CompareTo(y);
         }
     }
+}
 
-    private sealed class IndexedListView(IReadOnlyList<T> source, int[] indices, int count) : IReadOnlyList<T>
+/// <summary>Zero-copy read-only list projection backed by a source list and an index array.</summary>
+internal sealed class IndexedListView<T>(IReadOnlyList<T> source, int[] indices, int count) : IReadOnlyList<T>
+{
+    public int Count => count;
+
+    public T this[int index]
     {
-        public int Count => count;
-
-        public T this[int index]
+        get
         {
-            get
-            {
-                if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index));
-                return source[indices[index]];
-            }
+            if ((uint)index >= (uint)count) throw new ArgumentOutOfRangeException(nameof(index));
+            return source[indices[index]];
         }
+    }
 
-        public IEnumerator<T> GetEnumerator() => new Enumerator(source, indices, count);
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public IEnumerator<T> GetEnumerator() => new Enumerator(source, indices, count);
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-        private struct Enumerator(IReadOnlyList<T> source, int[] indices, int count) : IEnumerator<T>
-        {
-            private int _index = -1;
+    private struct Enumerator(IReadOnlyList<T> source, int[] indices, int count) : IEnumerator<T>
+    {
+        private int _index = -1;
 
-            public T Current => source[indices[_index]];
-            object? IEnumerator.Current => Current;
-            public bool MoveNext() => ++_index < count;
-            public void Reset() => _index = -1;
-            public void Dispose() { }
-        }
+        public T Current => source[indices[_index]];
+        object? IEnumerator.Current => Current;
+        public bool MoveNext() => ++_index < count;
+        public void Reset() => _index = -1;
+        public void Dispose() { }
     }
 }

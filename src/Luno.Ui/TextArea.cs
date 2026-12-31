@@ -106,9 +106,18 @@ internal sealed class TextAreaController
             _el.MarkPaintDirty();
         };
 
-        el.BindStyle(e =>
+        el.BackgroundToken(ThemeColor.Surface)
+          .BorderToken(1.5f, ThemeColor.Border)
+          .TextColorToken(ThemeColor.Text)
+          .Hover(static h => h.SetBorderColorToken(ThemeColor.AccentBorder))
+          .Focused(static f =>
+          {
+              f.SetBorderColorToken(ThemeColor.Accent);
+              f.BorderWidth = 2f;
+          });
+
+        el.BindValue(() => value.Get() ?? string.Empty, (e, cur) =>
         {
-            string cur = value.Get() ?? string.Empty;
             if (_caret > cur.Length) _caret = cur.Length;
             if (_anchor > cur.Length) _anchor = cur.Length;
             if (cur.Length == 0)
@@ -116,16 +125,7 @@ internal sealed class TextAreaController
                 _scrollY = 0f;
                 _pinnedToBottom = _autoFollowBottom;
             }
-            Theme t = e.Tree?.Theme.Get() ?? Theme.Dark;
-            e.Background(t.Surface)
-             .Border(1.5f, t.Border)
-             .Color(t.Text)
-             .Hover(h => h.BorderColor = new Color(t.Accent.R, t.Accent.G, t.Accent.B, 140))
-             .Focused(f =>
-             {
-                 f.BorderColor = t.Accent;
-                 f.BorderWidth = 2f;
-             });
+            e.MarkPaintDirty();
         });
     }
 
@@ -185,7 +185,16 @@ internal sealed class TextAreaController
         {
             return _layout;
         }
-        _layout = ts.Layout(text, in style, maxWidth: innerW);
+        if (_layout is not null
+            && _layoutStyle == style
+            && MathF.Abs(_layoutWidth - innerW) < 0.5f)
+        {
+            _layout = ts.LayoutAppend(_layout, text, in style, maxWidth: innerW);
+        }
+        else
+        {
+            _layout = ts.Layout(text, in style, maxWidth: innerW);
+        }
         _layoutText = text;
         _layoutStyle = style;
         _layoutWidth = innerW;

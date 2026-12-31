@@ -66,11 +66,7 @@ public sealed partial class Element
     {
         AccessibilityProps a = EnsureA11y();
         a.NameGetter = getter;
-        RunInScope(_ => Reactive.Reactive.NewEffect(() =>
-        {
-            a.Name = getter() ?? string.Empty;
-            _tree?.NotifyAccessibility(AccessibilityEventKind.NameChanged, AccessibilityId);
-        }));
+        _tree?.AccessibilityInternal.RefreshWatchers(this);
         return this;
     }
 
@@ -94,11 +90,7 @@ public sealed partial class Element
         AccessibilityProps a = EnsureA11y();
         a.ValueGetter = getter;
         a.SetValueHandler = setter;
-        RunInScope(_ => Reactive.Reactive.NewEffect(() =>
-        {
-            a.Value = getter() ?? string.Empty;
-            _tree?.NotifyAccessibility(AccessibilityEventKind.ValueChanged, AccessibilityId);
-        }));
+        _tree?.AccessibilityInternal.RefreshWatchers(this);
         return this;
     }
 
@@ -109,11 +101,7 @@ public sealed partial class Element
         AccessibilityProps a = EnsureA11y();
         a.CheckedGetter = getter;
         a.ToggleHandler = toggle;
-        RunInScope(_scope => Reactive.Reactive.NewEffect(() =>
-        {
-            _ = getter();
-            _tree?.NotifyAccessibility(AccessibilityEventKind.StateChanged, AccessibilityId);
-        }));
+        _tree?.AccessibilityInternal.RefreshWatchers(this);
         return this;
     }
 
@@ -122,11 +110,7 @@ public sealed partial class Element
         AccessibilityProps a = EnsureA11y();
         a.ExpandedGetter = getter;
         a.SetExpandedHandler = setExpanded;
-        RunInScope(_scope => Reactive.Reactive.NewEffect(() =>
-        {
-            _ = getter();
-            _tree?.NotifyAccessibility(AccessibilityEventKind.StateChanged, AccessibilityId);
-        }));
+        _tree?.AccessibilityInternal.RefreshWatchers(this);
         return this;
     }
 
@@ -134,11 +118,7 @@ public sealed partial class Element
     {
         AccessibilityProps a = EnsureA11y();
         a.SelectedGetter = getter;
-        RunInScope(_scope => Reactive.Reactive.NewEffect(() =>
-        {
-            _ = getter();
-            _tree?.NotifyAccessibility(AccessibilityEventKind.StateChanged, AccessibilityId);
-        }));
+        _tree?.AccessibilityInternal.RefreshWatchers(this);
         return this;
     }
 
@@ -151,11 +131,7 @@ public sealed partial class Element
         a.MaxValue = max;
         a.StepValue = step;
         a.SetNumericHandler = setValue;
-        RunInScope(_scope => Reactive.Reactive.NewEffect(() =>
-        {
-            _ = value();
-            _tree?.NotifyAccessibility(AccessibilityEventKind.ValueChanged, AccessibilityId);
-        }));
+        _tree?.AccessibilityInternal.RefreshWatchers(this);
         return this;
     }
 
@@ -192,6 +168,8 @@ internal sealed class UiAccessibilityTree(UiTree tree) : IAccessibilityTree
     public const int WindowRootId = 1;
 
     private readonly Dictionary<int, Element> _byId = [];
+    private Dictionary<int, Owner>? _watcherOwners;
+    private Action<AccessibilityEvent>? _changed;
     private string _windowTitle = "Luno";
 
     public int RootId => WindowRootId;
@@ -222,14 +200,153 @@ internal sealed class UiAccessibilityTree(UiTree tree) : IAccessibilityTree
         }
     }
 
-    public event Action<AccessibilityEvent>? Changed;
+    public event Action<AccessibilityEvent>? Changed
+    {
+        add
+        {
+            bool wasEmpty = _changed is null;
+            _changed += value;
+            if (wasEmpty && _changed is not null)
+            {
+                ActivateAllWatchers();
+            }
+        }
+        remove
+        {
+            _changed -= value;
+            if (_changed is null)
+            {
+                DisposeAllWatchers();
+            }
+        }
+    }
 
-    internal void Register(Element el) => _byId[el.AccessibilityId] = el;
+    internal void Register(Element el)
+    {
+        _byId[el.AccessibilityId] = el;
+        if (_changed is not null)
+        {
+            AttachWatchers(el);
+        }
+    }
 
-    internal void Unregister(Element el) => _byId.Remove(el.AccessibilityId);
+    internal void Unregister(Element el)
+    {
+        _byId.Remove(el.AccessibilityId);
+        DisposeWatchers(el.AccessibilityId);
+    }
+
+    internal void RefreshWatchers(Element el)
+    {
+        if (_changed is null || !_byId.ContainsKey(el.AccessibilityId)) return;
+        DisposeWatchers(el.AccessibilityId);
+        AttachWatchers(el);
+    }
 
     internal void Raise(AccessibilityEventKind kind, int nodeId) =>
-        Changed?.Invoke(new AccessibilityEvent(kind, nodeId));
+        _changed?.Invoke(new AccessibilityEvent(kind, nodeId));
+
+    private void ActivateAllWatchers()
+    {
+        foreach (Element el in _byId.Values)
+        {
+            AttachWatchers(el);
+        }
+    }
+
+    private void DisposeAllWatchers()
+    {
+        if (_watcherOwners is null) return;
+        foreach (Owner owner in _watcherOwners.Values)
+        {
+            owner.Dispose();
+        }
+        _watcherOwners.Clear();
+    }
+
+    private void DisposeWatchers(int id)
+    {
+        if (_watcherOwners is not null && _watcherOwners.Remove(id, out Owner? owner))
+        {
+            owner.Dispose();
+        }
+    }
+
+    private void AttachWatchers(Element el)
+    {
+        AccessibilityProps? a = el.A11y;
+        if (a is null) return;
+        if (a.NameGetter is null && a.ValueGetter is null && a.CheckedGetter is null
+            && a.ExpandedGetter is null && a.SelectedGetter is null && a.NumericGetter is null)
+        {
+            return;
+        }
+
+        DisposeWatchers(el.AccessibilityId);
+        Owner scope = tree.CreateChildOwner();
+        (_watcherOwners ??= [])[el.AccessibilityId] = scope;
+        int id = el.AccessibilityId;
+
+        scope.Run(() =>
+        {
+            if (a.NameGetter is { } ng)
+            {
+                bool seeded = false;
+                Reactive.Reactive.Bind(() => ng() ?? string.Empty, v =>
+                {
+                    a.Name = v;
+                    if (!seeded) { seeded = true; return; }
+                    Raise(AccessibilityEventKind.NameChanged, id);
+                });
+            }
+            if (a.ValueGetter is { } vg)
+            {
+                bool seeded = false;
+                Reactive.Reactive.Bind(() => vg() ?? string.Empty, v =>
+                {
+                    a.Value = v;
+                    if (!seeded) { seeded = true; return; }
+                    Raise(AccessibilityEventKind.ValueChanged, id);
+                });
+            }
+            if (a.CheckedGetter is { } cg)
+            {
+                bool seeded = false;
+                Reactive.Reactive.Bind(cg, _ =>
+                {
+                    if (!seeded) { seeded = true; return; }
+                    Raise(AccessibilityEventKind.StateChanged, id);
+                });
+            }
+            if (a.ExpandedGetter is { } eg)
+            {
+                bool seeded = false;
+                Reactive.Reactive.Bind(eg, _ =>
+                {
+                    if (!seeded) { seeded = true; return; }
+                    Raise(AccessibilityEventKind.StateChanged, id);
+                });
+            }
+            if (a.SelectedGetter is { } sg)
+            {
+                bool seeded = false;
+                Reactive.Reactive.Bind(sg, _ =>
+                {
+                    if (!seeded) { seeded = true; return; }
+                    Raise(AccessibilityEventKind.StateChanged, id);
+                });
+            }
+            if (a.NumericGetter is { } numg)
+            {
+                bool seeded = false;
+                Reactive.Reactive.Bind(numg, _ =>
+                {
+                    if (!seeded) { seeded = true; return; }
+                    Raise(AccessibilityEventKind.ValueChanged, id);
+                });
+            }
+        });
+    }
 
     public AccessibilityNode? GetNode(int id)
     {

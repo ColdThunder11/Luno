@@ -182,6 +182,85 @@ public sealed class TextSystem : IDisposable
         return layout;
     }
 
+    /// <summary>
+    /// Incrementally updates a plain-text <see cref="TextLayout"/> when <paramref name="nextText"/> appends
+    /// onto <paramref name="previous"/> (preserving unchanged prefix paragraphs without re-shaping them).
+    /// Falls back to full <see cref="Layout"/> whenever spans, truncation, or non-append edits apply.
+    /// </summary>
+    public TextLayout LayoutAppend(
+        TextLayout previous,
+        string nextText,
+        in TextStyle style,
+        float maxWidth = 0f,
+        TextAlign align = TextAlign.Start,
+        bool rtl = false)
+    {
+        nextText ??= string.Empty;
+        string prevText = previous.Text;
+        if (previous.Spans.Length > 0
+            || previous.IsTruncated
+            || previous.Style != style
+            || align != TextAlign.Start
+            || prevText.Length == 0
+            || nextText.Length <= prevText.Length
+            || !nextText.AsSpan().StartsWith(prevText.AsSpan()))
+        {
+            return Layout(nextText, in style, maxWidth, align, rtl: rtl);
+        }
+
+        // Back up to the start of the last paragraph in previous (and avoid splitting a CRLF pair).
+        int searchEnd = prevText[^1] == '\r' ? prevText.Length - 1 : prevText.Length;
+        int lastLf = searchEnd > 0 ? prevText.LastIndexOf('\n', searchEnd - 1) : -1;
+        int lastCr = searchEnd > 0 ? prevText.LastIndexOf('\r', searchEnd - 1) : -1;
+        int tailStart = Math.Max(lastLf, lastCr) + 1;
+        if (tailStart <= 0)
+        {
+            return Layout(nextText, in style, maxWidth, align, rtl: rtl);
+        }
+
+        LayoutLine[] prevLines = previous.Lines;
+        int keepCount = 0;
+        float prefixY = 0f;
+        float maxW = 0f;
+        while (keepCount < prevLines.Length && prevLines[keepCount].Start < tailStart)
+        {
+            LayoutLine ln = prevLines[keepCount];
+            prefixY = ln.Top + ln.Height;
+            if (ln.Width > maxW) maxW = ln.Width;
+            keepCount++;
+        }
+        if (keepCount == 0)
+        {
+            return Layout(nextText, in style, maxWidth, align, rtl: rtl);
+        }
+
+        string tailStr = nextText[tailStart..];
+        TextLayout tailLayout = Layout(tailStr, in style, maxWidth, align, rtl: rtl);
+        LayoutLine[] tailLines = tailLayout.Lines;
+
+        var combined = new LayoutLine[keepCount + tailLines.Length];
+        Array.Copy(prevLines, 0, combined, 0, keepCount);
+        for (int i = 0; i < tailLines.Length; i++)
+        {
+            LayoutLine tl = tailLines[i];
+            ShapedRun[] offsetRuns = OffsetRuns(tl.Runs, tailStart);
+            combined[keepCount + i] = new LayoutLine(
+                tl.Start + tailStart,
+                tl.End + tailStart,
+                tl.OffsetX,
+                tl.Top + prefixY,
+                tl.Baseline + prefixY,
+                tl.Height,
+                tl.Width,
+                offsetRuns,
+                tl.SelectionTop + prefixY,
+                tl.SelectionHeight);
+            if (tl.Width > maxW) maxW = tl.Width;
+        }
+
+        return new TextLayout(nextText, style, [], combined, maxW, prefixY + tailLayout.Height, isTruncated: false);
+    }
+
     /// <summary>Paints <paramref name="layout"/> into <paramref name="scene"/> at (<paramref name="xDip"/>, <paramref name="yDip"/>) DIPs
     /// using <paramref name="scale"/> device pixels per DIP.</summary>
     public void Paint(
