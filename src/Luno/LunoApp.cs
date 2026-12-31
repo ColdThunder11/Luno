@@ -1,6 +1,6 @@
 // High-level declarative application and window builder for Luno.
 // Automatically selects the native platform text engine (DirectWrite / CoreText / FreeType)
-// and GPU renderer (Vulkan / Metal) with transparent CPU fallback.
+// and GPU renderer (Direct3D 11 -> Vulkan on Windows, Metal on macOS, Vulkan on Linux) with transparent CPU fallback.
 
 using System;
 using System.Collections.Generic;
@@ -17,7 +17,7 @@ namespace Luno;
 /// <summary>Selects the rendering backend used by a <see cref="LunoWindow"/>.</summary>
 public enum RenderBackend : byte
 {
-    /// <summary>Automatically selects Vulkan (Windows, Linux) or Metal (macOS), falling back to CPU (<see cref="RasterSurfaceRenderer"/>).</summary>
+    /// <summary>Automatically selects Direct3D 11 / Vulkan (Windows), Vulkan (Linux), or Metal (macOS), falling back to CPU (<see cref="RasterSurfaceRenderer"/>).</summary>
     Auto = 0,
     /// <summary>Forces the Vulkan 1.3 GPU backend.</summary>
     Vulkan = 1,
@@ -25,6 +25,8 @@ public enum RenderBackend : byte
     Metal = 2,
     /// <summary>Forces the standalone CPU software rendering backend (<see cref="RasterSurfaceRenderer"/>).</summary>
     Cpu = 3,
+    /// <summary>Forces the Windows Direct3D 11 GPU backend.</summary>
+    D3D11 = 4,
 }
 
 /// <summary>High-level handle to a running Luno UI window with convenience helpers for themes, overlays, and dialogs.</summary>
@@ -205,6 +207,7 @@ public sealed class WindowBuilder
     public WindowBuilder UseAuto() { _rendererFactory = LunoApp.CreateAutoRenderer; _explicitRenderer = false; return this; }
     public WindowBuilder UseGpu() { _rendererFactory = LunoApp.CreateGpuRenderer; _explicitRenderer = true; return this; }
     public WindowBuilder UseVulkan() { _rendererFactory = LunoApp.CreateVulkanRenderer; _explicitRenderer = true; return this; }
+    public WindowBuilder UseD3D11() { _rendererFactory = LunoApp.CreateD3D11Renderer; _explicitRenderer = true; return this; }
     public WindowBuilder UseMetal() { _rendererFactory = LunoApp.CreateMetalRenderer; _explicitRenderer = true; return this; }
     public WindowBuilder UseCpu(bool cpu = true) { _rendererFactory = cpu ? LunoApp.CreateCpuRenderer : LunoApp.CreateAutoRenderer; _explicitRenderer = cpu; return this; }
     /// <summary>Hides the window instead of closing it when the user clicks the close button (ideal for tray-resident apps).</summary>
@@ -623,12 +626,13 @@ public static class LunoApp
         {
             RenderBackend.Cpu => CreateCpuRenderer(surface),
             RenderBackend.Vulkan => CreateVulkanRenderer(surface),
+            RenderBackend.D3D11 => CreateD3D11Renderer(surface),
             RenderBackend.Metal => CreateMetalRenderer(surface),
             _ => CreateAutoRenderer(surface),
         };
     }
 
-    /// <summary>Creates the best available native GPU renderer (Vulkan / Metal), falling back to CPU when <see cref="EnableCpuFallback"/> is enabled.</summary>
+    /// <summary>Creates the best available native GPU renderer (Direct3D 11 -&gt; Vulkan on Windows, Metal on macOS, Vulkan on Linux), falling back to CPU when <see cref="EnableCpuFallback"/> is enabled.</summary>
     public static ISurfaceRenderer CreateAutoRenderer(ISurface surface)
     {
         if (TryCreateDefaultGpuRenderer(surface) is { } gpu)
@@ -643,7 +647,7 @@ public static class LunoApp
             "No native GPU rendering backend is available and Luno.EnableCpuFallback is disabled.");
     }
 
-    /// <summary>Creates the default native GPU renderer (Vulkan on Windows and Linux, Metal on macOS) without referencing the CPU software backend.</summary>
+    /// <summary>Creates the default native GPU renderer (Direct3D 11 with Vulkan fallback on Windows, Metal on macOS, Vulkan on Linux) without referencing the CPU software backend.</summary>
     public static ISurfaceRenderer CreateGpuRenderer(ISurface surface) =>
         TryCreateDefaultGpuRenderer(surface)
         ?? throw new PlatformNotSupportedException("No native GPU rendering backend is available on this host.");
@@ -652,6 +656,11 @@ public static class LunoApp
     public static ISurfaceRenderer CreateVulkanRenderer(ISurface surface) =>
         TryCreateVulkan(surface)
         ?? throw new PlatformNotSupportedException("Vulkan rendering backend is not available on this host.");
+
+    /// <summary>Creates the Windows Direct3D 11 GPU renderer without referencing other rendering backends.</summary>
+    public static ISurfaceRenderer CreateD3D11Renderer(ISurface surface) =>
+        TryCreateD3D11(surface)
+        ?? throw new PlatformNotSupportedException("Direct3D 11 rendering backend is not available on this host.");
 
     /// <summary>Creates the macOS Metal GPU renderer without referencing other rendering backends.</summary>
     public static ISurfaceRenderer CreateMetalRenderer(ISurface surface) =>
@@ -662,7 +671,7 @@ public static class LunoApp
     public static ISurfaceRenderer CreateCpuRenderer(ISurface surface) =>
         RasterSurfaceRenderer.Create(surface);
 
-    /// <summary>Creates the default native GPU renderer (Vulkan on Windows and Linux, Metal on macOS), or <see langword="null"/> if unavailable.</summary>
+    /// <summary>Creates the default native GPU renderer (Direct3D 11 with Vulkan fallback on Windows, Metal on macOS, Vulkan on Linux), or <see langword="null"/> if unavailable.</summary>
     public static ISurfaceRenderer? TryCreateDefaultGpuRenderer(ISurface surface)
     {
         SurfaceNative native = surface.Native;
@@ -671,7 +680,27 @@ public static class LunoApp
             return null;
         }
         if (OperatingSystem.IsMacOS()) return TryCreateMetal(surface);
-        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) return TryCreateVulkan(surface);
+        if (OperatingSystem.IsWindows()) return TryCreateD3D11(surface) ?? TryCreateVulkan(surface);
+        if (OperatingSystem.IsLinux()) return TryCreateVulkan(surface);
+        return null;
+    }
+
+    private static ISurfaceRenderer? TryCreateD3D11(ISurface surface)
+    {
+#if LUNO_WINDOWS
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                return Luno.D3D11.D3D11SurfaceRenderer.Create(surface);
+            }
+            catch (Exception ex) when (ex is Luno.D3D11.Interop.D3D11Exception or PlatformNotSupportedException
+                or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            {
+                return null;
+            }
+        }
+#endif
         return null;
     }
 
@@ -704,7 +733,7 @@ public static class LunoApp
                 return Luno.Vulkan.VulkanSurfaceRenderer.Create(surface);
             }
             catch (Exception ex) when (ex is Luno.Vulkan.NoGpuException or Luno.Vulkan.Interop.VkException
-                or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+                or PlatformNotSupportedException or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
             {
                 return null;
             }

@@ -12,7 +12,7 @@ Luno is a pure C# (.NET 10) fine-grained reactive desktop UI framework supportin
 
 | Platform | Window & Input | Default GPU Backend | Text | Images |
 | --- | --- | --- | --- | --- |
-| Windows | Win32, IMM32 | Vulkan 1.3 | DirectWrite | WIC |
+| Windows | Win32, IMM32 | Direct3D 11 (fallback: Vulkan 1.3 → CPU) | DirectWrite | WIC |
 | macOS | AppKit, NSTextInputClient | Metal | CoreText, CoreGraphics | ImageIO |
 | Linux (experimental) | X11, XKB, XIM | Vulkan 1.3 | FreeType, Fontconfig | Built-in PNG decoder, optional gdk-pixbuf |
 
@@ -110,7 +110,7 @@ Starting from `OnReady`, read `App.Capabilities` on the main thread for a curren
 | --- | --- |
 | `Clipboard`, `FileDialogs`, `TrayIcon`, `Notifications` | Whether the desktop service is available. On Linux, tray hosts may appear or disappear per session and can be re-queried before use. |
 | `FileClipboard`, `FileDragSource` | File-path clipboard and dragging files out to external apps (currently implemented on macOS). |
-| `Metal`, `Vulkan` | Whether a default GPU device can be obtained (cached on first query). Actual per-window renderer still depends on configuration and surface creation. |
+| `D3D11`, `Metal`, `Vulkan` | Whether a default GPU device can be obtained (cached on first query). Actual per-window renderer still depends on configuration and surface creation. |
 | `NativeImageDecoding` | Whether a system image decoder is available. Linux always decodes PNG via the built-in decoder even without gdk-pixbuf. |
 | `HarfBuzz`, `FriBidi`, `XShm` | Optional Linux text shaping, bidi layout, and X11 shared-memory extensions. |
 
@@ -142,6 +142,7 @@ When installing `LunoUI` via NuGet, `Luno.Analyzers` (`netstandard2.0`, supporte
 | `src/Luno.Text` | Platform-independent text layout, wrapping, caret navigation, hit-testing, and selection |
 | `src/Luno.Raster` | Standalone multi-threaded CPU software renderer (`RasterSurfaceRenderer`) |
 | `src/Luno.Gpu` | Shared GPU batching (`SceneBuilder`) and 224-byte `GpuInstance` layout |
+| `src/Luno.D3D11` | Hand-written Direct3D 11 renderer for Windows (embedded DXBC SM5.0 shaders, backdrop blur, dirty rects, ClearType dual-source blending) |
 | `src/Luno.Vulkan` | Hand-written Vulkan 1.3 renderer (embedded SPIR-V shaders, backdrop blur, dirty rects, dual-source blending) |
 | `src/Luno.Metal` | Hand-written native Metal renderer (embedded MSL shaders, backdrop blur, dirty rects, dual-source blending) |
 | `src/Luno.Platform` | Cross-platform window, surface, input, clipboard, file dialog, notification, and tray abstractions |

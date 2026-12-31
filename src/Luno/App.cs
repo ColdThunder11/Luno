@@ -81,7 +81,11 @@ public static class App
                 MacOS.MacOSBackend => features with { Metal = _metalAvailable ??= Metal.MetalDevice.IsAvailable() },
 #endif
 #if LUNO_WINDOWS
-                Windows.WindowsBackend => features with { Vulkan = _vulkanAvailable ??= Vulkan.VulkanStatus.IsAvailable() },
+                Windows.WindowsBackend => features with
+                {
+                    D3D11 = _d3d11Available ??= D3D11.D3D11Device.IsAvailable(),
+                    Vulkan = _vulkanAvailable ??= Vulkan.VulkanStatus.IsAvailable(),
+                },
 #endif
 #if LUNO_LINUX
                 Linux.LinuxBackend => features with { Vulkan = _vulkanAvailable ??= Vulkan.VulkanStatus.IsAvailable() },
@@ -93,6 +97,9 @@ public static class App
 
 #if LUNO_MACOS
     private static bool? _metalAvailable;
+#endif
+#if LUNO_WINDOWS
+    private static bool? _d3d11Available;
 #endif
 #if LUNO_WINDOWS || LUNO_LINUX
     private static bool? _vulkanAvailable;

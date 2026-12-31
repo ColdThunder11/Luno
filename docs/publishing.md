@@ -28,7 +28,7 @@ dotnet pack Luno.slnx -c Release -o artifacts/nupkg
 
 **1. 仅使用 GPU 时裁剪 CPU 回退路径**
 
-只使用 GPU 的应用可通过窗口配置 `.UseGpu()`、`.UseVulkan()` 或 `.UseMetal()` 指定后端。若需关闭自动选择渲染器时的 CPU 回退并在裁剪时移除软光栅代码，可在应用项目中加入：
+只使用 GPU 的应用可通过窗口配置 `.UseGpu()`、`.UseD3D11()`、`.UseVulkan()` 或 `.UseMetal()` 指定后端。若需关闭自动选择渲染器时的 CPU 回退并在裁剪时移除软光栅代码，可在应用项目中加入：
 
 ```xml
 <ItemGroup>
@@ -69,8 +69,8 @@ ImageLoader.UrlFetcher = (url, ct) => httpClient.GetByteArrayAsync(url, ct);
 ## Windows（x64）
 
 - 需要安装 Visual Studio「使用 C++ 的桌面开发」工作负载（MSVC 链接器与 Windows SDK）。
-- 运行时直接加载 System32 下的原生系统库（Win32、IMM32、DirectWrite、WIC、Vulkan 1.3 Loader），无需额外打包第三方 DLL。
-- 无可用 Vulkan 设备时自动回退至 `Luno.Raster` CPU 渲染器（通过 GDI `SetDIBitsToDevice` 上屏）。
+- 运行时直接加载 System32 下的原生系统库（Win32、IMM32、DirectWrite、WIC、Direct3D 11 / DXGI，回退时使用 Vulkan 1.3 Loader），无需额外打包第三方 DLL。
+- 默认优先使用 `Luno.D3D11`；Direct3D 11 不可用时自动回退至 `Luno.Vulkan`，无可用硬件 GPU 时最终回退至 `Luno.Raster` CPU 渲染器（通过 GDI `SetDIBitsToDevice` 上屏）。
 
 ---
 

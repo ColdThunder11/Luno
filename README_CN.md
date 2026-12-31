@@ -12,7 +12,7 @@ Luno 是使用 C# 编写的纯 .NET 响应式桌面 UI 框架，支持 Windows�
 
 | 平台 | 窗口与输入 | 默认 GPU 后端 | 文本 | 图片 |
 | --- | --- | --- | --- | --- |
-| Windows | Win32、IMM32 | Vulkan 1.3 | DirectWrite | WIC |
+| Windows | Win32、IMM32 | Direct3D 11（回退：Vulkan 1.3 → CPU） | DirectWrite | WIC |
 | macOS | AppKit、NSTextInputClient | Metal | CoreText、CoreGraphics | ImageIO |
 | Linux（实验性） | X11、XKB、XIM | Vulkan 1.3 | FreeType、Fontconfig | 内置 PNG 解码器、可选 gdk-pixbuf |
 
@@ -110,7 +110,7 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 | --- | --- |
 | `Clipboard`、`FileDialogs`、`TrayIcon`、`Notifications` | 桌面服务是否可用。Linux 的托盘管理器可能随会话变化，使用前可重新查询 |
 | `FileClipboard`、`FileDragSource` | 是否支持文件路径剪贴板、向其他应用拖出文件。目前仅 macOS 后端实现这两项 |
-| `Metal`、`Vulkan` | 首次查询时能否获得相应的默认设备，结果会缓存。窗口实际使用的渲染器仍取决于配置和表面创建结果 |
+| `D3D11`、`Metal`、`Vulkan` | 首次查询时能否获得相应的默认设备，结果会缓存。窗口实际使用的渲染器仍取决于配置和表面创建结果 |
 | `NativeImageDecoding` | 是否有系统图片解码器。Linux 缺少 gdk-pixbuf 时仍能解码 PNG |
 | `HarfBuzz`、`FriBidi`、`XShm` | Linux 可选的文本整形、双向排版和 X11 共享内存扩展 |
 
@@ -142,6 +142,7 @@ return DataGrid(rows.Get, s => s, selected, columns).Grow();
 | `src/Luno.Text` | 平台无关文本排版、换行、光标、命中测试与选区引擎 |
 | `src/Luno.Raster` | 独立 CPU 软光栅渲染后端（`RasterSurfaceRenderer` + 多线程分带光栅化） |
 | `src/Luno.Gpu` | GPU 场景合批（`SceneBuilder`）与 224 字节 `GpuInstance` 布局 |
+| `src/Luno.D3D11` | 手写 Windows Direct3D 11 渲染器（含内嵌 DXBC SM5.0 着色器、毛玻璃、脏矩形与 ClearType 双源混合） |
 | `src/Luno.Vulkan` | 手写 Vulkan 1.3 渲染器（含内嵌 SPIR-V 着色器、毛玻璃与双源混合） |
 | `src/Luno.Metal` | 手写原生 Metal 渲染器（含内嵌 MSL 着色器、毛玻璃、脏矩形与双源混合） |
 | `src/Luno.Platform` | 跨平台窗口、表面、输入、剪贴板、文件对话框与托盘抽象接口 |

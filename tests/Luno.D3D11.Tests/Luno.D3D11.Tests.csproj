@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Luno.D3D11.Tests</RootNamespace>
+    <AssemblyName>Luno.D3D11.Tests</AssemblyName>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Luno.D3D11\Luno.D3D11.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Raster\Luno.Raster.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Text\Luno.Text.csproj" />
+    <ProjectReference Include="..\..\src\Luno.Windows\Luno.Windows.csproj" />
+    <ProjectReference Include="..\Luno.Testing\Luno.Testing.csproj" />
+  </ItemGroup>
+</Project>

@@ -3,7 +3,7 @@
     <PackageId>LunoUI</PackageId>
     <RootNamespace>Luno</RootNamespace>
     <AssemblyName>Luno</AssemblyName>
-    <Description>Pure C# (.NET 10, NativeAOT) cross-platform desktop UI framework for Windows, macOS, and Linux with Vulkan/Metal/CPU rendering, fine-grained reactivity, native text/IME, and Roslyn view analyzers.</Description>
+    <Description>Pure C# (.NET 10, NativeAOT) cross-platform desktop UI framework for Windows, macOS, and Linux with Direct3D 11/Vulkan/Metal/CPU rendering, fine-grained reactivity, native text/IME, and Roslyn view analyzers.</Description>
   </PropertyGroup>
   <PropertyGroup>
     <DefineConstants>$(DefineConstants);LUNO_WINDOWS;LUNO_MACOS;LUNO_LINUX</DefineConstants>
@@ -19,6 +19,7 @@
     <ProjectReference Include="../Luno.Text/Luno.Text.csproj" />
     <ProjectReference Include="../Luno.Ui/Luno.Ui.csproj" />
     <ProjectReference Include="../Luno.Vulkan/Luno.Vulkan.csproj" />
+    <ProjectReference Include="../Luno.D3D11/Luno.D3D11.csproj" />
     <ProjectReference Include="../Luno.Metal/Luno.Metal.csproj" />
     <ProjectReference Include="../Luno.Raster/Luno.Raster.csproj" />
     <ProjectReference Include="../Luno.Windows/Luno.Windows.csproj" />

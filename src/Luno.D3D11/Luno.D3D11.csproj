@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>LunoUI.D3D11</PackageId>
+    <RootNamespace>Luno.D3D11</RootNamespace>
+    <AssemblyName>Luno.D3D11</AssemblyName>
+    <Description>Pure C# Windows Direct3D 11 GPU renderer with embedded DXBC shaders, backdrop blur, dirty rects, and dual-source subpixel text for Luno.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Luno.D3D11.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luno.Core/Luno.Core.csproj" />
+    <ProjectReference Include="../Luno.Gpu/Luno.Gpu.csproj" />
+    <ProjectReference Include="../Luno.Platform/Luno.Platform.csproj" />
+    <ProjectReference Include="../Luno.Scene/Luno.Scene.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders\Compiled\vertex.cso" LogicalName="Luno.D3D11.Shaders.vertex.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\fragment.cso" LogicalName="Luno.D3D11.Shaders.fragment.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\fragment_plain.cso" LogicalName="Luno.D3D11.Shaders.fragment_plain.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\fragment_dual.cso" LogicalName="Luno.D3D11.Shaders.fragment_dual.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\pass_vertex.cso" LogicalName="Luno.D3D11.Shaders.pass_vertex.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\clear.cso" LogicalName="Luno.D3D11.Shaders.clear.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\down.cso" LogicalName="Luno.D3D11.Shaders.down.cso" />
+    <EmbeddedResource Include="Shaders\Compiled\blur.cso" LogicalName="Luno.D3D11.Shaders.blur.cso" />
+  </ItemGroup>
+</Project>
