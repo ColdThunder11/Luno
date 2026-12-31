@@ -128,7 +128,7 @@ public static partial class Views
            .Overflow(Overflow.Hidden)
            .ThemeStyle((el, t) =>
            {
-               el.Background(t.CardBackground);
+               el.Background(t.WindowBackground);
            });
 
         if (border)
